@@ -135,6 +135,8 @@ never holds keys.
 
 ### Layers and boundaries
 
+![Facta target architecture](architecture/2026-12-14-facta-target/facta-target.svg)
+
 ```
              ┌─────────────── inbound adapters ───────────────┐
              │ MCP (stdio shim → daemon) · HTTP /hooks /recall │

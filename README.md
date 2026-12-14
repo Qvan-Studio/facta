@@ -35,7 +35,11 @@ Code, Codex, Cursor, opencode and any other MCP client.
                                      sees ciphertext only
 ```
 
-See [docs/design.md](docs/design.md) for the op model, the sync protocol, keys and trust, and
+![Facta target architecture](docs/architecture/2026-12-14-facta-target/facta-target.svg)
+
+An interactive version is in
+[docs/architecture/2026-12-14-facta-target/facta-target.html](docs/architecture/2026-12-14-facta-target/facta-target.html)
+(download and open it in a browser). See [docs/design.md](docs/design.md) for the op model, the sync protocol, keys and trust, and
 the build order.
 
 ## Open source and Facta Cloud
