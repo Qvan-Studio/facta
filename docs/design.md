@@ -1,0 +1,739 @@
+# Facta design
+
+Facta is an open-source (AGPL-3.0-only) local-first memory system for coding agents such as Claude Code, Codex, Cursor and opencode. It runs entirely on the developer's machine, and it syncs a user's devices through a signed, end-to-end encrypted op log and a relay that only sees ciphertext.
+
+Repository: github.com/Qvan-Studio/facta. npm package: `@qvan-studio/facta`.
+
+## Contents
+
+- [Problem statement](#problem-statement)
+- [Why Facta](#why-facta)
+- [Positioning](#positioning)
+- [Constraints](#constraints)
+- [Principles](#principles)
+- [Architecture](#architecture)
+- [Op model](#op-model)
+- [Prune](#prune)
+- [Retention contract](#retention-contract)
+- [Sync](#sync)
+- [Devices and keys](#devices-and-keys)
+- [Encryption and trust](#encryption-and-trust)
+- [Recall](#recall)
+- [Approaches considered](#approaches-considered)
+- [Decisions and open questions](#decisions-and-open-questions)
+- [Success criteria](#success-criteria)
+- [Failure modes](#failure-modes)
+- [Not in scope for v1](#not-in-scope-for-v1)
+- [Distribution plan](#distribution-plan)
+- [Build order](#build-order)
+
+## Problem statement
+
+Coding agents forget. Each session starts without what the previous session learned: which
+conventions a repository follows, which approach was tried and rejected, which command actually
+works. Memory services exist, but most need an account and a network connection before they give
+any value, and they stop working when the developer is offline. Most also keep a developer's
+memory on one machine or in one vendor's cloud, so a laptop, a desktop and three different agent
+tools each hold a different partial picture.
+
+Facta is memory for coding agents that runs entirely on the developer's machine, keeps all of
+that developer's devices and agent tools on one memory, and offers team sharing as a paid hosted
+tier. The agent saves and recalls memories through MCP tools and hooks. Nothing leaves the
+machine unless the user turns sync on, and when sync is on the relay only ever holds ciphertext.
+
+## Why Facta
+
+**Same brain everywhere.** A laptop, a desktop, Claude Code, Codex, Cursor and opencode share one
+memory, offline included, and merge when they reconnect.
+
+**The op log is the product, not plumbing.** Every change to memory is a signed, replayable
+operation. That one primitive gives:
+
+- *Blame for agent beliefs.* Which agent, on which device, in which session, learned a fact, when,
+  and what it replaced.
+- *Recall as of a date.* "What did my agents believe before the migration?"
+- *Personal sync.* Devices exchange ops.
+- *Team features (paid).* A collaborator's proposal is a signed op on a pending branch, the
+  approver's approval is a countersignature, and the audit log is the verified chain.
+
+## Positioning
+
+"Local-first memory for agents" alone does not set Facta apart. Facta leads with three things:
+
+1. **An end-to-end encrypted, post-quantum relay.** The relay stores and forwards ciphertext. It
+   never sees op types, memory scopes, repository names or which memory an op touches. Key
+   agreement is hybrid X25519 + ML-KEM-768.
+2. **Free sync through a relay you host.** `facta relay` or a Docker image runs on your own
+   hardware. Syncing your own devices costs nothing.
+3. **A signed op log.** Blame for every belief, a forget that propagates to every device, and
+   governed team approvals built from signatures rather than from a trusted server.
+
+### Open-core boundary
+
+- **Free (AGPL-3.0-only):** everything local, the client protocol, the relay software, and sync
+  through a relay you host, for your own devices and for basic shared groups.
+- **Paid (Facta Cloud):** a hosted relay plus a team control plane:
+  - an SSO/SCIM directory that maps people to device keys;
+  - membership and access requests;
+  - relay-side policy enforcement on signed headers (for example, only keys holding a writer
+    role may write to a governed group);
+  - approval routing with notifications;
+  - audit retention and export;
+  - an admin console.
+
+The control plane is a separate service in its own repository and is not AGPL. The free protocol
+never depends on it. The first paid approvals happen in the local viewer and the CLI, where the
+keys already are. The hosted console shows metadata, routes approvals and sends notifications. It
+never holds keys.
+
+## Constraints
+
+- Open source under AGPL-3.0-only. Facta Cloud is the paid tier.
+- Works with no network after a one-time `facta init`, which downloads the embedding model
+  (about 110 MB quantized, 440 MB full precision).
+- Sync never uses git as its transport. Facta owns its protocol instead of inheriting a tool's
+  conflict model.
+- Ports-and-adapters (hexagonal) architecture. The domain core has no I/O. Storage, embeddings,
+  extraction, crypto, transport and clock are ports with swappable adapters.
+- TypeScript. The repository uses bun; tests run with vitest under Node.
+- Content rules:
+  - Extraction sees only user prompts and assistant prose, never tool calls, tool results,
+    thinking blocks or meta records. Tool output is where injected text lives.
+  - Model answers are untrusted and always schema-validated.
+  - Secrets are redacted before anything is stored or turned into an op.
+  - Prompt text never goes in a URL.
+  - Sessions outside a git repository never become memories.
+  - Only interactive sessions are ingested. Scripted sessions (`claude -p`, Agent SDK runs) are
+    never ingested.
+  - In v1, transcript extraction reads Claude Code transcripts only, using an allowlist of
+    interactive entrypoints. Other tools save memories through the MCP tools until each has a
+    proven interactive-session signal.
+- Install command: `npx @qvan-studio/facta <command>`. The package's binary is named `facta`, so
+  after `npm i -g @qvan-studio/facta` the command is `facta`. The unscoped npm name `facta`
+  belongs to an unrelated package and must never appear in docs as `npx facta`.
+
+## Principles
+
+1. **Local is the product.** Remember, recall, hooks, the viewer and context injection all work
+   with no network and no account (after `facta init`). The cloud is optional.
+2. **Sync is an op log over Facta's own protocol, never git.** A remote is a Facta relay: one the
+   user hosts (`facta relay` or a Docker image) or Facta Cloud. Sync runs in auto or manual mode,
+   in both directions.
+3. **Ops carry text, not vectors.** Each device embeds locally with the same model. Decisions that
+   depend on vectors (dedup, supersede) are recorded in ops and never recomputed on replay.
+4. **Extraction is local by default.** The running agent saves memories through the MCP tools.
+   Transcript extraction is opt-in, with the user's own API key or Ollama.
+5. **Storage is chosen for recall quality.** One SQLite file: FTS5 (BM25) for keywords,
+   sqlite-vec for vectors, weighted reciprocal rank fusion (RRF) plus scope, pin and recency
+   boosts. The design leaves room for entity links, time validity and a local reranker.
+6. **The open-core boundary is fixed** (see [Positioning](#open-core-boundary)). The free protocol
+   never depends on the paid control plane.
+7. **Relays only see ciphertext.** Content is encrypted on the device. All search and ranking run
+   on devices.
+
+## Architecture
+
+### Layers and boundaries
+
+```
+             ┌─────────────── inbound adapters ───────────────┐
+             │ MCP (stdio shim → daemon) · HTTP /hooks /recall │
+             │ CLI (facta init|status|push|pull|sync|export)   │
+             └───────────────────────┬─────────────────────────┘
+                                     │
+                     ┌───────────────▼────────────────┐
+                     │        application services     │  use cases: remember, recall,
+                     │  (orchestrate ports, own the    │  update, forget, pin, prune,
+                     │   transaction per use case)     │  sync, propose, approve, export
+                     └───────────────┬────────────────┘
+                                     │
+                     ┌───────────────▼────────────────┐
+                     │          domain core            │  Memory, Op, replay/apply,
+                     │   (pure TypeScript, no I/O)     │  supersede-chain rules, RRF +
+                     └───────────────┬────────────────┘  boosts + thresholds, prune policy
+                                     │ ports
+        ┌───────────┬──────────┬────────────┼──────────┬───────────┬──────────┐
+      Store       Embedder   Extractor     Crypto    Transport    Clock
+  (memories,         │          │            │          │           │
+   ops, usage)    ONNX bge   Ollama/      noble      HTTP to     HLC
+        │         (local)    BYO key      (X-Wing,   relay
+  SQLite (FTS5+                          Ed25519)   in-memory
+  vec, ops, usage)                                  (tests)
+  in-memory
+  (contract tests)
+```
+
+- **Domain core.** Pure functions and types. It imports nothing outside itself.
+- **Boundaries are enforced.** A dependency-cruiser check in CI fails the build when:
+  - the core imports anything outside the core;
+  - application services import an adapter;
+  - anything but the composition root (daemon and CLI wiring) imports an adapter;
+  - the relay imports anything but the protocol package.
+
+  Package `exports` maps hide internals.
+- **Application services.** One function per use case. They call ports only and own the
+  transaction for their use case.
+- **Ports.** TypeScript interfaces in the core's package, at repository-operation level (not one
+  per SQL fragment). RRF, boosts and thresholds stay in the domain.
+
+  | Port | Operations |
+  |---|---|
+  | `Store` | `transact(fn(tx))`: the only way to write ops and memories. `tx.ops.append(op)` and `tx.memories.replaceComponent(reduceComponent(...))` commit together or not at all. One port covers memories, ops and usage because they share one database. |
+  | `Store.memories` (reads) | `get(id)`; `heads(filter)` (browse and list, with paging); `scopeCounts()` (viewer); `nearestInScope(scope, vector, k)` (dedup on remember); `hybridSearch(query) → StoreCandidate[]`; `nearest(vector, scopes, k)` (per-prompt recall); `contextCandidates(scopes, limit)` (session start; orders by pinned, then use count, then last active, before the limit, in one query because usage lives in the same database); `chain(id)` (history) |
+  | `Store.ops` (reads) | `since(frontier)`; `frontier()`; `header(id)`; `dropBody(opId)` |
+  | `Store.usage` | Keyed by component root id, so a remote `Revise` or `Supersede` keeps usage. `markSurfaced(ids, at)` (hook display); `recordUsage(ids, at)` (explicit recall); `usage(ids) → {useCount, lastUsedAt, lastSurfacedAt}`. Device-local. Written outside `transact`, best effort. |
+  | `Embedder` | `embed(texts) → vectors`; `fingerprint` |
+  | `Extractor` | `extract(transcriptSlice) → candidate facts` (optional) |
+  | `Crypto` | `seal/open` (bodies), `sign/verify` (headers), `wrapKey/unwrapKey` |
+  | `Transport` | `pushHeaders`, `pullHeaders(since)`, `putBody`, `getBody`, `deleteBodies(signedRequest)`, `putSnapshot`, `latestSnapshots` |
+  | `Clock` | `now()` (HLC), `observe(remoteHlc)` |
+
+  `StoreCandidate` carries what the store knows: `{id, scope, pinned, createdAt, vectorRank,
+  vectorSimilarity, textRank}`. The application service joins it with `Store.usage.usage()` to
+  build the ranking function's `Candidate`, adding `lastActiveAt = lastUsedAt ?? createdAt`.
+  Surfacing a memory in a hook never changes its recency; only an explicit recall does. For
+  session context, usage ordering happens in SQL before the limit, which works because usage
+  lives in the same SQLite file as the memories.
+- **Atomicity.** Every local write is "append an op, then re-reduce its component" inside
+  `Store.transact`, so an op never exists without its materialized state or the reverse. The
+  SQLite adapter implements `transact` with a database transaction.
+- **Store, Crypto and Transport are separate ports.** Transport moves opaque blobs. It never sees
+  plaintext or domain types.
+- **Two kinds of grouping, named differently.** A *memory scope* (`global` or `repo:<org>/<name>`)
+  is part of the memory and lives inside the encrypted op body. A *sync group* (a user's devices,
+  or in the paid tier a shared group) is what the relay sees, as a random 128-bit id. Op headers
+  carry the sync group id, never the memory scope.
+- **The relay is a separate program** that imports no domain code. It stores and forwards
+  encrypted blobs per sync group. The only code it shares with the client is
+  `packages/protocol` (header and request codecs, canonical encoding, signature checks, golden
+  test vectors), which imports nothing from either side.
+- **Each storage adapter owns its schema and migrations.**
+
+### Package layout
+
+| Package | Contents |
+|---|---|
+| `packages/facta` | Core (domain, ports, application services), adapters (in-memory, SQLite, embedder, extractor), daemon, CLI, sync client |
+| `packages/protocol` | Header and request codecs, canonical encoding, signature checks, golden vectors |
+| `packages/relay` | The relay program. Imports only `packages/protocol`. |
+
+### Daemon
+
+One daemon per machine (`facta daemon`). Agent tools connect through a thin stdio shim
+(`facta mcp`); hooks and the viewer use HTTP. The model loads once and one sync loop runs,
+however many agent tools are open.
+
+- **Access control.**
+  - The shim and CLI talk to the daemon over a Unix domain socket with mode 0600 (macOS, Linux)
+    or a named pipe restricted to the current user (Windows). No TCP port is needed for them.
+  - Hooks and the viewer use HTTP on 127.0.0.1 only. Every request needs the per-user token from
+    `~/.facta/token` (mode 0600, created by `init`). The daemon validates `Host` (it must be
+    `127.0.0.1` or `localhost` with the daemon's port) and `Origin` (absent, or the viewer's own
+    origin). This blocks DNS rebinding and cross-site requests.
+  - Tests: a request with a foreign `Origin`, a wrong `Host`, or no token is rejected.
+- **Lifecycle.**
+  - `init` copies the package to a stable path, `~/.facta/versions/<version>/`, points
+    `~/.facta/current` at it, and installs a user-level service that runs
+    `~/.facta/current/bin/facta daemon`: a LaunchAgent on macOS, a `systemd --user` unit on
+    Linux, a logon Scheduled Task on Windows. The service never runs from the npx cache, which
+    can be evicted.
+  - Upgrades (`facta upgrade`, or `init` from a newer version) install the new version, switch
+    `current`, and restart the daemon through the service manager (`launchctl kickstart`,
+    `systemctl --user restart`, `schtasks`). Nothing spawns a competing daemon.
+  - If no service is installed or it is down, the shim starts the daemon itself under a lock file
+    and waits up to 5 seconds, then fails with a clear message. Hooks fail open: if the daemon is
+    unreachable they do nothing and the agent keeps working.
+  - Shim and daemon exchange a protocol version on connect. The daemon accepts any shim with the
+    same protocol major version. Otherwise the shim gets an error telling the user to run
+    `facta upgrade`.
+
+### Viewer
+
+The daemon serves the viewer. `facta viewer` asks the daemon, over the 0600 socket, for a
+single-use launch code valid for 60 seconds, and opens
+`http://127.0.0.1:<port>/viewer#code=<code>`. The page exchanges the code for an HttpOnly,
+SameSite=Strict session cookie. The per-user token never reaches the browser. The viewer lists
+memories by scope, shows history and blame, and in the paid tier is where approvals are made.
+
+### Security summary
+
+- Local surfaces are reachable only by the current user: a 0600 socket or named pipe, and a
+  loopback HTTP port guarded by a token plus `Host` and `Origin` checks.
+- The relay authenticates every request with a device signature (see
+  [Encryption and trust](#encryption-and-trust)).
+- Content is encrypted on the device before it leaves. Headers are signed. Secrets are redacted
+  before an op exists.
+
+### Write path
+
+```
+ MCP shim / hook / CLI ──► app service ──► redactSecrets ──► build op (structure + content)
+                                                   │
+                                     Crypto.seal + sign (header: structureHash, contentHash)
+                                                   │
+                               Store.transact(tx => {
+                                 tx.ops.append(op)
+                                 ops = tx.ops.component(op)            ── one path for early,
+                                 state = reduceComponent(sortByKey(ops))   late and remote ops
+                                 tx.memories.replaceComponent(state)   ── FTS rows written here
+                               })
+                                                   │ commit
+                       embed queue (vectors)       ─┴─  sync loop: push header + parts (signed)
+```
+
+## Op model
+
+- **Envelope.** A signed *header* plus an encrypted *body*.
+  - Plaintext header, only what the relay needs:
+    `{ opId: UUIDv7, hlc, deviceId, syncGroupId, structureHash, contentHash, signature }`,
+    plus `trustType` and `subjectKey` (a public key) on device-trust ops only. The signature
+    covers the header, including both part hashes (hashes of the ciphertexts).
+  - Encrypted body, in two separately encrypted parts, each padded to a multiple of 256 bytes so
+    sizes reveal little:
+    - `structure`, kept forever: the op type, target ids, `prev`, the Forget's `versions`, the
+      `manual` source flag, Touch kind, Expire cutoff, setting values and the original
+      `createdAt`. This is everything `reduceComponent` reads.
+    - `content`, droppable: the memory text, memory scope, kind and tags.
+  - The relay cannot tell a `Touch` from a `Remember`, or which chain an op touches.
+  - Because signatures cover hashes rather than parts, a content part can be dropped later and the
+    chain of headers and structures still verifies and still reduces to the same state.
+- **Order.** Every op has a total-order key `(hlc, deviceId, opId)`. "Wins" and "later" always
+  mean a higher key.
+- **Op types (personal sync, first release).**
+  - `Remember{memory}`: a new chain.
+  - `Revise{prev, memory}`: one atomic op for both update and dedup-on-remember. It creates the
+    new version and supersedes `prev`. The authoring device computes the merged attributes (tags
+    union, kind, and source stays `manual` if either was) and puts them in the body. Replay never
+    recomputes them.
+  - `Supersede{old, new}`: links two existing memories. Used only for duplicates found after a
+    merge.
+  - `Forget{target, versions}`: `versions` lists the version ids of `target`'s chain that the
+    author's replica held. It forgets those versions and any `Revise` descendants of them,
+    including ones created concurrently. A memory joined to the chain only by a `Supersede` the
+    author had not seen is kept, and that link is dropped.
+  - `Pin{chain, value}`: last writer wins by order key.
+  - `Touch{chain, kind}`: a coarse, synced "still in use" signal (see [Prune](#prune)).
+  - `Expire{chain, cutoff}`: prune's soft delete, revived by a later op (see [Prune](#prune)).
+  - `GroupSetting{key, value}`: sync-group settings such as history retention.
+  - `Trim{version}`: drops the body of an old, non-head version (history pruning).
+  - `DeviceAdd{key}`, `DeviceRemove{key}`, `KeyEpoch{wrappedKeys}`: device trust (see
+    [Devices and keys](#devices-and-keys)).
+  - The type field is versioned. The paid-tier types `Propose`, `Approve` and `Reject` are added
+    with sharing, not in the first release.
+- **Components.** The memories linked by `Revise` and `Supersede` form one component. `Pin`,
+  `Touch` and `Expire` name any member. Pin is last writer by order key across the component, and
+  the Touch and Expire rule is evaluated over the union of the component's ops.
+- **Decisions are recorded, not recomputed.** Replay never runs similarity search.
+- **Apply rules.** The convergence test asserts these exact outcomes, not just that replicas
+  agree.
+
+  | Situation | Rule |
+  |---|---|
+  | Two successors of one head (`Revise` on two offline devices) | The higher order key becomes the head. The other becomes its predecessor. Shown in `facta status`. |
+  | Near-duplicates created on two offline devices | Only the device that authored the newer memory (higher key) emits `Supersede{older, newer}` after merging. |
+  | `Supersede` that would create a cycle (`new` already precedes `old`) | Ignored. |
+  | The same `Supersede` pair emitted twice | Idempotent: applied once. |
+  | `Forget` concurrent with `Revise`, `Supersede` or `Pin` on the same chain | Forget wins. The whole chain, including versions created concurrently, is forgotten. The authoring device lists its dropped versions in `facta status` so the user can re-remember the content deliberately. |
+  | `Revise` or `Supersede` targeting an already-forgotten chain | Ignored. |
+  | `Pin` racing `Revise` | Pin belongs to the chain, not a version, so successors inherit it. |
+  | `Forget` of an already-forgotten chain | No-op. |
+  | `Forget` concurrent with a `Supersede` that joins another memory to the chain | The joined memory is kept (it is not in the Forget's `versions`) and the link is dropped. |
+  | Two components merged by `Supersede` with different pins | Pin is the last writer by order key across the merged component. |
+  | `Expire` (prune) and any later op on the same component | Expired only if the reduced component is neither pinned nor manual and no op in it other than `Expire` or `Trim` has an HLC at or after the `Expire`'s cutoff. Otherwise it stays, or is revived. |
+  | Fork: two successors of one head | The demoted successor is never trimmed until the user has seen it in `facta status`. Auto mode resolves silently and logs it. |
+- **Clock skew.**
+  - HLC absorbs normal skew: each device advances its clock on receiving a later HLC.
+  - A device never emits an HLC more than 5 minutes ahead of its own wall clock. If its stored HLC
+    is already beyond that (its clock was once wrong), it stops writing, and `facta status` tells
+    the user to run `facta device reset`. That command retires the device id (`DeviceRemove`) and
+    enrolls a new one (`DeviceAdd`).
+  - A received op more than 5 minutes ahead of the local clock is *held*, not rejected. It waits
+    in a pending queue, is applied once the local clock catches up, and is shown in `facta status`
+    meanwhile. Every replica eventually applies it, so they still converge.
+  - A held op's HLC is not observed until the op is applied, so a skewed peer cannot drag other
+    clocks forward. `facta status` names any device whose ops are held, with its clock offset.
+  - The property test includes a skewed-clock device and asserts the receiver's clock is not
+    pulled forward.
+- **Idempotent apply.** Insert-or-ignore on `opId`.
+- **State is a function of the op set, not arrival order.**
+  - The domain's pure `reduceComponent(ops sorted by order key) → ComponentState` defines a
+    component's state.
+  - Every write, local or remote, appends the op and re-reduces that op's whole component inside
+    `Store.transact`, replacing its materialized rows. There is no incremental apply path, so
+    late and early ops take the same code path.
+  - An op whose target has not arrived yet, or is itself held (clock skew, unknown signer), waits
+    in the pending queue until its target is applied.
+  - The property test delivers ops out of order and with missing dependencies.
+- **Redaction runs before an op is created.** A secret inside an op body would spread to every
+  device.
+
+### Component lifecycle
+
+```
+ Remember ──► live ──Revise/Supersede──► live (new head; old version = history)
+   │            │ Expire (stale, not pinned, not manual)
+   │            ▼
+   │         expired ──any later op (Touch, Pin, Revise, Supersede)──► live
+   │            │ 90 days standing → deleteBodies (content gone, structure kept)
+   ▼            ▼
+ Forget{versions} ──► those versions + Revise descendants forgotten; Supersede-joined others kept
+```
+
+## Prune
+
+Usage counters (`use_count`, `last_surfaced_at`) are device-local, so they cannot drive deletes
+that sync. Prune works from synced signals instead.
+
+- **Touch ops.** `Touch{chain, kind}` carries two signals:
+  - `kind: used` is emitted the first time a device explicitly recalls the chain.
+  - `kind: surfaced` is emitted when a hook shows the chain, at most once per chain per device per
+    30 days.
+- **Keeper rule.** A chain is kept if it is pinned, or its source is `manual`, or it has any
+  `used` Touch, or its creation or latest `surfaced` Touch is within 180 days. Anything else is
+  stale. A memory recalled even once is therefore never auto-deleted.
+- **Prune never emits `Forget`.** It emits `Expire{chain, cutoff}`, a soft delete distinct from a
+  user's forget. A component is expired if and only if:
+  - some `Expire` exists for it;
+  - the reduced component is neither pinned nor manual; and
+  - no op in it other than `Expire` or `Trim` (a `Touch`, `Pin`, `Revise` or `Supersede`) has an
+    HLC at or after that `Expire`'s cutoff.
+
+  This is a function of the op set, so a `Touch` from a device that was offline revives the chain
+  on merge, whichever order the ops arrive in.
+- **Content after expiry.** An expired component's content parts are kept for 90 days. Then the
+  device that sees the `Expire` still standing sends a signed `deleteBodies` for them. Revival
+  within that window restores content. The relay never drops content on a timer. A device offline
+  for longer than that bootstraps from a snapshot anyway (see [Sync](#sync)).
+- **History pruning.** Old, non-head versions older than 90 days become `Trim{version}`, which
+  drops the version's body and keeps its header. Whether history is trimmed is a sync-group
+  setting (`GroupSetting{history: trim | keep}`, last writer wins), so no device trims what the
+  group decided to keep. Devices emit `Trim` only while the setting is `trim`.
+- **Local housekeeping.** Records of finished extraction jobs are deleted after 30 days. They are
+  local and never synced.
+- **Any device may run prune.** Duplicate `Expire` and `Trim` ops are idempotent.
+- **Tests.** A memory recalled on device A within the window is never expired by device B's prune,
+  including when A was offline when B ran prune (A's `Touch` arrives later and revives it).
+- Usage counters stay device-local for ranking. A newly enrolled device starts with no usage
+  history, so its recency ranking warms up over time.
+
+## Retention contract
+
+What survives each removal, and what blame and recall as of a date can still see:
+
+| Event | Content part (text, scope, kind, tags) | Header + structure part (who, when, what type, which chain) | Blame / as-of recall |
+|---|---|---|---|
+| `Forget` | Dropped on every device and deleted from the relay | Kept forever | Shows "forgotten by device X at T"; no content |
+| `Trim` (history pruning) | Dropped | Kept | Shows the version existed and who wrote it; no content |
+| `Expire` left standing 90 days | Deleted by a signed `deleteBodies` | Kept | Shows the chain expired; no content |
+| Snapshot bootstrap | Only current heads' content is fetched | All headers and structures are in the snapshot | Full blame and chain linkage everywhere; older content only where a device still holds it |
+
+Headers and structure parts are small (a few hundred bytes, estimated) and kept forever, so the
+signed chain always verifies and every replica reduces to the same state. Content history is only
+as long as retention allows. That is the deliberate trade-off between "the op log is the product"
+and "forget means forget".
+
+## Sync
+
+- **Auto mode.** The daemon pushes new ops and pulls remote ops whenever a remote is reachable.
+- **Manual mode.** `facta status` shows pending outbound and inbound ops as a readable diff.
+  `facta push`, `facta pull` and `facta sync` move them.
+- Both directions always: local to remote and remote to local.
+- **Remotes.** A relay you host, or Facta Cloud.
+- **Pull protocol.** Frontier-based. The relay keeps an append-only header index per device, and a
+  client asks for everything after its per-device HLC frontier. With few devices per group this is
+  simple and exact. Merkle range sync is the upgrade if groups grow large.
+- **Snapshots.**
+  - Any enrolled device may produce one when more than 10,000 ops or 30 days have passed since the
+    last snapshot it saw.
+  - A snapshot bundles every header and structure part up to its frontier (the highest HLC seen
+    per device) into one signed blob. For each head it adds a *reference* to the content part that
+    created it (`opId` + `contentHash`), not the content itself.
+  - A snapshot carries no materialized state. The receiving device runs the same
+    `reduceComponent` over the structures, so there is no "base state plus tail" path.
+  - A Merkle root over the included headers is signed by the producing device.
+  - Content is always fetched from the per-op blobs, so deleting a forgotten memory's blobs
+    removes it from every snapshot too.
+  - The relay keeps the two most recent snapshots per sync group. If two devices produce
+    snapshots at once, both are kept. A client picks the one whose frontier covers more ops and
+    replays the log tail after it. Apply is deterministic and idempotent, so either choice
+    converges.
+  - Verification on a new device:
+    - the producer's signature must come from a trusted key (the trusted-device list is rebuilt
+      from the snapshot's own device-trust headers, starting from the recovery key);
+    - the Merkle root must match the headers;
+    - every structure part and every head's fetched content must match the `structureHash` or
+      `contentHash` in a header signed by a trusted device.
+
+    A new device cannot prove the snapshot omits nothing. That rests on the producer's signature.
+    Omitted ops still arrive with the tail.
+- **Resync after a long gap.**
+  - The relay keeps every structure part forever and every content part until a signed
+    `deleteBodies` removes it (Forget, Trim, or an Expire left standing for 90 days). Nothing
+    expires on a timer.
+  - A new device, or one offline for a long time, bootstraps from the latest snapshot and the
+    tail.
+  - Ops it created offline and never pushed are kept, then re-applied after the snapshot under the
+    normal apply rules. An op touching a chain forgotten during the gap is ignored and listed in
+    `facta status`. Nothing is discarded silently.
+
+### Relay data per sync group
+
+```
+ header index (append-only, forever) ── structure blobs (forever) ── content blobs
+                                                                     (until signed deleteBodies:
+                                                                      Forget, Trim, Expire+90d)
+ snapshots: headers + structures bundle + head content refs, signed Merkle root (2 kept)
+ pairing mailbox: 128-bit id, 10-min TTL, the only unsigned endpoint
+```
+
+## Devices and keys
+
+- **Key hierarchy.**
+  - A *recovery phrase* (24 words, shown once by `init`, never stored on any device) derives a
+    *recovery signing key* (Ed25519) and a *recovery key-agreement key* (X-Wing: X25519 +
+    ML-KEM-768). The recovery public keys are the sync group's root of trust.
+  - Each *device* holds its own signing key and key-agreement key.
+  - *Epoch keys* encrypt op bodies. Each epoch key is random and is wrapped to every trusted
+    device's key-agreement key and to the recovery key-agreement key. Devices store epoch keys,
+    never the recovery phrase or keys derived from it.
+- **First device.** `facta init` creates the device keys, a random sync group id and the first
+  epoch key, shows the recovery phrase, and emits the first `DeviceAdd` signed by the recovery
+  signing key. The relay registers a new sync group with the recovery public keys (trust on first
+  use at group creation).
+- **Adding a device.** Run `facta pair` on an existing device and `facta join` on the new one.
+  - `facta pair` opens a pairing mailbox on the relay (random 128-bit id, 10-minute TTL,
+    size-capped; the only unsigned relay endpoint) and shows a code.
+  - `facta join <code>` sends a hash commitment to its ephemeral X-Wing key first, then both
+    sides reveal. Each shows a 6-digit short authentication string derived from the transcript
+    hash. A mismatch aborts.
+  - After the user confirms the string on both devices, the existing device emits
+    `DeviceAdd{newKey}` and sends every epoch key it holds, wrapped to the new device's
+    key-agreement key. The new device can therefore read memories written before earlier
+    revocations.
+- **Trusted-device list.** Built by replaying `DeviceAdd` and `DeviceRemove` ops, each signed by
+  the recovery signing key or an already-trusted device. Their plaintext headers carry
+  `trustType` and `subjectKey`, so the relay maintains the same list (public keys only) and uses
+  it to authorize `deleteBodies`. Ops signed by an unknown key are held, not applied, and shown in
+  status.
+- **Recovery (every device lost).** Entering the phrase on a new device derives the recovery
+  keys. They unwrap every epoch key (including epochs created after revocations, since each epoch
+  is also wrapped to the recovery key) and sign a `DeviceAdd` for the new device that replicas and
+  the relay accept.
+- **Revoking a device (`facta device remove`).** Emits `DeviceRemove` and a `KeyEpoch` whose new
+  key is wrapped to the remaining devices and the recovery key. The removed device keeps whatever
+  it already decrypted and cannot read anything new. It never held the phrase. If the phrase
+  itself may be exposed, `facta recovery rotate` issues a new phrase (signed by the old recovery
+  key or a trusted device), new recovery keys and a new epoch.
+
+## Encryption and trust
+
+- **What the relay sees.** Ciphertext plus metadata: per-device op counts and timing, padded
+  sizes, random sync group ids, device public keys and trust changes, and which op ids a device
+  deletes (so a deletion links those ops). It never sees op types, memory scopes, repository
+  names or which chain an op touches. Facta documents this leakage.
+- **Relay storage granularity.** Headers in an append-only index, each body as its own blob
+  addressed by `opId`. Deleting one forgotten memory's content is deleting its body blobs. No
+  batches need rewriting.
+- **Relay authentication and quotas.**
+  - Every relay request (push, pull, bodies, snapshots, deletes) is signed by a key on the
+    group's trusted-device list over method, path, body hash, timestamp and nonce. It is accepted
+    within 5 minutes and never twice.
+  - Creating a group requires the recovery key's signature.
+  - Each group has storage and request quotas (relay config defaults). Over quota the relay
+    answers 429.
+  - The pairing mailbox is the one unsigned endpoint. It is short-lived, size-capped and holds
+    only the pairing handshake.
+- **Deleting bodies.** The device sends `deleteBodies` with the list of op ids, signed by its
+  device key. The relay accepts it only from a key on the group's trusted-device list, which it
+  learns from `DeviceAdd` and `DeviceRemove` headers. A device that later asks for a deleted body
+  gets "gone" and applies the `Forget` it will also receive.
+- **Algorithms.** Key agreement is hybrid X25519 + ML-KEM-768 (X-Wing) via `@noble/post-quantum`.
+  Ops are signed with Ed25519 (hybrid ML-DSA later).
+- **Shared groups (paid tier).** Each shared sync group has key epochs. Revoking a collaborator
+  starts a new epoch re-wrapped for the remaining members. Content the revoked person already
+  synced stays readable to them, and the product says so.
+- **Forget under end-to-end encryption.** Content is dropped from local logs and its relay blobs
+  are deleted (see [Retention contract](#retention-contract)). Copies already on other people's
+  devices cannot be recalled.
+
+## Recall
+
+- **Hybrid retrieval.** sqlite-vec nearest neighbours plus FTS5 BM25, fused with weighted RRF
+  (weights tuned on the eval, not 50/50). The fused score then takes boosts:
+  - scope: memories in the current repository's scope rank above global ones;
+  - pinned memories rank above unpinned ones;
+  - recency: a decay on `lastActiveAt`, which is `lastUsedAt` if the memory was ever explicitly
+    recalled, otherwise `createdAt`.
+- **Dedup and similarity thresholds.** On remember, a new memory with cosine similarity of at
+  least 0.95 to an existing one in the same scope revises it instead of creating a duplicate.
+  Similarity of at least 0.80 marks memories as related. Recall discards vector matches below
+  0.55. Per-prompt recall (the hook that injects memories for each prompt) additionally requires
+  a margin over the next-best candidate, because no single absolute threshold separates true
+  matches from coincidental ones. These numbers are starting values. They are recalibrated on the
+  local embedder against the eval before any release.
+- **Embedding synced ops.** `transact` writes FTS rows immediately. Vectors come from an embed
+  queue that runs after commit, so a transaction never waits on the model. Keyword recall finds a
+  just-synced memory before its vector exists. `facta status` shows the indexing backlog.
+  Re-reducing a component keeps the FTS and vector rows of versions whose content did not change.
+- **Embedding fingerprint.** Each vector stores a fingerprint (model, pooling, quantization). A
+  mismatch triggers re-embedding. Vectors with different fingerprints never share an index.
+- **Model.** bge-base-en-v1.5, 768 dimensions, cls pooling, running locally on ONNX.
+- **Later layers.** Entity links with one-hop expansion, time validity (`valid_from`, `valid_to`,
+  `recorded_at`), a local cross-encoder reranker, and recall as of a date from the op log.
+
+## Approaches considered
+
+### Approach A: local core first, sync built in (chosen)
+
+`npx @qvan-studio/facta` with SQLite hybrid recall, a local ONNX embedder, and op-log sync to a
+self-hostable relay with end-to-end encryption from the first sync release. Graph, time validity,
+reranker and the full eval suite layer on afterwards. Effort L, risk medium. Built as ports and
+adapters, in the [build order](#build-order) below. The order puts the hard problem first: keeping
+supersede, forget and prune correct under replication is cheap to get right in the op design and
+expensive once synced data exists.
+
+### Approach B: recall engine first
+
+All of A plus graph, time validity, reranker and a LongMemEval harness before sync ships. Not
+chosen: the main benefit (the same brain everywhere) would arrive months later.
+
+### Approach C: LanceDB-native
+
+LanceDB for built-in hybrid search, rerankers and versioned tables, with SQLite only for the op
+log. Not chosen: a heavy native dependency, two stores, and slower than SQLite + FTS5 +
+sqlite-vec on the one public hybrid-search benchmark found.
+
+### Sync libraries
+
+No sync library is adopted. The design borrows ideas from prior local-first work (the HLC
+encoding, and Merkle range sync as a later upgrade) and implements its own op log, because the
+convergence rules, forget semantics and signed envelope are specific to memory.
+
+## Decisions and open questions
+
+### Open
+
+1. **SQLite binding.** `node:sqlite` (with `loadExtension`) vs `better-sqlite3` vs `bun:sqlite`.
+   Step 0 of the build order decides this by an install test on macOS, Linux and Windows
+   through `npx`.
+2. **Shipped runtime.** A Node package run by `npx`, or a Bun-compiled single binary. Step 0
+   decides this too.
+
+### Decided
+
+- **Fork visibility in auto mode.** Resolve silently, log it, list it in `facta status`, and never
+  trim the demoted successor until the user has seen it.
+- **Paid-tier approvals under end-to-end encryption.** The first paid release approves in the
+  local viewer and the CLI, where the keys already are. The Facta Cloud console shows metadata,
+  routes approvals and sends notifications, and never holds keys. A browser UI that decrypts on
+  the client comes later, if users ask for it.
+- **Model size.** bge-base (768 dimensions) over bge-small, for recall quality. Revisit only if
+  step 0 or the embed-latency budget fails.
+- **Relay pull protocol.** Frontier-based pull, as described in [Sync](#sync). Merkle range sync
+  is the upgrade if groups grow large.
+- **Sync library.** Design ideas only, no dependency (see
+  [Approaches considered](#sync-libraries)).
+
+## Success criteria
+
+- After `npx @qvan-studio/facta init`, with the network off, Claude Code (hooks and MCP tools)
+  and Codex (MCP tools) on the same machine share memory through one daemon. A memory saved in
+  one is recalled in the other.
+- **Convergence property test.** Three replicas with random interleavings of every first-release
+  op type (Remember, Revise, Supersede, Forget, Pin, Touch, Expire, GroupSetting, Trim, device
+  ops), delivered out of order, with missing dependencies, a skewed clock and an unknown signer,
+  exchanged through an in-memory relay, reach the exact states the apply-rules table defines on
+  every run.
+- Two real machines syncing through a self-hosted relay show the same frontier and the same heads
+  in `facta status`.
+- On the eval (build order, step 1), recall@5 and MRR never regress: the first passing run of
+  the SQLite adapter with the local embedder (step 5) is recorded as the baseline, and CI fails
+  when a change drops either metric below it.
+- A test asserts the relay never stores plaintext.
+- **Local recall at 10,000 memories.** Hybrid search plus ranking with the query vector given:
+  p95 under 50 ms. Query embedding: p95 under 150 ms. Both measured on a GitHub-hosted
+  ubuntu-latest runner by a CI bench job.
+- The exact documented command, `npx @qvan-studio/facta init`, installs and runs on macOS, Linux
+  and Windows in CI.
+
+## Failure modes
+
+| Path | Realistic failure | Test | Handling | User sees |
+|---|---|---|---|---|
+| Write path | Daemon killed mid-transaction | Transact atomicity contract test | SQLite rollback | Nothing lost |
+| Reducer | Late op with a lower key | Convergence property test | Same reducer path | Consistent state |
+| Remote ops | Thousands pulled at once | Keyword-recall-before-vector test | Embed queue | "indexing N" in status |
+| Clock | Peer clock far ahead | Skewed-device property case | Hold, drift cap, device reset | Warning naming the device |
+| Relay | Quota exceeded | Relay contract 429 test | Backoff, status | "relay over quota" |
+| Relay | Stolen group id | Unsigned-request rejection test | Signed requests | Nothing exposed |
+| Pairing | Wrong device answers | Short-code mismatch E2E | Abort | "codes don't match" |
+| Install | Native binary missing for an OS | Step 0 CI matrix | Caught before build | n/a (pre-release) |
+| `init` | Model download fails | Daemon and init test (step 6) | Error with URL and retry hint | Clear error |
+| Shim | Daemon does not start within 5 s | Daemon E2E (step 6) | Error with log path; hooks fail open | Clear error; the agent keeps working |
+
+## Not in scope for v1
+
+- A one-click deploy template for running the relay on a serverless platform:
+  deferred until the relay protocol is stable.
+- Transcript extraction for Codex, Cursor and opencode. v1 extracts from Claude Code transcripts
+  only. The other tools save memories through the MCP tools.
+- Paid-tier sharing, proposals, approvals and audit. These follow the first release.
+- Entity links, time validity, the reranker and recall as of a date. These come after sync.
+- Vector search beyond about 100,000 memories.
+- LAN-only pairing. Pairing goes through the relay mailbox.
+- Hybrid ML-DSA signatures. v1 signs with Ed25519.
+
+## Distribution plan
+
+- **npm.** `@qvan-studio/facta`. CLI commands: `init`, `daemon`, `mcp`, `status`, `push`, `pull`,
+  `sync`, `relay`, `export`, plus `pair`, `join`, `device`, `recovery`, `viewer` and `upgrade`.
+- **Relay.** The `facta relay` command and a Docker image on GHCR. The serverless deploy template
+  follows in a later release.
+- **CI/CD.** GitHub Actions on GitHub-hosted runners only. The repository is public, and fork pull
+  requests must never reach self-hosted runners. Releases on tag: npm publish through npm trusted
+  publishing (OIDC, with provenance, so no one-time password is needed) and the relay image to
+  GHCR. CI runs gitleaks and the dependency-boundary check.
+- **Repository hygiene.** Pull requests only, squash merges, required CI, secret scanning, push
+  protection, and private vulnerability reporting.
+
+## Build order
+
+Each step lands as its own pull request.
+
+0. **Install spike** (1-day timebox). Prove that `npx` installs and runs a SQLite binding with
+   FTS5 and sqlite-vec loaded, plus onnxruntime-node embedding one string, on macOS, Linux and
+   Windows GitHub-hosted runners. This decides the SQLite binding and the shipped runtime (open
+   questions 1 and 2). A Windows failure reopens principle 5 before anything depends on it.
+1. **Eval baseline and latency bench.** Build the harness before anything depends on it.
+   - A LongMemEval-derived eval: each turn marked `has_answer` becomes a memory, and turns from
+     distractor sessions fill the store up to 10,000 memories. Each question becomes a query whose
+     relevant ids are its evidence turns. An eval-only bulk loader skips dedup and writes an id
+     map, so labels stay valid on every backend.
+   - Metrics: recall@5 and MRR.
+   - A latency bench for hybrid search plus ranking and for query embedding, with the budgets
+     in [Success criteria](#success-criteria).
+   - The same harness later runs against the local stack, giving the success criterion.
+2. **Op model and convergence test.** Op types (structure and content envelope), HLC with the
+   drift cap, `reduceComponent`, components, an in-memory relay, and the three-replica property
+   test (fast-check). No crypto, no HTTP.
+3. **Store port, in-memory adapter and contract suite.** The `Store` port, an in-memory adapter,
+   and a contract suite that asserts the memory-service behaviors (remember, dedup, update,
+   forget, pin, recall, context, prune, usage) through port reads. The pure pieces (ranking,
+   dedup thresholds and attribute merge, keeper rule, context formatting, `redactSecrets`, the
+   transcript filter) live in the core.
+4. **SQLite adapter.** FTS5 + sqlite-vec passes the contract suite, on the binding chosen in step
+   0. Usage is keyed by component, and the embed queue runs after commit.
+5. **Local embedder.** bge-base-en-v1.5, 768 dimensions, cls pooling, on ONNX. Then threshold
+   recalibration and the eval run.
+6. **Daemon, MCP shim, hooks and viewer.** `facta daemon` and `facta mcp`, hooks and the viewer
+   pointed at localhost, service lifecycle on three operating systems, and
+   `npx @qvan-studio/facta init`.
+7. **Relay and sync.** The self-hosted relay (signed requests, quotas, delete-driven retention,
+   snapshots), HTTP transport, auto and manual modes, end-to-end encryption and signatures,
+   pairing with the short authentication string, all epoch keys, and device reset.
+8. **Later.** Entity links, time validity, the reranker, and Facta Cloud (the hosted relay plus
+   the team control plane, built in its own repository).
+
+Steps 0 and 1 are independent and can run in parallel. Step 2 precedes step 3 because the Store
+port needs the op types. Step 4 needs steps 0 and 3. Step 5 needs steps 0, 1 and 4. Step 6 needs
+steps 4 and 5. Step 7 needs steps 2 and 6.

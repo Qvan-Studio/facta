@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+.dev.vars
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+.archify/

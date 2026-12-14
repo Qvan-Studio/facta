@@ -1,0 +1,4 @@
+# gitleaks configuration: the default rules. Add an allowlist entry here only for test
+# fixtures that hold deliberately fake credentials, and say why next to it.
+[extend]
+useDefault = true
