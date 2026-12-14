@@ -51,7 +51,7 @@ operation. That one primitive gives:
 
 - *Blame for agent beliefs.* Which agent, on which device, in which session, learned a fact, when,
   and what it replaced.
-- *Recall as of a date.* "What did my agents believe before the migration?"
+- *Recall as of a date.* "What did my agents believe before we switched frameworks?"
 - *Personal sync.* Devices exchange ops.
 - *Team features (paid).* A collaborator's proposal is a signed op on a pending branch, the
   approver's approval is a countersignature, and the audit log is the verified chain.
@@ -61,7 +61,8 @@ operation. That one primitive gives:
 "Local-first memory for agents" alone does not set Facta apart. Facta leads with three things:
 
 1. **An end-to-end encrypted, post-quantum relay.** The relay stores and forwards ciphertext. It
-   never sees op types, memory scopes, repository names or which memory an op touches. Key
+   never sees memory text, memory scopes, repository names, which memory an op touches, or the
+   type of any op other than device-trust changes. Key
    agreement is hybrid X25519 + ML-KEM-768.
 2. **Free sync through a relay you host.** `facta relay` or a Docker image runs on your own
    hardware. Syncing your own devices costs nothing.
@@ -71,7 +72,9 @@ operation. That one primitive gives:
 ### Open-core boundary
 
 - **Free (AGPL-3.0-only):** everything local, the client protocol, the relay software, and sync
-  through a relay you host, for your own devices and for basic shared groups.
+  through a relay you host, for your own devices. Shared groups (after v1) use the same open
+  protocol and also work through a self-hosted relay; Facta Cloud adds the team control plane
+  around them.
 - **Paid (Facta Cloud):** a hosted relay plus a team control plane:
   - an SSO/SCIM directory that maps people to device keys;
   - membership and access requests;
@@ -182,7 +185,7 @@ never holds keys.
   |---|---|
   | `Store` | `transact(fn(tx))`: the only way to write ops and memories. `tx.ops.append(op)` and `tx.memories.replaceComponent(reduceComponent(...))` commit together or not at all. One port covers memories, ops and usage because they share one database. |
   | `Store.memories` (reads) | `get(id)`; `heads(filter)` (browse and list, with paging); `scopeCounts()` (viewer); `nearestInScope(scope, vector, k)` (dedup on remember); `hybridSearch(query) → StoreCandidate[]`; `nearest(vector, scopes, k)` (per-prompt recall); `contextCandidates(scopes, limit)` (session start; orders by pinned, then use count, then last active, before the limit, in one query because usage lives in the same database); `chain(id)` (history) |
-  | `Store.ops` (reads) | `since(frontier)`; `frontier()`; `header(id)`; `dropBody(opId)` |
+  | `Store.ops` | Reads: `since(frontier)`; `frontier()`; `header(id)`. Inside `transact`: `tx.ops.append(op)`, `tx.ops.component(op)` (every op of the op's component), `tx.ops.dropBody(opId)` (for Forget, Trim and Expire). |
   | `Store.usage` | Keyed by component root id, so a remote `Revise` or `Supersede` keeps usage. `markSurfaced(ids, at)` (hook display); `recordUsage(ids, at)` (explicit recall); `usage(ids) → {useCount, lastUsedAt, lastSurfacedAt}`. Device-local. Written outside `transact`, best effort. |
   | `Embedder` | `embed(texts) → vectors`; `fingerprint` |
   | `Extractor` | `extract(transcriptSlice) → candidate facts` (optional) |
@@ -203,7 +206,7 @@ never holds keys.
   plaintext or domain types.
 - **Two kinds of grouping, named differently.** A *memory scope* (`global` or `repo:<org>/<name>`)
   is part of the memory and lives inside the encrypted op body. A *sync group* (a user's devices,
-  or in the paid tier a shared group) is what the relay sees, as a random 128-bit id. Op headers
+  or after v1 a shared group) is what the relay sees, as a random 128-bit id. Op headers
   carry the sync group id, never the memory scope.
 - **The relay is a separate program** that imports no domain code. It stores and forwards
   encrypted blobs per sync group. The only code it shares with the client is
@@ -531,8 +534,8 @@ and "forget means forget".
 
 - **What the relay sees.** Ciphertext plus metadata: per-device op counts and timing, padded
   sizes, random sync group ids, device public keys and trust changes, and which op ids a device
-  deletes (so a deletion links those ops). It never sees op types, memory scopes, repository
-  names or which chain an op touches. Facta documents this leakage.
+  deletes (so a deletion links those ops). Apart from device-trust changes, it never sees op
+  types, and it never sees memory scopes, repository names or which chain an op touches. Facta documents this leakage.
 - **Relay storage granularity.** Headers in an append-only index, each body as its own blob
   addressed by `opId`. Deleting one forgotten memory's content is deleting its body blobs. No
   batches need rewriting.
@@ -551,7 +554,7 @@ and "forget means forget".
   gets "gone" and applies the `Forget` it will also receive.
 - **Algorithms.** Key agreement is hybrid X25519 + ML-KEM-768 (X-Wing) via `@noble/post-quantum`.
   Ops are signed with Ed25519 (hybrid ML-DSA later).
-- **Shared groups (paid tier).** Each shared sync group has key epochs. Revoking a collaborator
+- **Shared groups (after v1).** Each shared sync group has key epochs. Revoking a collaborator
   starts a new epoch re-wrapped for the remaining members. Content the revoked person already
   synced stays readable to them, and the product says so.
 - **Forget under end-to-end encryption.** Content is dropped from local logs and its relay blobs
@@ -570,8 +573,8 @@ and "forget means forget".
   least 0.95 to an existing one in the same scope revises it instead of creating a duplicate.
   Similarity of at least 0.80 marks memories as related. Recall discards vector matches below
   0.55. Per-prompt recall (the hook that injects memories for each prompt) additionally requires
-  a margin over the next-best candidate, because no single absolute threshold separates true
-  matches from coincidental ones. These numbers are starting values. They are recalibrated on the
+  a margin over the next-best candidate, because a single absolute threshold is not expected to
+  separate true matches from coincidental ones. These numbers are starting values. They are recalibrated on the
   local embedder against the eval before any release.
 - **Embedding synced ops.** `transact` writes FTS rows immediately. Vectors come from an embed
   queue that runs after commit, so a transaction never waits on the model. Keyword recall finds a
@@ -589,7 +592,7 @@ and "forget means forget".
 
 `npx @qvan-studio/facta` with SQLite hybrid recall, a local ONNX embedder, and op-log sync to a
 self-hostable relay with end-to-end encryption from the first sync release. Graph, time validity,
-reranker and the full eval suite layer on afterwards. Effort L, risk medium. Built as ports and
+reranker and the full eval suite layer on afterwards. Built as ports and
 adapters, in the [build order](#build-order) below. The order puts the hard problem first: keeping
 supersede, forget and prune correct under replication is cheap to get right in the op design and
 expensive once synced data exists.
@@ -602,8 +605,7 @@ chosen: the main benefit (the same brain everywhere) would arrive months later.
 ### Approach C: LanceDB-native
 
 LanceDB for built-in hybrid search, rerankers and versioned tables, with SQLite only for the op
-log. Not chosen: a heavy native dependency, two stores, and slower than SQLite + FTS5 +
-sqlite-vec on the one public hybrid-search benchmark found.
+log. Not chosen: a heavy native dependency and two stores to keep consistent.
 
 ### Sync libraries
 
@@ -679,7 +681,7 @@ convergence rules, forget semantics and signed envelope are specific to memory.
   deferred until the relay protocol is stable.
 - Transcript extraction for Codex, Cursor and opencode. v1 extracts from Claude Code transcripts
   only. The other tools save memories through the MCP tools.
-- Paid-tier sharing, proposals, approvals and audit. These follow the first release.
+- Shared groups, and Facta Cloud's proposals, approvals and audit. These follow the first release.
 - Entity links, time validity, the reranker and recall as of a date. These come after sync.
 - Vector search beyond about 100,000 memories.
 - LAN-only pairing. Pairing goes through the relay mailbox.
@@ -694,7 +696,7 @@ convergence rules, forget semantics and signed envelope are specific to memory.
 - **CI/CD.** GitHub Actions on GitHub-hosted runners only. The repository is public, and fork pull
   requests must never reach self-hosted runners. Releases on tag: npm publish through npm trusted
   publishing (OIDC, with provenance, so no one-time password is needed) and the relay image to
-  GHCR. CI runs gitleaks and the dependency-boundary check.
+  GHCR. CI runs gitleaks today and adds the dependency-boundary check with the first code.
 - **Repository hygiene.** Pull requests only, squash merges, required CI, secret scanning, push
   protection, and private vulnerability reporting.
 

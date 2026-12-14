@@ -7,7 +7,8 @@ up to date when a decision changes.
 ## Status
 
 Design stage: no code yet. Build steps land in the order the design's "Build Order" section
-gives, one pull request per step, starting with step 0 (the install spike).
+gives, one pull request per step. Steps 0 (the install spike) and 1 (the eval harness) come
+first and can run in parallel.
 
 ## Rules
 
