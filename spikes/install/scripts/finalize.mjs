@@ -107,12 +107,19 @@ function main() {
   const platform = process.platform;
   const arch = process.arch;
 
-  const reason = parsed
-    ? undefined
-    : `no result JSON printed (exit code ${exitCode}): ${errorTail(log, stdout)}`;
   const checks = parsed
     ? parsed.checks
     : Object.fromEntries(CHECK_NAMES.map((n) => [n, { ok: false, ms: 0, error: "not run: the install or startup failed, see runError" }]));
+
+  const allOk = CHECK_NAMES.every((n) => checks[n]?.ok === true);
+  // The bins exit 0 when every check passed and 1 when one failed. Any other code means the process
+  // died after printing its result (e.g. a native library crashing at exit), which is not a pass.
+  const expectedExitCode = allOk ? 0 : 1;
+  let reason;
+  if (!parsed) reason = `no result JSON printed (exit code ${exitCode}): ${errorTail(log, stdout)}`;
+  else if (exitCode !== expectedExitCode) {
+    reason = `exited with code ${exitCode} after printing its result (expected ${expectedExitCode}): ${errorTail(log)}`;
+  }
 
   const installMs =
     a["install-ms"] !== undefined
@@ -128,12 +135,11 @@ function main() {
   versions.sharpPlatformPackage ??= readSharpPlatformPackage(dirs, platform, arch);
 
   const compiledFromSource = looksCompiledFromSource(log);
-  const allOk = CHECK_NAMES.every((n) => checks[n]?.ok === true);
   const result = {
     candidate: a.candidate,
     label: a.label,
     matrix: a.meta,
-    pass: Boolean(parsed) && allOk && !compiledFromSource,
+    pass: reason === undefined && allOk && !compiledFromSource,
     exitCode,
     runtime: { platform, arch, node: process.versions.node, ...(parsed?.runtime ?? {}), npm: a["npm-version"] },
     versions,

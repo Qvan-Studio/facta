@@ -43,13 +43,15 @@ if (!spec.packed) {
 }
 
 // On Windows npm is npm.cmd, which needs a shell.
-const out = execFileSync("npm", ["pack", "--json", "--pack-destination", path.join(root, "dist")], {
+execFileSync("npm", ["pack", "--pack-destination", path.join(root, "dist")], {
   cwd: pkgDir,
   shell: process.platform === "win32",
-  encoding: "utf8",
-  stdio: ["ignore", "pipe", "inherit"],
+  // stdout must carry only the tarball path printed below.
+  stdio: ["ignore", "ignore", "inherit"],
 });
-const packed = JSON.parse(out)[0].filename;
+// Built from the manifest, not from npm's output, whose shape can change between npm versions.
+const manifest = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"));
+const packed = `${manifest.name}-${manifest.version}.tgz`;
 const tgz = path.join(root, "dist", `${candidate}.tgz`);
 fs.renameSync(path.join(root, "dist", packed), tgz);
 console.log(tgz);

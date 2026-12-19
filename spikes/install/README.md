@@ -82,8 +82,10 @@ workflow can upload it, and `scripts/gate.mjs` then turns the result into the jo
 
 The workflow (`.github/workflows/spike-install.yml`) runs on `workflow_dispatch` and on pull
 requests that change `spikes/install/**` or the workflow. Each job uploads its result JSON as an
-artifact, and the `summary` job renders every artifact into the run's step summary. A job that died
-before printing a result still appears as a row with `FAIL` and the error text.
+artifact, and the `summary` job renders every artifact into the run's step summary. A candidate that died
+before printing a result, or crashed after printing it, still appears as a row with `FAIL` and the
+error text. A job that timed out or was cancelled uploads nothing, so compare the rows with the
+table below: a missing row is not a pass.
 
 - `windows-11-arm` is informational (`continue-on-error`): its job can be red without failing the
   workflow.

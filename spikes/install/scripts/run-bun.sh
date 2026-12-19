@@ -46,10 +46,15 @@ CODE=$BUILD_CODE
 if [ "$BUILD_CODE" -eq 0 ]; then
   # Hide node_modules while the binary runs, so it cannot fall back to the packages on disk
   # (Bun may bake in absolute build paths). It is restored afterwards, whatever happened.
-  mv "$DIST/node_modules" "$DIST/node_modules.hidden"
-  (cd "$WORK" && "$EXE" >"$STDOUT" 2>>"$RUN_LOG")
-  CODE=$?
-  mv "$DIST/node_modules.hidden" "$DIST/node_modules"
+  if mv "$DIST/node_modules" "$DIST/node_modules.hidden" 2>>"$RUN_LOG"; then
+    (cd "$WORK" && "$EXE" >"$STDOUT" 2>>"$RUN_LOG")
+    CODE=$?
+    mv "$DIST/node_modules.hidden" "$DIST/node_modules"
+  else
+    # Not run: a result that could have used the packages on disk would be no evidence.
+    echo "could not hide node_modules, so the binary was not run" >>"$RUN_LOG"
+    CODE=1
+  fi
 fi
 cat "$BUILD_LOG" "$RUN_LOG" >"$LOG" 2>/dev/null
 
