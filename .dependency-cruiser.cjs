@@ -1,7 +1,7 @@
 const path = require("node:path");
 
 // Composition roots: the only non-test files allowed to import adapters (rule 3).
-// R2a appends "^packages/facta/src/eval/wire\\.ts$" in its own PR.
+// #18 appends "^packages/facta/src/eval/wire\\.ts$" in its own PR.
 const COMPOSITION_ROOTS = [
   "^packages/facta/src/daemon/wire\\.ts$",
   "^packages/facta/src/cli/wire\\.ts$",
