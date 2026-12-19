@@ -46,12 +46,16 @@ describe("dependency boundaries", () => {
     ["core-to-protocol-value", ["core-imports-protocol-types-only"]],
     ["core-to-node-builtin", ["core-imports-only-core"]],
     ["core-to-other-npm", ["core-imports-only-core"]],
+    // vitest resolves under node_modules/vitest/dist/, which the dist exclude must not swallow.
+    ["core-to-npm-dist", ["core-imports-only-core"]],
     ["app-to-adapter", ["adapters-only-from-composition-roots", "app-imports-only-core"]],
     ["app-to-node-builtin", ["app-imports-only-core"]],
+    ["app-to-npm-dist", ["app-imports-only-core"]],
     ["adapter-outside-root", ["adapters-only-from-composition-roots"]],
     ["relay-to-facta", ["relay-imports-only-protocol"]],
     ["protocol-to-facta", ["protocol-imports-no-workspace-package"]],
     ["cycle", ["no-circular"]],
+    ["unresolvable", ["not-to-unresolvable"]],
   ])("fixture %s reports exactly %j", async (fixture, rules) => {
     const violations = await cruiseFixture(fixture);
     expect(violations.map((v) => v.rule).sort()).toEqual([...rules].sort());

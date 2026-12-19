@@ -73,7 +73,11 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: "node_modules" },
-    exclude: { path: ["(^|/)dist/", "(^|/)\\.tsbuild/", "/test/boundaries/fixtures/"] },
+    // Anchored to our own build output. Exclude also drops matching dependencies before any rule
+    // runs, so a bare "dist/" would hide every npm package whose entry is under dist/.
+    exclude: {
+      path: ["^packages/[^/]+/dist/", "^packages/[^/]+/\\.tsbuild/", "^packages/facta/test/boundaries/fixtures/"],
+    },
     tsPreCompilationDeps: true,
     // Absolute, so the config also works when run from another directory (the fixture tests).
     tsConfig: { fileName: path.join(__dirname, "tsconfig.base.json") },
