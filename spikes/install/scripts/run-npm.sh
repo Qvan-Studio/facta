@@ -38,5 +38,5 @@ T1=$(node -p 'Date.now()')
 
 node "$HERE/finalize.mjs" --candidate "$CANDIDATE" --label "$LABEL" --out "$RESULTS/$LABEL.json" \
   --stdout "$STDOUT" --log "$LOG" --exit-code "$CODE" --t0 "$T0" --t1 "$T1" \
-  --size-dir "$npm_config_cache/_npx" --npm-version "$NPM_VERSION" "${META[@]}"
+  --size-dir "$npm_config_cache/_npx" --npm-version "$NPM_VERSION" ${META[@]+"${META[@]}"}
 echo "$LABEL: spike exit code $CODE" >&2

@@ -40,6 +40,7 @@ export const MODEL_ID = "Xenova/bge-base-en-v1.5";
 export const MODEL_REVISION = "4d6cd88e18e51a5e020c2c305726d76ada9c03cf";
 const DIMENSIONS = 768;
 const NORM_TOLERANCE = 1e-3;
+const SELF_DISTANCE_TOLERANCE = 1e-3;
 
 const TEXTS = ["Use pnpm in this repo", "Run the tests with vitest", "Deploy on Fridays is forbidden"];
 
@@ -87,7 +88,7 @@ function checkVecLoad(db, versions) {
   versions.vec = String(db.all("select vec_version() as v")[0].v);
 }
 
-function checkVecKnn(db, queryVector) {
+export function checkVecKnn(db, queryVector) {
   db.exec("create virtual table v using vec0(embedding float[768] distance_metric=cosine)");
   const rows = [queryVector, madeUpVector(1), madeUpVector(2)];
   rows.forEach((vector, i) => {
@@ -99,6 +100,10 @@ function checkVecKnn(db, queryVector) {
   if (hits.length !== 2 || Number(hits[0].rowid) !== 1) {
     throw new Error(`KNN (k = 2) returned ${JSON.stringify(hits, (_, x) => (typeof x === "bigint" ? Number(x) : x))}, expected rowid 1 first`);
   }
+  const { distance } = hits[0];
+  if (typeof distance !== "number" || !(Math.abs(distance) <= SELF_DISTANCE_TOLERANCE)) {
+    throw new Error(`distance of a vector to itself is ${distance}, expected about 0`);
+  }
 }
 
 async function loadExtractor(modelDir) {
@@ -107,12 +112,13 @@ async function loadExtractor(modelDir) {
   return pipeline("feature-extraction", MODEL_ID, { dtype: "q8", revision: MODEL_REVISION });
 }
 
-async function embedOnce(extractor) {
+export async function embedOnce(extractor) {
   const output = await extractor(TEXTS[0], { pooling: "cls", normalize: true });
   const vector = Float32Array.from(output.data);
   if (vector.length !== DIMENSIONS) throw new Error(`expected ${DIMENSIONS} dimensions, got ${vector.length}`);
   const norm = Math.hypot(...vector);
-  if (Math.abs(norm - 1) > NORM_TOLERANCE) throw new Error(`L2 norm ${norm} is not within ${NORM_TOLERANCE} of 1`);
+  // Written so that NaN fails: every comparison with NaN is false.
+  if (!(Math.abs(norm - 1) <= NORM_TOLERANCE)) throw new Error(`L2 norm ${norm} is not within ${NORM_TOLERANCE} of 1`);
   return vector;
 }
 

@@ -63,5 +63,5 @@ ARTIFACT_BYTES=0
 
 node "$HERE/finalize.mjs" --candidate bun-binary --label "$LABEL" --out "$RESULTS/$LABEL.json" \
   --stdout "$STDOUT" --log "$LOG" --exit-code "$CODE" --install-ms "$BUILD_MS" \
-  --size-dir "$DIST" --artifact-bytes "$ARTIFACT_BYTES" "${META[@]}"
+  --size-dir "$DIST" --artifact-bytes "$ARTIFACT_BYTES" ${META[@]+"${META[@]}"}
 echo "$LABEL: spike exit code $CODE" >&2
