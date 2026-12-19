@@ -1,0 +1,86 @@
+const path = require("node:path");
+
+// Composition roots: the only non-test files allowed to import adapters (rule 3).
+// R2a appends "^packages/facta/src/eval/wire\\.ts$" in its own PR.
+const COMPOSITION_ROOTS = [
+  "^packages/facta/src/daemon/wire\\.ts$",
+  "^packages/facta/src/cli/wire\\.ts$",
+];
+
+// The only npm package core/** and app/** may import. Matches both a hoisted
+// node_modules/zod/ and bun's isolated node_modules/.bun/zod@x/node_modules/zod/ layout.
+// No other npm package and no Node built-in is allowed there.
+const ALLOWED_NPM_IN_CORE_AND_APP = ["(^|/)node_modules/zod/"];
+
+/** @type {import("dependency-cruiser").IConfiguration} */
+module.exports = {
+  forbidden: [
+    {
+      name: "core-imports-only-core", // rule 1
+      severity: "error",
+      comment: "The domain core is pure: it imports only core modules, zod and protocol types.",
+      from: { path: "^packages/facta/src/core/" },
+      to: {
+        pathNot: ["^packages/facta/src/core/", "^packages/protocol/src/", ...ALLOWED_NPM_IN_CORE_AND_APP],
+      },
+    },
+    {
+      name: "core-imports-protocol-types-only", // rule 1, protocol part
+      severity: "error",
+      comment: "The core may use protocol types, never protocol values.",
+      from: { path: "^packages/facta/src/core/" },
+      to: { path: "^packages/protocol/src/", dependencyTypesNot: ["type-only"] },
+    },
+    {
+      name: "app-imports-only-core", // rule 2
+      severity: "error",
+      comment: "Application services call core and ports (and zod); never adapters, daemon or CLI.",
+      from: { path: "^packages/facta/src/app/" },
+      to: { pathNot: ["^packages/facta/src/(core|app)/", ...ALLOWED_NPM_IN_CORE_AND_APP] },
+    },
+    {
+      name: "adapters-only-from-composition-roots", // rule 3
+      severity: "error",
+      from: {
+        pathNot: ["^packages/facta/src/adapters/", "^packages/facta/test/", ...COMPOSITION_ROOTS],
+      },
+      to: { path: "^packages/facta/src/adapters/" },
+    },
+    {
+      name: "relay-imports-only-protocol", // rule 4
+      severity: "error",
+      from: { path: "^packages/relay/" },
+      to: { path: "^packages/", pathNot: ["^packages/(relay|protocol)/"] },
+    },
+    {
+      name: "protocol-imports-no-workspace-package", // rule 5
+      severity: "error",
+      from: { path: "^packages/protocol/" },
+      to: { path: "^packages/", pathNot: ["^packages/protocol/"] },
+    },
+    {
+      name: "no-circular", // rule 6
+      severity: "error",
+      from: {},
+      to: { circular: true },
+    },
+    {
+      name: "not-to-unresolvable", // guard: an unresolved import would silently skip rules 1-5
+      severity: "error",
+      from: {},
+      to: { couldNotResolve: true },
+    },
+  ],
+  options: {
+    doNotFollow: { path: "node_modules" },
+    exclude: { path: ["(^|/)dist/", "(^|/)\\.tsbuild/", "/test/boundaries/fixtures/"] },
+    tsPreCompilationDeps: true,
+    // Absolute, so the config also works when run from another directory (the fixture tests).
+    tsConfig: { fileName: path.join(__dirname, "tsconfig.base.json") },
+    enhancedResolveOptions: {
+      exportsFields: ["exports"],
+      conditionNames: ["facta-source", "import", "types", "default"],
+      extensions: [".ts", ".js", ".json"],
+    },
+  },
+};
