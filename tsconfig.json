@@ -1,0 +1,9 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/protocol" }, { "path": "packages/protocol/test" },
+    { "path": "packages/facta" },    { "path": "packages/facta/test" },
+    { "path": "packages/relay" },    { "path": "packages/relay/test" },
+    { "path": "packages/eval" },     { "path": "packages/eval/test" }
+  ]
+}

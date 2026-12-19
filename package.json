@@ -1,0 +1,23 @@
+{
+  "name": "facta-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "engines": { "node": ">=22.18.0" },
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "typecheck": "tsc -b",
+    "build": "tsc -b",
+    "test": "vitest run",
+    "test:property": "FC_NUM_RUNS=1000 vitest run property",
+    "depcruise": "depcruise packages --config .dependency-cruiser.cjs",
+    "eval": "bun run --cwd packages/eval eval",
+    "bench": "bun run --cwd packages/eval bench"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "dependency-cruiser": "18.9.1",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

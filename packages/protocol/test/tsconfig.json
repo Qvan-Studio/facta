@@ -1,0 +1,15 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "rewriteRelativeImportExtensions": false,
+    "allowImportingTsExtensions": true,
+    "rootDir": ".",
+    "outDir": "../.tsbuild/test",
+    "tsBuildInfoFile": "../.tsbuild/test.tsbuildinfo"
+  },
+  "include": ["."],
+  "exclude": ["boundaries/fixtures"],
+  "references": [{ "path": ".." }]
+}
