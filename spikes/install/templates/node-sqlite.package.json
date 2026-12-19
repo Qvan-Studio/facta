@@ -6,7 +6,7 @@
   "bin": { "facta-spike": "./src/bin-node-sqlite.mjs" },
   "engines": { "node": ">=22.18.0" },
   "dependencies": {
-    "@huggingface/transformers": "^4.0.0",
-    "sqlite-vec": "^0.1.9"
+    "@huggingface/transformers": "4.3.2",
+    "sqlite-vec": "0.1.9"
   }
 }

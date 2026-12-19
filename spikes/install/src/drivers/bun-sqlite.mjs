@@ -3,16 +3,18 @@
 // On Linux and Windows Bun links its own SQLite and the call does nothing.
 import { Database } from "bun:sqlite";
 import * as sqliteVec from "sqlite-vec";
+import { extractEmbedded, findEmbedded } from "../bun-embedded.mjs";
 
 const customSqlite = process.env.FACTA_SPIKE_CUSTOM_SQLITE;
-// Inside a compiled executable sqlite-vec cannot find its platform package (no node_modules in the
-// virtual filesystem), so the workflow resolves the loadable path outside the binary and passes it in.
-const vecPath = process.env.FACTA_SPIKE_VEC_PATH;
+// In a compiled executable sqlite-vec cannot resolve its platform package, so the loadable library
+// is embedded with --asset and extracted to a temp file (a SQLite extension must be a real file).
+const embeddedVec = findEmbedded(/sqlite-vec-[a-z0-9-]+\/vec0\.(dylib|so|dll)$/);
+const vecPath = embeddedVec ? await extractEmbedded(embeddedVec) : undefined;
 
 /** @type {import("../checks.mjs").SpikeDriver} */
 export default {
   name: "bun-sqlite",
-  meta: { customSqlite: customSqlite || undefined, vecPathFromEnv: Boolean(vecPath) },
+  meta: { customSqlite: customSqlite || undefined, vecFrom: vecPath ? "embedded" : "sqlite-vec package" },
   open(file) {
     if (customSqlite) Database.setCustomSQLite(customSqlite);
     const db = new Database(file);

@@ -18,7 +18,7 @@ import { readPackageVersion, readSharpPlatformPackage } from "./pkg-info.mjs";
  *
  * @typedef {object} SpikeDriver
  * @property {string} name                   "node-sqlite" | "better-sqlite3" | "bun-sqlite"
- * @property {Record<string, unknown>} [meta]  driver facts copied into the result (bun: customSqlite, vecPathFromEnv)
+ * @property {Record<string, unknown>} [meta]  driver facts copied into the result (bun: customSqlite, vecFrom)
  * @property {(file: string) => SpikeDb} open
  *
  * @typedef {object} CheckResult
@@ -29,9 +29,9 @@ import { readPackageVersion, readSharpPlatformPackage } from "./pkg-info.mjs";
  * @typedef {object} SpikeResult
  * @property {string} candidate
  * @property {{ platform: string, arch: string, node?: string, bun?: string, npm?: string }} runtime
- * @property {{ sqlite?: string, vec?: string, onnxruntime?: string, sharp?: string, sharpPlatformPackage?: string }} versions
+ * @property {{ sqlite?: string, vec?: string, transformers?: string, onnxruntime?: string, sharp?: string, sharpPlatformPackage?: string }} versions
  * @property {Record<"open"|"fts5"|"vec_load"|"vec_knn"|"model_load"|"embed", CheckResult>} checks
- * @property {{ startedAtMs: number, totalMs: number, vectorSource: "model"|"synthetic", modelCacheWarm: boolean, customSqlite?: string, vecPathFromEnv?: boolean }} meta
+ * @property {{ startedAtMs: number, totalMs: number, vectorSource: "model"|"synthetic", modelCacheWarm: boolean, customSqlite?: string, vecFrom?: string, preloaded?: Record<string, unknown> }} meta
  */
 
 export const CHECK_NAMES = ["open", "fts5", "vec_load", "vec_knn", "model_load", "embed"];
@@ -140,6 +140,7 @@ function installedVersions() {
     const require = createRequire(import.meta.url);
     const dirs = require.resolve.paths("sharp") ?? [];
     return {
+      transformers: readPackageVersion(dirs, "@huggingface/transformers"),
       onnxruntime: readPackageVersion(dirs, "onnxruntime-node"),
       sharp: readPackageVersion(dirs, "sharp"),
       sharpPlatformPackage: readSharpPlatformPackage(dirs, process.platform, process.arch),

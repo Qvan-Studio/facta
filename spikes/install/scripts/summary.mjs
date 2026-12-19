@@ -31,7 +31,7 @@ export function renderRow(r) {
     ((r.install?.installMs ?? 0) / 1000).toFixed(1),
     mb(r.install?.installBytes),
     ...CHECKS.map((n) => checkCell(r.checks?.[n])),
-    `sqlite ${versions.sqlite ?? "?"}, vec ${versions.vec ?? "?"}, ort ${versions.onnxruntime ?? "?"}, sharp ${versions.sharp ?? "?"} (${versions.sharpPlatformPackage ?? "no platform pkg"})`,
+    `sqlite ${versions.sqlite ?? "?"}, vec ${versions.vec ?? "?"}, transformers ${versions.transformers ?? "?"}, ort ${versions.onnxruntime ?? "?"}, sharp ${versions.sharp ?? "?"} (${versions.sharpPlatformPackage ?? "no platform pkg"})`,
     r.meta?.modelCacheWarm === false ? "model cache cold" : "",
     note.slice(-ERROR_CELL_CHARS * 2),
   ];

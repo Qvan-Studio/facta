@@ -6,8 +6,8 @@
   "bin": { "facta-spike": "./src/bin-better-sqlite3.mjs" },
   "engines": { "node": ">=22.18.0" },
   "dependencies": {
-    "@huggingface/transformers": "^4.0.0",
-    "better-sqlite3": "^13.0.0",
-    "sqlite-vec": "^0.1.9"
+    "@huggingface/transformers": "4.3.2",
+    "better-sqlite3": "13.2.0",
+    "sqlite-vec": "0.1.9"
   }
 }

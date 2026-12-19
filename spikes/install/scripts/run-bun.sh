@@ -31,7 +31,7 @@ if [ ! -f "$DIST/build.exit" ]; then
   BUILD_CODE=0
   if node "$HERE/pack.mjs" bun >/dev/null 2>"$BUILD_LOG"; then
     (cd "$DIST" && bun install >>"$BUILD_LOG" 2>&1) && \
-      (cd "$DIST" && bun build --compile src/bin-bun.mjs --outfile facta-spike-bun >>"$BUILD_LOG" 2>&1)
+      (cd "$DIST" && bun "$HERE/build-bun.mjs" >>"$BUILD_LOG" 2>&1)
     BUILD_CODE=$?
   else
     BUILD_CODE=$?
@@ -44,12 +44,12 @@ BUILD_MS=$(cat "$DIST/build.ms")
 
 CODE=$BUILD_CODE
 if [ "$BUILD_CODE" -eq 0 ]; then
-  # The loadable sqlite-vec library is resolved outside the binary: inside it there is no node_modules.
-  FACTA_SPIKE_VEC_PATH=$(cd "$DIST" && bun -e 'import { getLoadablePath } from "sqlite-vec"; console.log(getLoadablePath())' 2>>"$RUN_LOG")
-  export FACTA_SPIKE_VEC_PATH
-  # Run from the work dir so nothing resolves against dist/bun/node_modules.
+  # Hide node_modules while the binary runs, so it cannot fall back to the packages on disk
+  # (Bun may bake in absolute build paths). It is restored afterwards, whatever happened.
+  mv "$DIST/node_modules" "$DIST/node_modules.hidden"
   (cd "$WORK" && "$EXE" >"$STDOUT" 2>>"$RUN_LOG")
   CODE=$?
+  mv "$DIST/node_modules.hidden" "$DIST/node_modules"
 fi
 cat "$BUILD_LOG" "$RUN_LOG" >"$LOG" 2>/dev/null
 

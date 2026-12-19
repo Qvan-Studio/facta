@@ -65,12 +65,13 @@ export FACTA_SPIKE_MODEL_DIR="$(mktemp -d)"   # model cache, about 110 MB after 
 bash scripts/run-npm.sh node-sqlite local-node-sqlite ./results os=local node="$(node -p process.versions.node)" npmMode=bundled
 bash scripts/run-npm.sh better-sqlite3 local-better-sqlite3 ./results os=local
 
-# Bun single binary (needs bun); on macOS also try with a vanilla SQLite
+# Bun single binary (needs bun 1.4.5); on macOS also try with a vanilla SQLite
 bash scripts/run-bun.sh local-bun ./results os=local variant=default
 FACTA_SPIKE_CUSTOM_SQLITE="$(brew --prefix sqlite)/lib/libsqlite3.dylib" bash scripts/run-bun.sh local-bun-custom ./results os=local
 
 node scripts/summary.mjs ./results            # Markdown table
 node scripts/gate.mjs ./results/local-node-sqlite.json   # exit 1 if it did not pass
+node --test scripts/gyp-detect.test.mjs                  # source-build detection against sample log lines
 ```
 
 `dist/` and `results/` are build output (`dist/` is already in `.gitignore`; do not commit
@@ -86,12 +87,61 @@ before printing a result still appears as a row with `FAIL` and the error text.
 
 - `windows-11-arm` is informational (`continue-on-error`): its job can be red without failing the
   workflow.
-- `bun-binary` on macOS runs twice. The run without `setCustomSQLite` is an expected failure
-  (Apple's SQLite has no extension loading) and is reported as a notice, not as a red job.
-- Inside a compiled Bun executable `sqlite-vec` cannot find its platform package, so the loadable
-  library path is resolved outside the binary and passed in through `FACTA_SPIKE_VEC_PATH`; the
-  result records `meta.vecPathFromEnv`. A `bun-binary` pass therefore still ships `vec0.*` as a
-  separate file.
+- `bun-binary` on macOS runs twice. The run without `setCustomSQLite` may fail only `vec_load` and
+  `vec_knn` (Apple's SQLite has no extension loading): the workflow gates it with
+  `gate.mjs --expect-fail vec_load,vec_knn`, which is red for any other failing check, a failed
+  build, or a source build. An expected check that passes is reported as a notice.
+- Each result records the exact `@huggingface/transformers` version that ran
+  (`versions.transformers`, a column in the summary). The templates pin exact versions of
+  `@huggingface/transformers`, `sqlite-vec` and `better-sqlite3`: #17 has to pin what was tested.
+
+## What the Bun compiled binary needed
+
+Bun 1.4.5 (the version the repository pins; `oven-sh/setup-bun` uses it too). The plain
+`bun build --compile src/bin-bun.mjs` failed in these ways, on macOS arm64, in order. This list is
+from local runs, not CI.
+
+1. `vec_load`: `Cannot find package 'sqlite-vec-darwin-arm64' imported from /$bunfs/root/facta-spike-bun`.
+   `sqlite-vec` cannot find its platform package inside the executable.
+2. `model_load`: `Could not load the "sharp" module using the darwin-arm64 runtime`. sharp's ESM
+   entry loads its addon through `createRequire`, which the bundler cannot follow (the error text
+   hides the underlying module-not-found).
+3. After resolving `sharp` to its CommonJS entry and embedding `node_modules/@img` with `--asset`:
+   `Library not loaded: @rpath/libvips-cpp.8.18.8.dylib ... tried '/var/folders/.../T/../../sharp-libvips-darwin-arm64/lib/...' (no such file)`.
+   Bun extracts the embedded addon to a temp file, and the addon looks for libvips relative to
+   that temp file, not to the embedded copy.
+4. `model_load`: `Cannot find module 'onnxruntime-node'`, with `Require stack:` showing the
+   absolute path of `transformers.node.cjs` on the build machine. transformers.js also loads
+   onnxruntime-node through `createRequire`.
+5. After a build-time rewrite of that one call to `require("onnxruntime-node")` and embedding
+   `onnxruntime-node/bin/napi-v6/<platform>/<arch>`:
+   `Library not loaded: @rpath/libonnxruntime.1.dylib ... tried '/var/folders/.../T/libonnxruntime.1.dylib' (no such file)`.
+   Same cause as 3.
+
+What makes it pass on macOS arm64 (all in `scripts/build-bun.mjs` and `src/bun-*.mjs`):
+
+- `compile: { aot: true, assets: [...] }` through `Bun.build` (the CLI `--asset` flag is not
+  enough, because a plugin is needed), with `onnxruntime-node/bin/napi-v6/<platform>/<arch>`,
+  `@img` and `sqlite-vec-<os>-<arch>` embedded. The asset list is derived from `process.platform`
+  and `process.arch`, so one script covers all six runners.
+- A build plugin resolves `sharp` and `@huggingface/transformers` to their published CommonJS
+  entries (the real packages, no stubs) and rewrites the one `createRequire(...)("onnxruntime-node")`
+  call in `transformers.node.cjs`; the build throws if that call is not found.
+- At startup `src/bun-preload.mjs` writes the embedded libvips and libonnxruntime folders to temp
+  directories and loads the main library with `bun:ffi` `dlopen`, by its own file name; the OS
+  loader then reuses it for the addon's dependency (failures 3 and 5).
+- `src/drivers/bun-sqlite.mjs` extracts the embedded `vec0.*` to a temp file and calls
+  `loadExtension` on it, so sqlite-vec **is** inside the binary (no separate file to ship). A SQLite
+  extension must be a real file, so it is extracted at run time.
+- `scripts/run-bun.sh` moves `dist/bun/node_modules` away while the binary runs, so it cannot fall
+  back to packages on disk, and moves it back afterwards. The result records `meta.vecFrom` and
+  `meta.preloaded`.
+
+Result on macOS arm64 (local): with `setCustomSQLite` every check passes; without it only `vec_load`
+and `vec_knn` fail. The executable is about 219 MB. On macOS it still needs a vanilla
+`libsqlite3.dylib` on disk, which is exactly what the decision rule asks about. The preload step
+for Linux (`libvips-cpp.so.*`, `libonnxruntime.so.1`) and Windows (DLLs) is written from the
+packages' file layouts and has not been run: only CI can say whether it works there.
 
 Upstream facts the checks rely on: [node:sqlite](https://nodejs.org/api/sqlite.html) (extension
 loading needs `allowExtension: true`), [sqlite-vec JS](https://alexgarcia.xyz/sqlite-vec/js.html),

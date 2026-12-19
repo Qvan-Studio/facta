@@ -9,12 +9,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readPackageVersion, readSharpPlatformPackage } from "../src/pkg-info.mjs";
+import { looksCompiledFromSource } from "./gyp-detect.mjs";
 
 const CHECK_NAMES = ["open", "fts5", "vec_load", "vec_knn", "model_load", "embed"];
-// Lines starting with "gyp " are node-gyp's own output (gyp info / gyp http / gyp ERR!). The
-// command echo "> prebuild-install || node-gyp rebuild" is not matched on purpose: it appears even
-// when a prebuilt binary was downloaded.
-const GYP_LINE = /^(\s*|.*\])?gyp (info|http|warn|ERR!|verb)/m;
 const ERROR_TAIL_CHARS = 1500;
 
 function parseArgs(argv) {
@@ -126,10 +123,11 @@ function main() {
 
   const versions = { ...(parsed?.versions ?? {}) };
   versions.onnxruntime ??= readPackageVersion(dirs, "onnxruntime-node");
+  versions.transformers ??= readPackageVersion(dirs, "@huggingface/transformers");
   versions.sharp ??= readPackageVersion(dirs, "sharp");
   versions.sharpPlatformPackage ??= readSharpPlatformPackage(dirs, platform, arch);
 
-  const compiledFromSource = GYP_LINE.test(log);
+  const compiledFromSource = looksCompiledFromSource(log);
   const allOk = CHECK_NAMES.every((n) => checks[n]?.ok === true);
   const result = {
     candidate: a.candidate,

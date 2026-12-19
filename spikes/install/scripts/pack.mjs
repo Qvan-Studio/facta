@@ -29,6 +29,10 @@ fs.mkdirSync(path.join(pkgDir, "src", "drivers"), { recursive: true });
 const copy = (from, to) => fs.copyFileSync(path.join(root, from), path.join(pkgDir, to));
 copy("src/checks.mjs", "src/checks.mjs");
 copy("src/pkg-info.mjs", "src/pkg-info.mjs");
+if (candidate === "bun") {
+  copy("src/bun-embedded.mjs", "src/bun-embedded.mjs");
+  copy("src/bun-preload.mjs", "src/bun-preload.mjs");
+}
 copy(`src/drivers/${spec.driver}`, `src/drivers/${spec.driver}`);
 copy(`src/${spec.bin}`, `src/${spec.bin}`);
 copy(`templates/${candidate}.package.json`, "package.json");
