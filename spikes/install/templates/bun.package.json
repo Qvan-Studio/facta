@@ -1,0 +1,10 @@
+{
+  "name": "facta-spike-bun",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "dependencies": {
+    "@huggingface/transformers": "^4.0.0",
+    "sqlite-vec": "^0.1.9"
+  }
+}

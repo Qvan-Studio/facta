@@ -1,0 +1,12 @@
+{
+  "name": "facta-spike-node-sqlite",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "bin": { "facta-spike": "./src/bin-node-sqlite.mjs" },
+  "engines": { "node": ">=22.18.0" },
+  "dependencies": {
+    "@huggingface/transformers": "^4.0.0",
+    "sqlite-vec": "^0.1.9"
+  }
+}
