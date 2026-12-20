@@ -324,7 +324,7 @@ memories by scope, shows history and blame, and in the paid tier is where approv
   - `Expire{chain, cutoff}`: prune's soft delete, revived by a later op (see [Prune](#prune)).
   - `GroupSetting{key, value}`: sync-group settings such as history retention.
   - `Trim{version}`: drops the body of an old, non-head version (history pruning).
-  - `DeviceAdd{key, kemPublicKey, name}`, `DeviceRemove{key}`, `KeyEpoch{wrappedKeys}`,
+  - `DeviceAdd{key, kemPublicKey, name}`, `DeviceRemove{key}`, `KeyEpoch{epochId, wrappedKeys}`,
     `RecoveryRotate{signPublicKey, kemPublicKey}`: device trust (see
     [Devices and keys](#devices-and-keys)). `DeviceAdd` carries the new device's key-agreement
     public key, so epochs can be wrapped to it, and a name for `facta status`.
