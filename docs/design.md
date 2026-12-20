@@ -290,15 +290,18 @@ memories by scope, shows history and blame, and in the paid tier is where approv
 
 - **Envelope.** A signed *header* plus an encrypted *body*.
   - Plaintext header, only what the relay needs:
-    `{ opId: UUIDv7, hlc, deviceId, syncGroupId, structureHash, contentHash, signature }`,
-    plus `trustType` and `subjectKey` (a public key) on device-trust ops only. The signature
-    covers the header, including both part hashes (hashes of the ciphertexts).
+    `{ v: 1, opId: UUIDv7, hlc, deviceId, syncGroupId, structureHash, contentHash, signature }`,
+    plus `trustType`, `subjectKey` (a public key) and `signerKey` on device-trust ops only.
+    `deviceId` is the author and the order key uses it; `signerKey` names the key that signed,
+    which differs from the author on the first `DeviceAdd` (signed by the recovery key). The
+    signature covers the header, including both part hashes (hashes of the ciphertexts).
   - Encrypted body, in two separately encrypted parts, each padded to a multiple of 256 bytes so
     sizes reveal little:
     - `structure`, kept forever: the op type, target ids, `prev`, the Forget's `versions`, the
       `manual` source flag, Touch kind, Expire cutoff, setting values and the original
       `createdAt`. This is everything `reduceComponent` reads.
-    - `content`, droppable: the memory text, memory scope, kind and tags.
+    - `content`, droppable: the memory text, memory scope, kind, tags and origin (the agent and
+      session that wrote it, for blame).
   - The relay cannot tell a `Touch` from a `Remember`, or which chain an op touches.
   - Because signatures cover hashes rather than parts, a content part can be dropped later and the
     chain of headers and structures still verifies and still reduces to the same state.
@@ -321,8 +324,10 @@ memories by scope, shows history and blame, and in the paid tier is where approv
   - `Expire{chain, cutoff}`: prune's soft delete, revived by a later op (see [Prune](#prune)).
   - `GroupSetting{key, value}`: sync-group settings such as history retention.
   - `Trim{version}`: drops the body of an old, non-head version (history pruning).
-  - `DeviceAdd{key}`, `DeviceRemove{key}`, `KeyEpoch{wrappedKeys}`: device trust (see
-    [Devices and keys](#devices-and-keys)).
+  - `DeviceAdd{key, kemPublicKey, name}`, `DeviceRemove{key}`, `KeyEpoch{epochId, wrappedKeys}`,
+    `RecoveryRotate{signPublicKey, kemPublicKey}`: device trust (see
+    [Devices and keys](#devices-and-keys)). `DeviceAdd` carries the new device's key-agreement
+    public key, so epochs can be wrapped to it, and a name for `facta status`.
   - The type field is versioned. The paid-tier types `Propose`, `Approve` and `Reject` are added
     with sharing, not in the first release.
 - **Components.** The memories linked by `Revise` and `Supersede` form one component. `Pin`,
@@ -412,7 +417,8 @@ that sync. Prune works from synced signals instead.
 - **History pruning.** Old, non-head versions older than 90 days become `Trim{version}`, which
   drops the version's body and keeps its header. Whether history is trimmed is a sync-group
   setting (`GroupSetting{history: trim | keep}`, last writer wins), so no device trims what the
-  group decided to keep. Devices emit `Trim` only while the setting is `trim`.
+  group decided to keep. Until a group writes the setting it is `keep`: trimming is opt-in.
+  Devices emit `Trim` only while the setting is `trim`.
 - **Local housekeeping.** Records of finished extraction jobs are deleted after 30 days. They are
   local and never synced.
 - **Any device may run prune.** Duplicate `Expire` and `Trim` ops are idempotent.
@@ -528,7 +534,7 @@ and "forget means forget".
   key is wrapped to the remaining devices and the recovery key. The removed device keeps whatever
   it already decrypted and cannot read anything new. It never held the phrase. If the phrase
   itself may be exposed, `facta recovery rotate` issues a new phrase (signed by the old recovery
-  key or a trusted device), new recovery keys and a new epoch.
+  key or a trusted device), new recovery keys (a `RecoveryRotate` op) and a new epoch.
 
 ## Encryption and trust
 
