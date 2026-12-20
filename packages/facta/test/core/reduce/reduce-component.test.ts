@@ -159,3 +159,14 @@ describe("reduceComponent output", () => {
     expect(reduceComponent(ops)).toStrictEqual(expected);
   });
 });
+
+describe("reduceComponent on a long-lived chain", () => {
+  // Touches accumulate for as long as a memory exists. Spreading every op into Math.max throws
+  // RangeError past the engine's argument limit; the reducer must stay total.
+  it("reduces a chain with 300,000 touches without throwing", () => {
+    const r = remember({}, { at: 1000 });
+    const touches = Array.from({ length: 300_000 }, (_, i) => touch(r.opId, i % 2 === 0 ? "surfaced" : "used", { at: 2000 + i }));
+    const state = reduceComponent([r, ...touches]);
+    expect(onlyChain(state).touches.lastSurfacedAt).toBe(2000 + 299_998);
+  }, 30_000);
+});

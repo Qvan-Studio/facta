@@ -9,6 +9,9 @@ import type { CreatedVersions } from "./versions.ts";
 
 const wallMs = (op: Op): number => decodeHlc(op.hlc).wallMs;
 
+/** A loop, not Math.max(...xs): spreading a long array overflows the argument limit. */
+const maxOf = (xs: readonly number[]): number => xs.reduce((a, b) => (b > a ? b : a), -Infinity);
+
 /** Ops of the op list whose chain (via `chainOf`) is `index`, in key order. */
 function opsInChain(ops: readonly Op[], chainOf: ReadonlyMap<MemoryId, number>, index: number, idOf: (op: Op) => MemoryId): Op[] {
   return ops.filter((op) => chainOf.get(idOf(op)) === index);
@@ -43,7 +46,7 @@ function chainState(
   const head = versions.byId.get(shape.headId)!;
 
   const chainOps = [...members, ...supersedes, ...pins, ...touches];
-  const latestWall = Math.max(...chainOps.map(wallMs));
+  const latestWall = maxOf(chainOps.map(wallMs));
   const qualifying = expires.find((e) => e.structure.type === "expire/v1" && e.structure.cutoff > latestWall);
   const expired = !pinned && !manual && qualifying !== undefined;
 
@@ -57,7 +60,7 @@ function chainState(
     createdAt: head.structure.createdAt,
     touches: {
       used: touches.some((t) => t.structure.type === "touch/v1" && t.structure.kind === "used"),
-      lastSurfacedAt: surfaced.length === 0 ? null : Math.max(...surfaced),
+      lastSurfacedAt: surfaced.length === 0 ? null : maxOf(surfaced),
     },
     expired,
     expireOpId: expired ? qualifying.opId : null,
