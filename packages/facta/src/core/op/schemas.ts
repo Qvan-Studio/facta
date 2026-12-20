@@ -15,6 +15,7 @@ const MAX_WRAPPED_KEYS = 64;
 const MAX_TAGS = 16;
 const MAX_TEXT_LENGTH = 4096;
 const TAG_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
+const LONE_SURROGATE = /\p{Surrogate}/u; // with the u flag, a valid pair is one code point and does not match
 const SCOPE_PATTERN = /^repo:[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 
 export const opIdSchema = z.string().refine(isUuidV7, "not a lowercase UUIDv7");
@@ -28,9 +29,11 @@ export const memoryScopeSchema = z
 export const tagSchema = z.string().regex(TAG_PATTERN);
 
 /** Free text of 1..max UTF-16 code units. Lone surrogates are rejected because canonical JSON
- *  (RFC 8785) cannot encode them: the op would be stored locally and could never be synced. */
+ *  (RFC 8785) cannot encode them: the op would be stored locally and could never be synced.
+ *  Searches for one rather than matching the whole string, which overflows the regex stack on
+ *  huge input (zod still runs this check when `max` has failed). */
 function freeText(max: number) {
-  return z.string().min(1).max(max).regex(/^\P{Surrogate}*$/u, "contains a lone surrogate");
+  return z.string().min(1).max(max).refine((s) => !LONE_SURROGATE.test(s), "contains a lone surrogate");
 }
 
 const epochMsSchema = z.number().int().min(0).max(MAX_EPOCH_MS);
