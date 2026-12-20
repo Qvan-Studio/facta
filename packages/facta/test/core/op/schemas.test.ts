@@ -174,6 +174,20 @@ describe("parseOpParts", () => {
     );
   });
 
+  it("returns an error, not a throw, for malformed elements inside arrays", () => {
+    const epoch = keyEpoch([dev]).structure;
+    const forgetOne = forget(ID, [ID]).structure;
+    const memory = remember();
+    for (const bad of [null, 1, "x", [], {}, { recipient: null }]) {
+      expectError(parseStructure({ ...epoch, wrappedKeys: [bad] }), "invalid-structure");
+      expectError(parseStructure({ ...epoch, wrappedKeys: [bad, bad] }), "invalid-structure");
+      expectError(parseStructure({ ...forgetOne, versions: [bad, bad] }), "invalid-structure");
+    }
+    for (const bad of [null, 1, "", [], {}]) {
+      expectError(parseStructure(memory.structure, { ...memory.content, tags: [bad, bad] }), "invalid-content");
+    }
+  });
+
   it("returns an op that shares no mutable object with its input", () => {
     const structure = ofJson(forget(ID, [ID, OTHER]).structure) as { versions: string[] };
     const content = ofJson(remember({ tags: ["a"], origin: { agent: "x" } }).content) as { tags: string[]; origin: object };
