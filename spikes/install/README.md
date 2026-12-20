@@ -26,6 +26,19 @@ Required runners: `ubuntu-latest`, `ubuntu-24.04-arm`, `macos-latest` (arm64), `
 `windows-latest`. `windows-11-arm` is informational (`sqlite-vec` publishes no Windows arm64
 prebuilt, so `vec_load` is expected to fail there).
 
+### Amendment (2026-12-20, after the first run)
+
+This changes the rule **after** results were seen, so it is recorded here instead of edited in
+above. In the [first run](https://github.com/Qvan-Studio/facta/actions/runs/50543478358) no
+candidate passed the rule as written, because every candidate failed on `macos-15-intel`:
+`onnxruntime-node` ships no macOS x64 binary since 1.24.1. SQLite, FTS5 and sqlite-vec all worked
+there, so the cause does not depend on the SQLite binding. Two changes followed:
+
+- **Intel Macs are not supported in v1**, and `macos-15-intel` is now informational. The other
+  required runners and the preference order are unchanged.
+- **The minimum Node version is 24.12.0, not 22.18.0.** Node 22 reaches end of life on 2027-04-30.
+  Both Node candidates also passed on 22.18.0 in the first run.
+
 ## What it checks
 
 Each candidate runs six checks in this order and records `ok`, `ms` and `error` for each; a
@@ -87,8 +100,8 @@ before printing a result, or crashed after printing it, still appears as a row w
 error text. A job that timed out or was cancelled uploads nothing, so compare the rows with the
 table below: a missing row is not a pass.
 
-- `windows-11-arm` is informational (`continue-on-error`): its job can be red without failing the
-  workflow.
+- `windows-11-arm`, `macos-15-intel` and `bun-binary` on `windows-latest` are `continue-on-error`:
+  their jobs can be red without failing the workflow. Their rows still say `FAIL`.
 - `bun-binary` on macOS runs twice. The run without `setCustomSQLite` may fail only `vec_load` and
   `vec_knn` (Apple's SQLite has no extension loading): the workflow gates it with
   `gate.mjs --expect-fail vec_load,vec_knn`, which is red for any other failing check, a failed

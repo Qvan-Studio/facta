@@ -23,8 +23,11 @@ jobs:
     name: ${{ matrix.candidate }} / ${{ matrix.target.os }} / node ${{ matrix.target.node }} / npm ${{ matrix.target.npm }}
     runs-on: ${{ matrix.target.os }}
     timeout-minutes: 30
-    # windows-11-arm is informational: sqlite-vec publishes no Windows arm64 prebuilt, so vec_load is
-    # expected to fail there. The job still ends red; continue-on-error keeps the workflow green.
+    # Informational runners (optional: true). The job still ends red; continue-on-error keeps the
+    # workflow green.
+    # - windows-11-arm: sqlite-vec publishes no Windows arm64 prebuilt, so vec_load fails.
+    # - macos-15-intel: onnxruntime-node >= 1.24.1 has no macOS x64 binary, so model_load fails.
+    #   Intel Macs are not supported in v1 (see the amendment in spikes/install/README.md).
     continue-on-error: ${{ matrix.target.optional == true }}
     defaults:
       run:
@@ -38,13 +41,13 @@ jobs:
           - { os: ubuntu-latest, node: "26", npm: bundled }
           - { os: ubuntu-24.04-arm, node: "26", npm: bundled }
           - { os: macos-latest, node: "26", npm: bundled }
-          - { os: macos-15-intel, node: "26", npm: bundled }
+          - { os: macos-15-intel, node: "26", npm: bundled, optional: true }
           - { os: windows-latest, node: "26", npm: bundled }
           - { os: windows-11-arm, node: "26", npm: bundled, optional: true }
           # The Node floor we intend to claim.
-          - { os: ubuntu-latest, node: "22.18.0", npm: bundled }
-          - { os: macos-latest, node: "22.18.0", npm: bundled }
-          - { os: windows-latest, node: "22.18.0", npm: bundled }
+          - { os: ubuntu-latest, node: "24.12.0", npm: bundled }
+          - { os: macos-latest, node: "24.12.0", npm: bundled }
+          - { os: windows-latest, node: "24.12.0", npm: bundled }
           # npm 12 does not run dependency install scripts by default, including under npx.
           - { os: ubuntu-latest, node: "26", npm: "12" }
           - { os: macos-latest, node: "26", npm: "12" }
@@ -118,8 +121,10 @@ jobs:
           - { os: ubuntu-latest }
           - { os: ubuntu-24.04-arm }
           - { os: macos-latest }
-          - { os: macos-15-intel }
-          - { os: windows-latest }
+          - { os: macos-15-intel, optional: true }
+          # Known failure of a candidate that was not chosen: sharp does not load from the Windows
+          # executable. Still recorded as FAIL in the results.
+          - { os: windows-latest, optional: true }
           - { os: windows-11-arm, optional: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
