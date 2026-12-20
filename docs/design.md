@@ -168,12 +168,12 @@ never holds keys.
   (contract tests)
 ```
 
-- **Domain core.** Pure functions and types. It imports nothing outside itself.
+- **Domain core.** Pure functions and types. Outside itself it imports only `zod` and protocol types.
 - **Boundaries are enforced.** A dependency-cruiser check in CI fails the build when:
-  - the core imports anything outside the core;
-  - application services import an adapter;
+  - the core imports anything outside the core except `zod` and type-only protocol imports;
+  - application services import anything but the core, each other and `zod`;
   - anything but the composition root (daemon and CLI wiring) imports an adapter;
-  - the relay imports anything but the protocol package.
+  - the relay imports any workspace package but the protocol package.
 
   Package `exports` maps hide internals.
 - **Application services.** One function per use case. They call ports only and own the
@@ -696,7 +696,7 @@ convergence rules, forget semantics and signed envelope are specific to memory.
 - **CI/CD.** GitHub Actions on GitHub-hosted runners only. The repository is public, and fork pull
   requests must never reach self-hosted runners. Releases on tag: npm publish through npm trusted
   publishing (OIDC, with provenance, so no one-time password is needed) and the relay image to
-  GHCR. CI runs gitleaks today and adds the dependency-boundary check with the first code.
+  GHCR. CI runs gitleaks, type checks, tests and the dependency-boundary check.
 - **Repository hygiene.** Pull requests only, squash merges, required CI, secret scanning, push
   protection, and private vulnerability reporting.
 

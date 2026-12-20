@@ -22,6 +22,21 @@ Thanks for your interest. Facta is at the design stage: the design is in
 - Never commit secrets, real memories, transcripts or personal data, including in test
   fixtures. Use made-up values.
 
+## Development
+
+Requires Node 24.12 or newer (`.nvmrc` pins the version CI uses) and [Bun](https://bun.sh)
+(the version in `package.json`'s `packageManager` field). Bun installs packages; tests run
+under Node.
+
+```bash
+bun install --frozen-lockfile   # install from bun.lock
+bun run typecheck               # tsc -b over every package
+bun run test                    # vitest, under Node
+bun run depcruise               # dependency-boundary check
+```
+
+Relative imports use the `.ts` extension (`import { x } from "./hlc.ts"`).
+
 ## License
 
 By contributing, you agree that your contribution is licensed under the
