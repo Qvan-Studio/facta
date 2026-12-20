@@ -4,7 +4,7 @@ import { sortByOrderKey } from "../../../src/core/op/order.ts";
 import { decodeHlc } from "../../../src/core/hlc.ts";
 import type { Op } from "../../../src/core/op/types.ts";
 import { reduceComponent } from "../../../src/core/reduce/index.ts";
-import { expire, pin, remember, resetOpBuilders, revise, supersede, touch, trim } from "../../support/ops.ts";
+import { expire, forget, pin, remember, resetOpBuilders, revise, supersede, touch, trim } from "../../support/ops.ts";
 import { devA, devB, onlyChain, reduceAll, versionOf } from "../../support/reduce.ts";
 
 beforeEach(resetOpBuilders);
@@ -141,5 +141,29 @@ describe("Expire revival is independent of arrival order", () => {
         expect(chain.expireOpId).toBe(expected?.opId ?? null);
       }),
     );
+  });
+});
+
+describe("Expire after a Forget split a component into two chains", () => {
+  // docs/design.md, "Components": pin, manual, Touch and Expire are evaluated per chain. Once a
+  // Forget drops the link that joined two memories, each is its own memory again; a Pin or Touch
+  // on one no longer keeps the other.
+  it("evaluates pin and revival per chain, not across the component", () => {
+    const a = remember({}, { at: 1000 });
+    const joined = remember({}, { at: 1200 });
+    const b = remember({}, { at: 1500 });
+    const s1 = supersede(a.opId, joined.opId, { at: 2000 });
+    const s2 = supersede(joined.opId, b.opId, { at: 2100 });
+    const f = forget(joined.opId, [joined.opId], { at: 3000 });
+    const p = pin(a.opId, true, { at: 4000 });
+    const t = touch(a.opId, "used", { at: 5500 });
+    const e = expire(b.opId, CUTOFF, { at: 6000 });
+
+    const state = reduceAll(a, joined, b, s1, s2, f, p, t, e);
+
+    const chainOf = (id: string) => state.chains.find((c) => c.headId === id);
+    expect(state.chains).toHaveLength(2);
+    expect(chainOf(a.opId)).toMatchObject({ pinned: true, expired: false });
+    expect(chainOf(b.opId)).toMatchObject({ pinned: false, expired: true, expireOpId: e.opId });
   });
 });
