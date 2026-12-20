@@ -32,6 +32,13 @@ module.exports = {
       to: { path: "^packages/protocol/src/", dependencyTypesNot: ["type-only"] },
     },
     {
+      name: "core-reduce-no-ports", // rule 1, reduce part
+      severity: "error",
+      comment: "The reducer is a pure function of ops: it does not know a store or any port exists.",
+      from: { path: "^packages/facta/src/core/reduce/" },
+      to: { path: "^packages/facta/src/core/ports/" },
+    },
+    {
       name: "app-imports-only-core", // rule 2
       severity: "error",
       comment: "Application services call core and ports (and zod); never adapters, daemon or CLI.",
