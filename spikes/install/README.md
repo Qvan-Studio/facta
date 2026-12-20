@@ -156,7 +156,8 @@ Result on macOS arm64 (local): with `setCustomSQLite` every check passes; withou
 and `vec_knn` fail. The executable is about 219 MB. On macOS it still needs a vanilla
 `libsqlite3.dylib` on disk, which is exactly what the decision rule asks about. The preload step
 for Linux (`libvips-cpp.so.*`, `libonnxruntime.so.1`) and Windows (DLLs) is written from the
-packages' file layouts and has not been run: only CI can say whether it works there.
+packages' file layouts: in CI it works on Linux x64 and arm64, and fails on Windows x64, where sharp
+does not load (see [Results](#results)).
 
 Upstream facts the checks rely on: [node:sqlite](https://nodejs.org/api/sqlite.html) (extension
 loading needs `allowExtension: true`), [sqlite-vec JS](https://alexgarcia.xyz/sqlite-vec/js.html),
@@ -165,42 +166,49 @@ loading needs `allowExtension: true`), [sqlite-vec JS](https://alexgarcia.xyz/sq
 
 ## Results
 
-Empty until the `spike-install` workflow has run. Cells are filled from the run's step summary,
-never from a local run on another platform.
+Run: [50587258195](https://github.com/Qvan-Studio/facta/actions/runs/50587258195), 2026-12-20,
+with the package versions pinned in `templates/` and a warm model cache.
 
-Run: _not run yet_
+**Outcome:** `node-sqlite` and `better-sqlite3` pass on every required runner, on Node 24.12.0 and
+26 and with npm 12, and nothing was compiled from source. By the preference order the choice is
+**`node:sqlite` in a Node package run by `npx`**, with `better-sqlite3` as the fallback.
+`bun-binary` does not pass: it fails on Windows, and on macOS it needs a separately installed SQLite.
 
 | Candidate | Runner | Node | npm | Variant | Pass | Compiled from source | Install s | Install MB | Failing checks | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|
-| node-sqlite | ubuntu-latest | 26 | bundled (11.x) |  |  |  |  |  |  |  |
-| node-sqlite | ubuntu-24.04-arm | 26 | bundled (11.x) |  |  |  |  |  |  |  |
-| node-sqlite | macos-latest | 26 | bundled (11.x) |  |  |  |  |  |  |  |
-| node-sqlite | macos-15-intel | 26 | bundled (11.x) |  |  |  |  |  |  |  |
-| node-sqlite | windows-latest | 26 | bundled (11.x) |  |  |  |  |  |  |  |
-| node-sqlite | windows-11-arm (optional) | 26 | bundled (11.x) |  |  |  |  |  |  |  |
-| node-sqlite | ubuntu-latest | 22.18.0 | bundled (10.x) |  |  |  |  |  |  |  |
-| node-sqlite | macos-latest | 22.18.0 | bundled (10.x) |  |  |  |  |  |  |  |
-| node-sqlite | windows-latest | 22.18.0 | bundled (10.x) |  |  |  |  |  |  |  |
-| node-sqlite | ubuntu-latest | 26 | 12 |  |  |  |  |  |  |  |
-| node-sqlite | macos-latest | 26 | 12 |  |  |  |  |  |  |  |
-| node-sqlite | windows-latest | 26 | 12 |  |  |  |  |  |  |  |
-| better-sqlite3 | ubuntu-latest | 26 | bundled (11.x) |  |  |  |  |  |  |  |
-| better-sqlite3 | ubuntu-24.04-arm | 26 | bundled (11.x) |  |  |  |  |  |  |  |
-| better-sqlite3 | macos-latest | 26 | bundled (11.x) |  |  |  |  |  |  |  |
-| better-sqlite3 | macos-15-intel | 26 | bundled (11.x) |  |  |  |  |  |  |  |
-| better-sqlite3 | windows-latest | 26 | bundled (11.x) |  |  |  |  |  |  |  |
-| better-sqlite3 | windows-11-arm (optional) | 26 | bundled (11.x) |  |  |  |  |  |  |  |
-| better-sqlite3 | ubuntu-latest | 22.18.0 | bundled (10.x) |  |  |  |  |  |  |  |
-| better-sqlite3 | macos-latest | 22.18.0 | bundled (10.x) |  |  |  |  |  |  |  |
-| better-sqlite3 | windows-latest | 22.18.0 | bundled (10.x) |  |  |  |  |  |  |  |
-| better-sqlite3 | ubuntu-latest | 26 | 12 |  |  |  |  |  |  |  |
-| better-sqlite3 | macos-latest | 26 | 12 |  |  |  |  |  |  |  |
-| better-sqlite3 | windows-latest | 26 | 12 |  |  |  |  |  |  |  |
-| bun-binary | ubuntu-latest | - | - | default |  |  |  |  |  |  |
-| bun-binary | ubuntu-24.04-arm | - | - | default |  |  |  |  |  |  |
-| bun-binary | macos-latest | - | - | no setCustomSQLite |  |  |  |  |  |  |
-| bun-binary | macos-latest | - | - | setCustomSQLite (Homebrew) |  |  |  |  |  |  |
-| bun-binary | macos-15-intel | - | - | no setCustomSQLite |  |  |  |  |  |  |
-| bun-binary | macos-15-intel | - | - | setCustomSQLite (Homebrew) |  |  |  |  |  |  |
-| bun-binary | windows-latest | - | - | default |  |  |  |  |  |  |
-| bun-binary | windows-11-arm (optional) | - | - | default |  |  |  |  |  |  |
+| node-sqlite | ubuntu-latest | 24.12.0 | 11.6.2 |  | pass | no | 10 | 768 |  |  |
+| node-sqlite | macos-latest | 24.12.0 | 11.6.2 |  | pass | no | 6 | 494 |  |  |
+| node-sqlite | windows-latest | 24.12.0 | 11.6.2 |  | pass | no | 10 | 496 |  |  |
+| node-sqlite | ubuntu-latest | 26.15.0 | 11.21.3 |  | pass | no | 7 | 759 |  |  |
+| node-sqlite | ubuntu-24.04-arm | 26.15.0 | 11.21.3 |  | pass | no | 6 | 485 |  |  |
+| node-sqlite | macos-latest | 26.15.1 | 11.21.3 |  | pass | no | 5 | 485 |  |  |
+| node-sqlite | windows-latest | 26.15.1 | 11.21.3 |  | pass | no | 8 | 486 |  |  |
+| node-sqlite | ubuntu-latest | 26.15.0 | 12.2.3 |  | pass | no | 4 | 486 |  |  |
+| node-sqlite | macos-latest | 26.15.1 | 12.2.3 |  | pass | no | 7 | 485 |  |  |
+| node-sqlite | windows-latest | 26.15.1 | 12.2.3 |  | pass | no | 7 | 486 |  |  |
+| node-sqlite | macos-15-intel (informational) | 26.15.1 | 11.21.3 |  | **FAIL** | no | 11 | 487 | model_load, embed | no `onnxruntime-node` binary for macOS x64 |
+| node-sqlite | windows-11-arm (informational) | 26.15.1 | 11.21.3 |  | **FAIL** | no | 6 | 483 | vec_load, vec_knn | no `sqlite-vec` package for Windows arm64 |
+| better-sqlite3 | ubuntu-latest | 24.12.0 | 11.6.2 |  | pass | no | 9 | 796 |  |  |
+| better-sqlite3 | macos-latest | 24.12.0 | 11.6.2 |  | pass | no | 10 | 522 |  |  |
+| better-sqlite3 | windows-latest | 24.12.0 | 11.6.2 |  | pass | no | 6 | 524 |  |  |
+| better-sqlite3 | ubuntu-latest | 26.15.0 | 11.21.3 |  | pass | no | 8 | 787 |  |  |
+| better-sqlite3 | ubuntu-24.04-arm | 26.15.0 | 11.21.3 |  | pass | no | 6 | 514 |  |  |
+| better-sqlite3 | macos-latest | 26.15.1 | 11.21.3 |  | pass | no | 7 | 513 |  |  |
+| better-sqlite3 | windows-latest | 26.15.1 | 11.21.3 |  | pass | no | 6 | 515 |  |  |
+| better-sqlite3 | ubuntu-latest | 26.15.0 | 12.2.3 |  | pass | no | 5 | 514 |  |  |
+| better-sqlite3 | macos-latest | 26.15.1 | 12.2.3 |  | pass | no | 8 | 513 |  |  |
+| better-sqlite3 | windows-latest | 26.15.1 | 12.2.3 |  | pass | no | 9 | 515 |  |  |
+| better-sqlite3 | macos-15-intel (informational) | 26.15.1 | 11.21.3 |  | **FAIL** | no | 13 | 515 | model_load, embed | no `onnxruntime-node` binary for macOS x64 |
+| better-sqlite3 | windows-11-arm (informational) | 26.15.1 | 11.21.3 |  | **FAIL** | no | 7 | 511 | vec_load, vec_knn | no `sqlite-vec` package for Windows arm64 |
+| bun-binary | ubuntu-latest | - | - | default | pass | no | 1 | 682 |  |  |
+| bun-binary | ubuntu-24.04-arm | - | - | default | pass | no | 1 | 660 |  |  |
+| bun-binary | macos-latest | - | - | no setCustomSQLite | **FAIL** | no | 4 | 704 | vec_load, vec_knn | Apple's SQLite cannot load extensions |
+| bun-binary | macos-latest | - | - | setCustomSQLite (Homebrew) | pass | no | 4 | 704 |  |  |
+| bun-binary | windows-latest | - | - | default | **FAIL** | no | 5 | 691 | model_load, embed | sharp does not load from the executable |
+| bun-binary | macos-15-intel (informational) | - | - | no setCustomSQLite | **FAIL** | no | 8 | 487 | build | no `onnxruntime-node` binary for macOS x64 |
+| bun-binary | macos-15-intel (informational) | - | - | setCustomSQLite (Homebrew) | **FAIL** | no | 8 | 487 | build | no `onnxruntime-node` binary for macOS x64 |
+| bun-binary | windows-11-arm (informational) | - | - | default | **FAIL** | no | 7 | 483 | build | no `sqlite-vec` package for Windows arm64 |
+
+On `ubuntu-latest` (x64) the install is about 270 MB larger with npm 11 than with npm 12, which does
+not run dependency install scripts. The likely cause, not confirmed, is `onnxruntime-node`'s install
+script downloading GPU libraries that Facta does not use.
