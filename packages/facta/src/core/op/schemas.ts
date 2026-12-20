@@ -27,6 +27,12 @@ export const memoryScopeSchema = z
   .refine((scope) => scope === "global" || SCOPE_PATTERN.test(scope), "malformed scope");
 export const tagSchema = z.string().regex(TAG_PATTERN);
 
+/** Free text of 1..max UTF-16 code units. Lone surrogates are rejected because canonical JSON
+ *  (RFC 8785) cannot encode them: the op would be stored locally and could never be synced. */
+function freeText(max: number) {
+  return z.string().min(1).max(max).regex(/^\P{Surrogate}*$/u, "contains a lone surrogate");
+}
+
 const epochMsSchema = z.number().int().min(0).max(MAX_EPOCH_MS);
 const sourceSchema = z.enum(["manual", "agent", "extracted"]);
 
@@ -40,12 +46,12 @@ function isStrictlyAscending(values: readonly string[]): boolean {
 }
 
 const memoryOriginSchema = z.strictObject({
-  agent: z.exactOptional(z.string().min(1).max(64)),
-  sessionId: z.exactOptional(z.string().min(1).max(128)),
+  agent: z.exactOptional(freeText(64)),
+  sessionId: z.exactOptional(freeText(128)),
 });
 
 export const memoryContentSchema = z.strictObject({
-  text: z.string().min(1).max(MAX_TEXT_LENGTH),
+  text: freeText(MAX_TEXT_LENGTH),
   scope: memoryScopeSchema,
   kind: z.enum(["fact", "preference", "convention", "decision", "gotcha"]),
   tags: z
@@ -86,7 +92,7 @@ export const structureSchema = z.discriminatedUnion("type", [
     type: z.literal("device-add/v1"),
     key: deviceIdSchema,
     kemPublicKey: base64urlSchema,
-    name: z.string().min(1).max(64),
+    name: freeText(64),
   }),
   z.strictObject({ type: z.literal("device-remove/v1"), key: deviceIdSchema }),
   z.strictObject({

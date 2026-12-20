@@ -20,6 +20,9 @@ import {
 
 const ID = "017f22e2-79b0-7001-8203-040506070809";
 const dev = testDeviceId("subject");
+// Half of a surrogate pair: high alone, low alone, and a pair in the wrong order.
+const LONE_SURROGATES = ["a\ud83d", "\ude00b", "\ude00\ud83d"];
+const EMOJI = "ok \u{1f600}";
 
 beforeEach(resetOpBuilders);
 
@@ -71,6 +74,10 @@ describe("structure rejections (one case per rule)", () => {
     expect(bad(deviceAdd(dev, { name: "n".repeat(65) }).structure)).toBe(false);
     expect(bad(deviceAdd(dev, { name: "n".repeat(64) }).structure)).toBe(true);
   });
+  it("rejects lone surrogates in a device name", () => {
+    for (const name of LONE_SURROGATES) expect(bad(deviceAdd(dev, { name }).structure)).toBe(false);
+    expect(bad(deviceAdd(dev, { name: EMOJI }).structure)).toBe(true);
+  });
   it("rejects an empty, non-base64url or padded kemPublicKey", () => {
     for (const kemPublicKey of ["", "a=", "a b", "a+b", "a/b"]) {
       expect(bad({ ...deviceAdd(dev).structure, kemPublicKey })).toBe(false);
@@ -108,6 +115,14 @@ describe("content rejections (one case per rule)", () => {
     expect(ok({ ...base, text: "" })).toBe(false);
     expect(ok({ ...base, text: "x".repeat(4097) })).toBe(false);
     expect(ok({ ...base, text: "x".repeat(4096) })).toBe(true);
+  });
+  it("rejects lone surrogates in every free-text field", () => {
+    for (const value of LONE_SURROGATES) {
+      expect(ok({ ...base, text: value })).toBe(false);
+      expect(ok({ ...base, origin: { agent: value } })).toBe(false);
+      expect(ok({ ...base, origin: { sessionId: value } })).toBe(false);
+    }
+    expect(ok({ ...base, text: EMOJI, origin: { agent: EMOJI, sessionId: EMOJI } })).toBe(true);
   });
   it("rejects a bad kind", () => expect(ok({ ...base, kind: "rumor" })).toBe(false));
   it("rejects a tag that does not match the pattern", () => {
