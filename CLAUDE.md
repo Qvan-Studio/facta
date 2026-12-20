@@ -6,9 +6,9 @@ up to date when a decision changes.
 
 ## Status
 
-Design stage: no code yet. Build steps land in the order the design's "Build Order" section
-gives, one pull request per step. Steps 0 (the install spike) and 1 (the eval harness) come
-first and can run in parallel.
+Building. The workspace scaffold, the install spike (step 0) and the op model are merged; the
+rest is tracked as GitHub issues. Build steps land in the order the design's "Build Order"
+section gives, one pull request per issue.
 
 ## Rules
 
