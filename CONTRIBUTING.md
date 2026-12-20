@@ -24,7 +24,7 @@ Thanks for your interest. Facta is at the design stage: the design is in
 
 ## Development
 
-Requires Node 22.18 or newer (`.nvmrc` pins the version CI uses) and [Bun](https://bun.sh)
+Requires Node 24.12 or newer (`.nvmrc` pins the version CI uses) and [Bun](https://bun.sh)
 (the version in `package.json`'s `packageManager` field). Bun installs packages; tests run
 under Node.
 
