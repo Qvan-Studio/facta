@@ -617,14 +617,27 @@ convergence rules, forget semantics and signed envelope are specific to memory.
 
 ### Open
 
-1. **SQLite binding.** `node:sqlite` (with `loadExtension`) vs `better-sqlite3` vs `bun:sqlite`.
-   Step 0 of the build order decides this by an install test on macOS, Linux and Windows
-   through `npx`.
-2. **Shipped runtime.** A Node package run by `npx`, or a Bun-compiled single binary. Step 0
-   decides this too.
+None at the moment.
 
 ### Decided
 
+- **SQLite binding.** `node:sqlite` with `loadExtension`, on Node 24.12.0 or newer. It passed every
+  check on every required runner and adds no native SQLite package to install. Evidence:
+  [install spike run](https://github.com/Qvan-Studio/facta/actions/runs/50587258195) and
+  [results](../spikes/install/README.md#results). **Fallback:** `better-sqlite3` behind the same
+  driver seam, if `node:sqlite` loses extension loading or FTS5 on a supported platform (for
+  example a Linux distribution's Node built with a shared SQLite). It passed the same runs.
+- **Shipped runtime.** A Node package run by `npx`. The Bun-compiled binary failed on Windows, and
+  on macOS it needs a separately installed SQLite. Same evidence. The install is about 490 MB, and
+  about 760 MB on Linux x64 with npm 11.
+- **Minimum Node version.** 24.12.0. Node 22 reaches end of life on 2027-04-30.
+- **Supported platforms.** macOS on Apple silicon, Linux x64 and arm64, and Windows x64. Intel Macs
+  are not supported in v1: `onnxruntime-node` ships no macOS x64 binary since 1.24.1, which also
+  [raised its minimum to macOS 14](https://github.com/microsoft/onnxruntime/releases/tag/v1.24.1).
+  Windows arm64 is not supported either: `sqlite-vec` has no build for it. If Intel Mac users ask,
+  the options to test are a WebAssembly build of the runtime, or the daemon in a Linux container
+  (neither has been tried; a container also needs a different route for the socket, hooks and user
+  service).
 - **Fork visibility in auto mode.** Resolve silently, log it, list it in `facta status`, and never
   trim the demoted successor until the user has seen it.
 - **Paid-tier approvals under end-to-end encryption.** The first paid release approves in the
@@ -657,8 +670,8 @@ convergence rules, forget semantics and signed envelope are specific to memory.
 - **Local recall at 10,000 memories.** Hybrid search plus ranking with the query vector given:
   p95 under 50 ms. Query embedding: p95 under 150 ms. Both measured on a GitHub-hosted
   ubuntu-latest runner by a CI bench job.
-- The exact documented command, `npx @qvan-studio/facta init`, installs and runs on macOS, Linux
-  and Windows in CI.
+- The exact documented command, `npx @qvan-studio/facta init`, installs and runs on macOS
+  (Apple silicon), Linux and Windows in CI.
 
 ## Failure modes
 
@@ -706,8 +719,8 @@ Each step lands as its own pull request.
 
 0. **Install spike** (1-day timebox). Prove that `npx` installs and runs a SQLite binding with
    FTS5 and sqlite-vec loaded, plus onnxruntime-node embedding one string, on macOS, Linux and
-   Windows GitHub-hosted runners. This decides the SQLite binding and the shipped runtime (open
-   questions 1 and 2). A Windows failure reopens principle 5 before anything depends on it.
+   Windows GitHub-hosted runners. Done: it decided the SQLite binding and the
+   shipped runtime (see [Decided](#decided)). A Windows failure would have reopened principle 5.
 1. **Eval baseline and latency bench.** Build the harness before anything depends on it.
    - A LongMemEval-derived eval: each turn marked `has_answer` becomes a memory, and turns from
      distractor sessions fill the store up to 10,000 memories. Each question becomes a query whose
