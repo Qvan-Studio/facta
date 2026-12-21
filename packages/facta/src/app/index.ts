@@ -1,6 +1,7 @@
 export * from "./apply-ops.ts";
 export * from "./build-op.ts";
 export * from "./commit.ts";
+export * from "./context.ts";
 export * from "./deps.ts";
 export * from "./embed-pending.ts";
 export * from "./errors.ts";

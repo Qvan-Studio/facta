@@ -1,5 +1,6 @@
 import { describe } from "vitest";
 import { atomicityContract } from "./memory-service/atomicity.ts";
+import { contextContract } from "./memory-service/context.ts";
 import { forgetContract } from "./memory-service/forget.ts";
 import type { MakeStore } from "./memory-service/harness.ts";
 import { historyExportContract } from "./memory-service/history-export.ts";
@@ -24,5 +25,6 @@ export function runMemoryServiceContract(name: string, makeStore: MakeStore): vo
     atomicityContract(makeStore);
     vectorsContract(makeStore);
     recallContract(makeStore);
+    contextContract(makeStore);
   });
 }
