@@ -1,9 +1,12 @@
 import type { AppDeps, CallContext } from "./deps.ts";
+import { context, type ContextInput, type ContextResult } from "./context.ts";
 import { embedPending, type EmbedPendingInput, type EmbedPendingResult } from "./embed-pending.ts";
 import { exportJsonl, type ExportInput } from "./export.ts";
 import { forget, type ForgetInput, type ForgetResult } from "./forget.ts";
 import { history, type HistoryInput, type HistoryResult } from "./history.ts";
 import { pin, type PinInput, type PinResult } from "./pin.ts";
+import { recall, type RecallInput, type RecallResult } from "./recall.ts";
+import { prune, type PruneResult } from "./prune.ts";
 import { remember, type RememberInput, type RememberResult } from "./remember.ts";
 import { update, type UpdateInput, type UpdateResult } from "./update.ts";
 
@@ -15,7 +18,9 @@ export interface MemoryService {
   history(ctx: CallContext, input: HistoryInput): Promise<HistoryResult>;
   exportJsonl(ctx: CallContext, input: ExportInput): AsyncGenerator<string>;
   embedPending(input?: EmbedPendingInput): Promise<EmbedPendingResult>;
-  // #14 adds: recall, context, prune
+  recall(ctx: CallContext, input: RecallInput): Promise<RecallResult>;
+  context(ctx: CallContext, input: ContextInput): Promise<ContextResult>;
+  prune(ctx: CallContext): Promise<PruneResult>;
 }
 
 /** Binds `deps`; no logic. Every method takes `ctx` so adapters call them uniformly. */
@@ -28,5 +33,8 @@ export function createMemoryService(deps: AppDeps): MemoryService {
     history: (ctx, input) => history(deps, ctx, input),
     exportJsonl: (ctx, input) => exportJsonl(deps, ctx, input),
     embedPending: (input) => embedPending(deps, input),
+    recall: (ctx, input) => recall(deps, ctx, input),
+    context: (ctx, input) => context(deps, ctx, input),
+    prune: (ctx) => prune(deps, ctx),
   };
 }

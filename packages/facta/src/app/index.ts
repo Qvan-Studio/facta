@@ -1,6 +1,7 @@
 export * from "./apply-ops.ts";
 export * from "./build-op.ts";
 export * from "./commit.ts";
+export * from "./context.ts";
 export * from "./deps.ts";
 export * from "./embed-pending.ts";
 export * from "./errors.ts";
@@ -10,5 +11,9 @@ export * from "./history.ts";
 export * from "./limits.ts";
 export * from "./memory-service.ts";
 export * from "./pin.ts";
+export * from "./prune.ts";
+export * from "./recall.ts";
 export * from "./remember.ts";
+export * from "./scopes.ts";
+export * from "./touch.ts";
 export * from "./update.ts";

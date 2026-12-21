@@ -1,7 +1,8 @@
 import { afterEach } from "vitest";
 import { createFakeEmbedder } from "../../../src/adapters/embedder-fake/fake-embedder.ts";
 import { createMemoryService, type AppDeps, type CallContext, type MemoryService } from "../../../src/app/index.ts";
-import type { Embedder, MemoryReads, Store, StoreTx } from "../../../src/core/ports/index.ts";
+import type { Op, OpType, TouchKind } from "../../../src/core/op/types.ts";
+import type { Embedder, MemoryReads, Store, StoreTx, UsageStore } from "../../../src/core/ports/index.ts";
 import { FakeClock } from "../../support/fake-clock.ts";
 import { testDeviceId } from "../../support/ops.ts";
 
@@ -62,7 +63,7 @@ export function fakeGithubToken(): string {
 }
 
 /** Overrides some members of `target`, forwarding the rest (bound, so class-based adapters work). */
-function override<T extends object>(target: T, replacements: Partial<T>): T {
+export function override<T extends object>(target: T, replacements: Partial<T>): T {
   return new Proxy(target, {
     get(t, property) {
       if (property in replacements) return (replacements as Record<string | symbol, unknown>)[property];
@@ -82,4 +83,19 @@ export function withTx(store: Store, wrapTx: (tx: StoreTx) => StoreTx): Store {
 /** A store whose `memories` reads are partly replaced. */
 export function withMemoryReads(store: Store, replacements: Partial<MemoryReads>): Store {
   return override(store, { memories: override(store.memories, replacements) });
+}
+
+/** A store whose `usage` methods are partly replaced. */
+export function withUsage(store: Store, replacements: Partial<UsageStore>): Store {
+  return override(store, { usage: override(store.usage, replacements) });
+}
+
+/** Every stored op whose structure type is `type`, order-key ascending. */
+export async function opsOfType(store: Store, type: OpType): Promise<Op[]> {
+  return (await store.ops.since({}, 1000)).ops.filter((op) => op.structure.type === type);
+}
+
+/** The `kind` of every stored Touch, order-key ascending. */
+export async function touchKinds(store: Store): Promise<TouchKind[]> {
+  return (await opsOfType(store, "touch/v1")).flatMap((op) => (op.structure.type === "touch/v1" ? [op.structure.kind] : []));
 }
