@@ -60,9 +60,6 @@ jobs:
     name: embedder
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      FACTA_HOME: ${{ runner.temp }}/facta-home
-      FACTA_MODEL_TESTS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,4 +84,8 @@ jobs:
           key: facta-model-${{ hashFiles('packages/facta/src/adapters/embedder-onnx/manifest.ts') }}
 
       - name: Embedder tests (real model)
+        # Step-level env: the `runner` context is not available in a job's `env`.
+        env:
+          FACTA_HOME: ${{ runner.temp }}/facta-home
+          FACTA_MODEL_TESTS: "1"
         run: bun run test packages/facta/test/adapters/embedder-onnx

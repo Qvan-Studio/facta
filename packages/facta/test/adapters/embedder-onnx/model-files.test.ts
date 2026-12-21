@@ -127,6 +127,23 @@ describe("ensureModel", () => {
     expect(requests.length).toBe(before);
   });
 
+  it("hashes files it did not verify itself (no verified.json) and fetches a wrong one again", async () => {
+    const dir = await makeDir();
+    const { baseUrl, requests } = await startServer(serveContents);
+    const target = modelDir(dir, MANIFEST);
+    // Placed by something other than ensureModel: right sizes, one file with the wrong bytes.
+    await mkdir(join(target, "onnx"), { recursive: true });
+    await writeFile(join(target, "config.json"), CONTENTS["config.json"]!);
+    await writeFile(join(target, "onnx/tiny.onnx"), "y".repeat(5000));
+
+    const result = await ensureModel(dir, { manifest: MANIFEST, baseUrl, ...FAST });
+
+    expect(result.downloaded).toBe(true);
+    expect(requests).toEqual(["onnx/tiny.onnx"]);
+    expect(await readFile(join(target, "onnx/tiny.onnx"), "utf8")).toBe(CONTENTS["onnx/tiny.onnx"]);
+    expect(await checkModelFiles(dir, MANIFEST)).toBe("ok");
+  });
+
   it("re-hashes existing files with verify: 'full' and fetches a corrupted one again", async () => {
     const dir = await makeDir();
     const { baseUrl, requests } = await startServer(serveContents);

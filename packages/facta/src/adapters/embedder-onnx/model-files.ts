@@ -174,7 +174,7 @@ async function isComplete(dir: string, o: Resolved): Promise<boolean> {
 async function fetchMissingFiles(dir: string, o: Resolved): Promise<boolean> {
   let downloaded = false;
   for (const file of o.manifest.files) {
-    if (await fileIsGood(dir, file, o)) continue;
+    if (await fileIsGood(dir, file)) continue;
     await downloadFile(dir, file, o);
     downloaded = true;
   }
@@ -186,12 +186,12 @@ async function fetchMissingFiles(dir: string, o: Resolved): Promise<boolean> {
   return downloaded;
 }
 
-// A file at its final path only ever got there after its hash matched, so size is enough
-// unless the caller asked for 'full'.
-async function fileIsGood(dir: string, file: ModelFile, o: Resolved): Promise<boolean> {
+// Only reached when verified.json does not vouch for the directory, so a file of the right size
+// may not have come from ensureModel: hash it before keeping it (well under a second for 110 MB).
+async function fileIsGood(dir: string, file: ModelFile): Promise<boolean> {
   const path = join(dir, file.path);
   if ((await sizeOf(path)) !== file.bytes) return false;
-  return o.verify === "size" || (await sha256OfFile(path)) === file.sha256;
+  return (await sha256OfFile(path)) === file.sha256;
 }
 
 async function downloadFile(dir: string, file: ModelFile, o: Resolved): Promise<void> {
