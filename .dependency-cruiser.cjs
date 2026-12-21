@@ -12,6 +12,11 @@ const COMPOSITION_ROOTS = [
 // No other npm package and no Node built-in is allowed there.
 const ALLOWED_NPM_IN_CORE_AND_APP = ["(^|/)node_modules/zod/"];
 
+// The only files that may import a SQLite binding or sqlite-vec (and tests): the driver seam.
+// `node:sqlite` and `bun:sqlite` are built-ins; the npm packages resolve under node_modules.
+const SQLITE_DRIVER_FILES = "^packages/facta/src/adapters/sqlite/driver-[a-z0-9-]+\\.ts$";
+const SQLITE_BINDINGS = "^(node|bun):sqlite$|(^|/)node_modules/(better-sqlite3|sqlite-vec)/";
+
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
   forbidden: [
@@ -52,6 +57,14 @@ module.exports = {
         pathNot: ["^packages/facta/src/adapters/", "^packages/facta/test/", ...COMPOSITION_ROOTS],
       },
       to: { path: "^packages/facta/src/adapters/" },
+    },
+    {
+      name: "sqlite-bindings-only-in-drivers", // rule 3, driver part
+      severity: "error",
+      comment:
+        "A SQLite binding is imported only by a driver file behind the SqliteDriver seam, so changing the binding changes one file.",
+      from: { pathNot: [SQLITE_DRIVER_FILES, "^packages/facta/test/"] },
+      to: { path: SQLITE_BINDINGS },
     },
     {
       name: "relay-imports-only-protocol", // rule 4

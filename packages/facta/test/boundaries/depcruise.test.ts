@@ -53,6 +53,8 @@ describe("dependency boundaries", () => {
     ["app-to-node-builtin", ["app-imports-only-core"]],
     ["app-to-npm-dist", ["app-imports-only-core"]],
     ["adapter-outside-root", ["adapters-only-from-composition-roots"]],
+    ["sqlite-binding-outside-driver", ["sqlite-bindings-only-in-drivers"]],
+    ["sqlite-vec-outside-driver", ["sqlite-bindings-only-in-drivers"]],
     ["relay-to-facta", ["relay-imports-only-protocol"]],
     ["protocol-to-facta", ["protocol-imports-no-workspace-package"]],
     ["cycle", ["no-circular"]],
