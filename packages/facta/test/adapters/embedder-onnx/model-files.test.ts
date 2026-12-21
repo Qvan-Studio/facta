@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -287,6 +287,40 @@ describe("ensureModel", () => {
     ).rejects.toThrow();
     expect(await listFiles(modelDir(dir, MANIFEST))).toEqual([]);
     expect(existsSync(join(dir, ".download.lock"))).toBe(false);
+  });
+
+  it("keeps its partial file apart from another writer's, so it never renames mixed bytes", async () => {
+    const dir = await makeDir();
+    const target = modelDir(dir, MANIFEST);
+    const body = CONTENTS["onnx/tiny.onnx"]!;
+    const { baseUrl } = await startServer((req, res, path) => {
+      if (path !== "onnx/tiny.onnx") return serveContents(req, res, path);
+      res.writeHead(200, { "content-length": Buffer.byteLength(body) });
+      res.write(body.slice(0, 100));
+      setTimeout(() => {
+        // A second process that also took over a stale lock writes the same file meanwhile.
+        writeFileSync(join(target, "onnx/tiny.onnx.partial"), "z".repeat(50));
+        res.end(body.slice(100));
+      }, 20);
+    });
+
+    await ensureModel(dir, { manifest: MANIFEST, baseUrl, ...FAST });
+
+    expect(await readFile(join(target, "onnx/tiny.onnx"), "utf8")).toBe(body);
+  });
+
+  it("removes partial files a killed download left behind", async () => {
+    const dir = await makeDir();
+    const target = modelDir(dir, MANIFEST);
+    const { baseUrl } = await startServer(serveContents);
+    await mkdir(join(target, "onnx"), { recursive: true });
+    await writeFile(join(target, "onnx/tiny.onnx.0f0f0f0f-made-up.partial"), "x".repeat(10));
+    await writeFile(join(target, "config.json.partial"), "x");
+
+    await ensureModel(dir, { manifest: MANIFEST, baseUrl, ...FAST });
+
+    const left = (await listFiles(target)).filter((f) => f.endsWith(".partial"));
+    expect(left).toEqual([]);
   });
 
   it("downloads each file once for two concurrent calls", async () => {

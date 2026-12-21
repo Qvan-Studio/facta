@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -171,7 +171,22 @@ async function isComplete(dir: string, o: Resolved): Promise<boolean> {
   return verifiedMatches(dir, o.manifest);
 }
 
+// Partial names are unique per attempt, so a download killed mid-file leaves its partial behind
+// for good. Called while holding the lock, when no other download of ours is running.
+async function removeLeftoverPartials(dir: string): Promise<void> {
+  let entries;
+  try {
+    entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const e of entries) {
+    if (e.isFile() && e.name.endsWith(".partial")) await rm(join(e.parentPath, e.name), { force: true });
+  }
+}
+
 async function fetchMissingFiles(dir: string, o: Resolved): Promise<boolean> {
+  await removeLeftoverPartials(dir);
   let downloaded = false;
   for (const file of o.manifest.files) {
     if (await fileIsGood(dir, file)) continue;
@@ -219,7 +234,9 @@ async function downloadFile(dir: string, file: ModelFile, o: Resolved): Promise<
 }
 
 async function downloadOnce(url: string, target: string, file: ModelFile, o: Resolved): Promise<void> {
-  const partial = `${target}.partial`;
+  // Unique per attempt: a second writer (two processes taking over one stale lock) must never
+  // share this file, because the hash checked below is of this stream, not of the bytes on disk.
+  const partial = `${target}.${randomUUID()}.partial`;
   await mkdir(dirname(target), { recursive: true });
   try {
     const actual = await streamToPartial(url, partial, file, o);
