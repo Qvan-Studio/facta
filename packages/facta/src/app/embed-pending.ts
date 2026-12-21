@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AppDeps } from "./deps.ts";
+import { isValidVector } from "./embed.ts";
 import { DEFAULT_EMBED_PENDING, EMBED_BATCH, MAX_EMBED_PENDING } from "./limits.ts";
 import { parseInput } from "./validate.ts";
 
@@ -29,6 +30,10 @@ export async function embedPending(deps: AppDeps, input: EmbedPendingInput = {})
     const batch = jobs.slice(start, start + EMBED_BATCH);
     const vectors = await deps.embedder.embed(batch.map((job) => job.text));
     if (vectors.length !== batch.length) throw new Error("Embedder returned a different number of vectors than texts");
+    // Check the whole batch before storing any of it (model output is untrusted input).
+    if (!vectors.every((vector) => isValidVector(vector, deps.embedder.dimensions))) {
+      throw new Error("Embedder returned an invalid vector (wrong dimensions or a non-finite value)");
+    }
     for (const [i, job] of batch.entries()) {
       const outcome = await deps.store.vectors.set(job.id, fingerprint, vectors[i] as Float32Array);
       if (outcome === "stored") embedded += 1;
