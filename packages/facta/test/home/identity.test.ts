@@ -70,7 +70,7 @@ describe("loadOrCreateDeviceIdentity", () => {
     const seed: string = file.device.signSeed;
     file.device.deviceId = b64(ed25519.getPublicKey(ed25519.utils.randomSecretKey()));
     await writeFile(paths.deviceKeys, JSON.stringify(file), { mode: 0o600 });
-    const error = await loadOrCreateDeviceIdentity(paths).catch((e: unknown) => e as Error);
+    const error = (await loadOrCreateDeviceIdentity(paths).then(() => undefined, (e: unknown) => e)) as Error;
     expect(error.message).toBe("keys/device.json is corrupt");
     expect(error.message).not.toContain(seed);
   });

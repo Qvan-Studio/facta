@@ -27,7 +27,7 @@ describe("loadConfig", () => {
   it("fails on a bad log level, naming the key but not echoing the value", async () => {
     const paths = await pathsIn();
     await writeFile(paths.config, JSON.stringify({ logLevel: "chatty" }));
-    const error = await loadConfig(paths).catch((e: unknown) => e as Error);
+    const error = (await loadConfig(paths).then(() => undefined, (e: unknown) => e)) as Error;
     expect(error.message).toMatch(/logLevel/);
     expect(error.message).not.toContain("chatty");
   });
