@@ -4,6 +4,7 @@ import { forgetContract } from "./memory-service/forget.ts";
 import type { MakeStore } from "./memory-service/harness.ts";
 import { historyExportContract } from "./memory-service/history-export.ts";
 import { pinContract } from "./memory-service/pin.ts";
+import { recallContract } from "./memory-service/recall.ts";
 import { rememberContract } from "./memory-service/remember.ts";
 import { updateContract } from "./memory-service/update.ts";
 import { vectorsContract } from "./memory-service/vectors.ts";
@@ -11,7 +12,7 @@ import { vectorsContract } from "./memory-service/vectors.ts";
 /**
  * Every Store adapter must pass the memory service through this suite. It asserts through
  * `MemoryService` results and port reads only (never adapter internals), so the SQLite store
- * (#16) runs it unchanged. #14 adds its read and prune groups here.
+ * (#16) runs it unchanged.
  */
 export function runMemoryServiceContract(name: string, makeStore: MakeStore): void {
   describe(`MemoryService contract (${name})`, () => {
@@ -22,5 +23,6 @@ export function runMemoryServiceContract(name: string, makeStore: MakeStore): vo
     historyExportContract(makeStore);
     atomicityContract(makeStore);
     vectorsContract(makeStore);
+    recallContract(makeStore);
   });
 }

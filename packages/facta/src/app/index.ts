@@ -10,5 +10,8 @@ export * from "./history.ts";
 export * from "./limits.ts";
 export * from "./memory-service.ts";
 export * from "./pin.ts";
+export * from "./recall.ts";
 export * from "./remember.ts";
+export * from "./scopes.ts";
+export * from "./touch.ts";
 export * from "./update.ts";
