@@ -60,6 +60,35 @@ describe("per-fingerprint vector tables", () => {
     expect(vecTableNames(raw)).toEqual([vecTableName(FP_A), vecTableName(FP_B)].sort());
   });
 
+  it("erases a forgotten version's vector bytes from vec0's storage, not just its index entry", async () => {
+    // "Forget means forget": pins sqlite-vec's behaviour of zeroing a deleted vector in its chunk blob.
+    const { store, raw } = await setup();
+    const a = remember({ text: "alpha" }, { at: 1000 });
+    await apply(store, a);
+    const raw768 = Float32Array.from({ length: 768 }, (_, i) => 0.001 * ((i * 7919) % 997) + 0.0005);
+    const norm = Math.hypot(...raw768);
+    const vector = raw768.map((x) => x / norm);
+    await store.vectors.set(a.opId, FP_A, vector);
+    const needle = Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength);
+    const shadowBlobsHolding = (): string[] => {
+      const tables = raw
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE ?")
+        .all<{ name: string }>(`${vecTableName(FP_A)}_%`);
+      return tables.flatMap(({ name }) =>
+        raw
+          .prepare(`SELECT * FROM "${name}"`)
+          .all<Record<string, unknown>>()
+          .flatMap((row) => Object.entries(row))
+          .filter(([, value]) => value instanceof Uint8Array && Buffer.from(value).includes(needle))
+          .map(([column]) => `${name}.${column}`),
+      );
+    };
+    expect(shadowBlobsHolding()).not.toEqual([]);
+
+    await apply(store, forget(a.opId, [a.opId]));
+    expect(shadowBlobsHolding()).toEqual([]);
+  });
+
   it("drops the other fingerprints' tables and rows once the active one has no backlog", async () => {
     const { store, raw } = await setup({ vectorIndex: { fingerprint: FP_B, dimensions: 384 } });
     const a = remember({ text: "alpha" }, { at: 1000 });
