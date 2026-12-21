@@ -26,9 +26,12 @@ export interface SimilarityMatch {
   readonly similarity: number;
 }
 
-/** Cosine similarity must be a number in [-1, 1]; anything else is a caller bug. */
+/** How far past ±1 a cosine may land from float rounding (float32 storage, accumulated sums). */
+export const SIMILARITY_ROUNDING = 1e-6;
+
+/** Cosine similarity must be a number in [-1, 1], give or take rounding; anything else is a caller bug. */
 export function assertSimilarity(similarity: number): void {
-  if (!(similarity >= -1 && similarity <= 1)) {
+  if (!(Math.abs(similarity) <= 1 + SIMILARITY_ROUNDING)) {
     throw new RangeError(`similarity must be in [-1, 1], got ${similarity}`);
   }
 }
