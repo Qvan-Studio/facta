@@ -1,0 +1,167 @@
+import type { FactaConfig } from "../home/config.ts";
+import { removeDaemonInfo, writeDaemonInfo } from "../home/daemon-info.ts";
+import type { FactaPaths } from "../home/paths.ts";
+import { IPC_PROTOCOL_VERSION } from "../ipc/version.ts";
+import { startEmbedWorker, type EmbedWorker } from "./embed-worker.ts";
+import { buildMethodHandlers } from "./ipc/handlers.ts";
+import { createIpcServer } from "./ipc/server.ts";
+import { SHUTDOWN_GRACE_MS, SHUTDOWN_HARD_MS } from "./limits.ts";
+import type { Listener } from "./listener.ts";
+import type { Logger } from "./log.ts";
+import type { DaemonRuntime, ProcessLock } from "./wire.ts";
+
+export type { Listener } from "./listener.ts";
+
+export interface StartDaemonOptions {
+  paths: FactaPaths;
+  config: FactaConfig;
+  runtime: DaemonRuntime;
+  lock: ProcessLock;
+  log: Logger;
+  daemonVersion: string;
+  protocolVersion?: string; // tests only; default IPC_PROTOCOL_VERSION
+  token: string;
+  /** Replaces `process.exit` for the hard shutdown deadline (tests). */
+  exit?: (code: number) => void;
+}
+
+export interface RunningDaemon {
+  socketPath: string;
+  httpPort: number | null;
+  stop(reason: string): Promise<void>; // idempotent
+  closed: Promise<void>;
+}
+
+function errName(error: unknown): string {
+  return error instanceof Error ? error.name : "unknown";
+}
+
+/** Runs `step`; a failure is logged (name only) so the remaining shutdown steps still run. */
+async function attempt(log: Logger, msg: string, step: () => unknown): Promise<void> {
+  try {
+    await step();
+  } catch (error) {
+    log.error(msg, { errName: errName(error) });
+  }
+}
+
+/** The embed worker's batch function: `remaining` is 0 when nothing was embedded, so a row the store keeps refusing cannot spin. */
+function embedRunner(runtime: DaemonRuntime): (limit: number) => Promise<{ embedded: number; remaining: number }> {
+  return async (limit) => {
+    const { embedded, backlog } = await runtime.services.embedPending({ limit });
+    return { embedded, remaining: embedded > 0 ? backlog : 0 };
+  };
+}
+
+interface Shutdown {
+  stop(reason: string): Promise<void>;
+  closed: Promise<void>;
+}
+
+interface ShutdownParts {
+  paths: FactaPaths;
+  runtime: DaemonRuntime;
+  lock: ProcessLock;
+  log: Logger;
+  embedWorker: EmbedWorker;
+  /** The listeners that started, in start order; read when `stop` runs. */
+  started: readonly Listener[];
+  exit: (code: number) => void;
+}
+
+/** The ordered, idempotent stop: listeners, embed worker, store, daemon.json, lock, with a hard deadline. */
+function createShutdown(parts: ShutdownParts): Shutdown {
+  const { paths, runtime, lock, log, embedWorker, started, exit } = parts;
+  let stopping: Promise<void> | undefined;
+  let finish: () => void = () => undefined;
+  const closed = new Promise<void>((resolve) => (finish = resolve));
+
+  async function run(reason: string): Promise<void> {
+    log.info("daemon stopping", { reason });
+    const hard = setTimeout(() => exit(1), SHUTDOWN_HARD_MS);
+    hard.unref();
+    // New requests get -32005 from the moment a listener starts stopping.
+    await Promise.all(
+      [...started].reverse().map((listener) => attempt(log, "listener stop failed", () => listener.stop(SHUTDOWN_GRACE_MS))),
+    );
+    await attempt(log, "embed worker stop failed", () => embedWorker.stop());
+    await attempt(log, "store close failed", () => runtime.close());
+    await attempt(log, "daemon info removal failed", () => removeDaemonInfo(paths));
+    await attempt(log, "lock release failed", () => lock.release());
+    clearTimeout(hard);
+    log.info("daemon stopped");
+    finish();
+  }
+
+  return {
+    stop(reason) {
+      stopping ??= run(reason);
+      return stopping;
+    },
+    closed,
+  };
+}
+
+/** Starts the listeners in order, recording each in `started`; returns the HTTP port if one listener has it. */
+async function startListeners(listeners: readonly Listener[], started: Listener[]): Promise<number | null> {
+  let httpPort: number | null = null;
+  for (const listener of listeners) {
+    const { httpPort: port } = await listener.start();
+    started.push(listener);
+    if (port !== undefined) httpPort = port;
+  }
+  return httpPort;
+}
+
+export async function startDaemon(opts: StartDaemonOptions, extraListeners: Listener[] = []): Promise<RunningDaemon> {
+  const { paths, runtime, log, daemonVersion } = opts;
+  const protocolVersion = opts.protocolVersion ?? IPC_PROTOCOL_VERSION;
+  const startedAt = new Date().toISOString();
+  let httpPort: number | null = null;
+  const started: Listener[] = [];
+  const embedWorker = startEmbedWorker(embedRunner(runtime), log);
+  const shutdown = createShutdown({
+    paths,
+    runtime,
+    lock: opts.lock,
+    log,
+    embedWorker,
+    started,
+    exit: opts.exit ?? ((code: number) => process.exit(code)),
+  });
+
+  const handlers = buildMethodHandlers({
+    services: runtime.services,
+    embedWorker,
+    status: async () => ({
+      pid: process.pid,
+      daemonVersion,
+      protocolVersion,
+      httpPort,
+      startedAt,
+      embedBacklog: await runtime.embedBacklog(),
+      deviceId: runtime.deps.device.deviceId,
+    }),
+    // Deferred, so the `daemon.shutdown` response is written before the connections close.
+    requestShutdown: () => void setImmediate(() => void shutdown.stop("daemon.shutdown")),
+  });
+  const ipc = createIpcServer({ paths, token: opts.token, handlers, log, daemonVersion, protocolVersion });
+
+  try {
+    httpPort = await startListeners([ipc, ...extraListeners], started);
+    await writeDaemonInfo(paths, {
+      pid: process.pid,
+      httpPort,
+      protocolVersion,
+      daemonVersion,
+      socketPath: paths.socket,
+      startedAt,
+    });
+  } catch (error) {
+    await Promise.all(started.map((listener) => attempt(log, "listener stop failed", () => listener.stop(0))));
+    await attempt(log, "embed worker stop failed", () => embedWorker.stop());
+    throw error;
+  }
+  log.info("daemon listening", { httpPort });
+  return { socketPath: paths.socket, httpPort, stop: shutdown.stop, closed: shutdown.closed };
+}

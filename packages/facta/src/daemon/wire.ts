@@ -1,0 +1,74 @@
+import { createOnnxEmbedder } from "../adapters/embedder-onnx/index.ts";
+import { createSystemClock } from "../adapters/clock-system/index.ts";
+import { createSqliteStore } from "../adapters/sqlite/index.ts";
+import { createMemoryService, type AppDeps, type MemoryService } from "../app/index.ts";
+import { compareHlc, HLC_ZERO, decodeHlc, type Hlc } from "../core/hlc.ts";
+import type { Clock, Embedder, Store } from "../core/ports/index.ts";
+import type { FactaConfig } from "../home/config.ts";
+import { loadOrCreateDeviceIdentity } from "../home/identity.ts";
+import type { FactaPaths } from "../home/paths.ts";
+import type { Logger } from "./log.ts";
+
+/*
+ * The composition root: the only daemon file that builds adapters (dependency-cruiser enforces
+ * it). `main.ts` reaches the lock through the re-exports below, not through an adapter import.
+ */
+
+export { acquireProcessLock as acquireDaemonLock, LockHeldError, type ProcessLock } from "../adapters/sqlite/process-lock.ts";
+
+export interface DaemonRuntime {
+  services: MemoryService;
+  deps: AppDeps;
+  /** Versions still waiting for a vector of the active embedder. */
+  embedBacklog(): Promise<number>;
+  /** Loads the model. Never awaited before listening. */
+  warmUp(): Promise<void>;
+  /** Closes the store. */
+  close(): Promise<void>;
+}
+
+/** Tests only: replace single adapters. Production passes none. */
+export interface WireOverrides {
+  embedder?: Embedder & { warmUp?: () => Promise<void> };
+  store?: Store;
+  clock?: Clock;
+}
+
+export interface WireOptions {
+  paths: FactaPaths;
+  config: FactaConfig;
+  log: Logger;
+  overrides?: WireOverrides;
+}
+
+function maxHlc(frontier: Readonly<Record<string, string>>): Hlc {
+  return Object.values(frontier).reduce<Hlc>((best, encoded) => {
+    const hlc = decodeHlc(encoded);
+    return compareHlc(hlc, best) > 0 ? hlc : best;
+  }, HLC_ZERO);
+}
+
+export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
+  const { paths, overrides = {} } = opts;
+  const device = await loadOrCreateDeviceIdentity(paths);
+  // The ONNX embedder loads nothing until its first embed, so startup stays fast.
+  const embedder = overrides.embedder ?? createOnnxEmbedder({ modelsDir: paths.modelsDir });
+  const store =
+    overrides.store ??
+    (await createSqliteStore({
+      path: paths.db,
+      vectorIndex: { fingerprint: embedder.fingerprint, dimensions: embedder.dimensions },
+    }));
+  const clock = overrides.clock ?? createSystemClock({ seed: maxHlc(await store.ops.frontier()) });
+  const deps: AppDeps = { store, embedder, clock, device };
+  opts.log.info("daemon wired", { fingerprint: embedder.fingerprint });
+  return {
+    services: createMemoryService(deps),
+    deps,
+    embedBacklog: () => store.vectors.backlog(embedder.fingerprint),
+    warmUp: async () => {
+      if ("warmUp" in embedder && typeof embedder.warmUp === "function") await embedder.warmUp();
+    },
+    close: () => store.close(),
+  };
+}
