@@ -48,6 +48,7 @@ describe("dependency boundaries", () => {
     ["core-to-other-npm", ["core-imports-only-core"]],
     // vitest resolves under node_modules/vitest/dist/, which the dist exclude must not swallow.
     ["core-to-npm-dist", ["core-imports-only-core"]],
+    ["core-reduce-to-ports", ["core-reduce-no-ports"]],
     ["app-to-adapter", ["adapters-only-from-composition-roots", "app-imports-only-core"]],
     ["app-to-node-builtin", ["app-imports-only-core"]],
     ["app-to-npm-dist", ["app-imports-only-core"]],

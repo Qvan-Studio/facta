@@ -331,8 +331,13 @@ memories by scope, shows history and blame, and in the paid tier is where approv
   - The type field is versioned. The paid-tier types `Propose`, `Approve` and `Reject` are added
     with sharing, not in the first release.
 - **Components.** The memories linked by `Revise` and `Supersede` form one component. `Pin`,
-  `Touch` and `Expire` name any member. Pin is last writer by order key across the component, and
-  the Touch and Expire rule is evaluated over the union of the component's ops.
+  `Touch` and `Expire` name any member. Inside a component, a *chain* is a connected group of
+  versions that are not forgotten. A component normally holds one chain; it holds more only after
+  a `Forget` dropped a `Supersede` link (see the apply rules). Pin, manual, Touch and Expire are
+  evaluated per chain: Pin is last writer by order key across the chain, and the Touch and Expire
+  rule is evaluated over the chain's ops. Without a dropped link this is the same as across the
+  component. A component only ever grows, so its id stays stable even when a `Forget` splits
+  its chains.
 - **Decisions are recorded, not recomputed.** Replay never runs similarity search.
 - **Apply rules.** The convergence test asserts these exact outcomes, not just that replicas
   agree.
@@ -349,7 +354,7 @@ memories by scope, shows history and blame, and in the paid tier is where approv
   | `Forget` of an already-forgotten chain | No-op. |
   | `Forget` concurrent with a `Supersede` that joins another memory to the chain | The joined memory is kept (it is not in the Forget's `versions`) and the link is dropped. |
   | Two components merged by `Supersede` with different pins | Pin is the last writer by order key across the merged component. |
-  | `Expire` (prune) and any later op on the same component | Expired only if the reduced component is neither pinned nor manual and no op in it other than `Expire` or `Trim` has an HLC at or after the `Expire`'s cutoff. Otherwise it stays, or is revived. |
+  | `Expire` (prune) and any later op on the same chain | Expired only if the reduced chain is neither pinned nor manual and no op in it other than `Expire` or `Trim` has an HLC at or after the `Expire`'s cutoff. Otherwise it stays, or is revived. Ops the reducer ignored or dropped (a cycle, a duplicate link, a link dropped by `Forget`) do not count. |
   | Fork: two successors of one head | The demoted successor is never trimmed until the user has seen it in `facta status`. Auto mode resolves silently and logs it. |
 - **Clock skew.**
   - HLC absorbs normal skew: each device advances its clock on receiving a later HLC.
@@ -402,15 +407,15 @@ that sync. Prune works from synced signals instead.
   `used` Touch, or its creation or latest `surfaced` Touch is within 180 days. Anything else is
   stale. A memory recalled even once is therefore never auto-deleted.
 - **Prune never emits `Forget`.** It emits `Expire{chain, cutoff}`, a soft delete distinct from a
-  user's forget. A component is expired if and only if:
-  - some `Expire` exists for it;
-  - the reduced component is neither pinned nor manual; and
-  - no op in it other than `Expire` or `Trim` (a `Touch`, `Pin`, `Revise` or `Supersede`) has an
-    HLC at or after that `Expire`'s cutoff.
+  user's forget. A chain is expired if and only if:
+  - some `Expire` names one of its versions;
+  - the reduced chain is neither pinned nor manual; and
+  - no op in it other than `Expire` or `Trim` (a `Touch`, `Pin`, `Revise` or applied
+    `Supersede`) has an HLC at or after that `Expire`'s cutoff.
 
   This is a function of the op set, so a `Touch` from a device that was offline revives the chain
   on merge, whichever order the ops arrive in.
-- **Content after expiry.** An expired component's content parts are kept for 90 days. Then the
+- **Content after expiry.** An expired chain's content parts are kept for 90 days. Then the
   device that sees the `Expire` still standing sends a signed `deleteBodies` for them. Revival
   within that window restores content. The relay never drops content on a timer. A device offline
   for longer than that bootstraps from a snapshot anyway (see [Sync](#sync)).
