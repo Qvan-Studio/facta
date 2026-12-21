@@ -9,6 +9,8 @@ import {
   fingerprintOf,
 } from "../../../src/adapters/embedder-onnx/index.ts";
 
+const GOLDEN_MIN_COSINE = 0.98;
+
 // Real model: needs FACTA_HOME and about 110 MB of download the first time. The `ci` job leaves
 // FACTA_MODEL_TESTS unset, so this file skips there; the `embedder` job sets it.
 const enabled = Boolean(process.env.FACTA_MODEL_TESTS);
@@ -74,14 +76,17 @@ describe.skipIf(!enabled)("onnx embedder with the real model", () => {
     expect(second.map((v) => [...v])).toEqual(first.map((v) => [...v]));
   }, 120_000);
 
-  it("matches the fp32 reference vectors (cosine >= 0.99)", async () => {
+  // q8 against the fp32 reference, measured 2026-12-21: 0.9908-0.9916 on macOS arm64, 0.9890 at
+  // worst on Linux x64 (the int8 kernels differ by CPU). Mean pooling instead of CLS scores
+  // 0.965-0.974, so this bound still catches wrong pooling, a wrong model or a broken tokenizer.
+  it(`matches the fp32 reference vectors (cosine >= ${GOLDEN_MIN_COSINE})`, async () => {
     expect(GOLDEN.dimensions).toBe(768);
     const embedder = createOnnxEmbedder({ modelsDir });
 
     const vectors = await embedder.embed(GOLDEN.items.map((item) => item.text));
 
     GOLDEN.items.forEach((item, i) => {
-      expect(cosine(vectors[i]!, item.vector)).toBeGreaterThanOrEqual(0.99);
+      expect(cosine(vectors[i]!, item.vector)).toBeGreaterThanOrEqual(GOLDEN_MIN_COSINE);
     });
   }, 120_000);
 
