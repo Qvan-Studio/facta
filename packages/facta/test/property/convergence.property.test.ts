@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { fcParams } from "../support/fc.ts";
 import { simCommandsArb } from "../support/sim/commands.ts";
 import { FIXED_INJECTED, GENESIS_RECOVERY_KEY } from "../support/sim/fixtures.ts";
-import { scenariosArbFor } from "../support/sim/scenarios/index.ts";
+import { scenariosArb } from "../support/sim/scenarios/index.ts";
 import { referenceView } from "../support/sim/view.ts";
 import { runWorld, type WorldConfig } from "../support/sim/world.ts";
 
@@ -23,8 +23,7 @@ describe("replica convergence", () => {
     "three replicas exchanging ops in random order reach the same state, a function of the op set",
     async () => {
       await fc.assert(
-        fc.property(worldConfigArb, scenariosArbFor(true), scenariosArbFor(false), simCommandsArb, (base, future, near, commands) => {
-          const scenarios = base.cSkewMs === 0 ? future : near; // see scenariosArbFor
+        fc.property(worldConfigArb, scenariosArb, simCommandsArb, (base, scenarios, commands) => {
           const injected = scenarios.flatMap((s) => s.ops);
           const injectedIds = [...FIXED_INJECTED, ...injected].map((op) => op.opId);
           expect(new Set(injectedIds).size).toBe(injectedIds.length); // scenario ids never collide

@@ -349,7 +349,7 @@ memories by scope, shows history and blame, and in the paid tier is where approv
   | `Supersede` that would create a cycle (`new` already precedes `old`) | Ignored. |
   | The same `Supersede` pair emitted twice | Idempotent: applied once. |
   | `Forget` concurrent with `Revise`, `Supersede` or `Pin` on the same chain | Forget wins. The whole chain, including versions created concurrently, is forgotten. The authoring device lists its dropped versions in `facta status` so the user can re-remember the content deliberately. |
-  | `Revise` or `Supersede` targeting an already-forgotten chain | Ignored. |
+  | `Revise` or `Supersede` targeting an already-forgotten chain | Has no visible effect. The `Revise`'s version is forgotten as soon as it is created: its content is dropped, and the `Forget`'s author sees it listed as forgotten concurrently. The `Supersede`'s link is dropped. |
   | `Pin` racing `Revise` | Pin belongs to the chain, not a version, so successors inherit it. |
   | `Forget` of an already-forgotten chain | No-op. |
   | `Forget` concurrent with a `Supersede` that joins another memory to the chain | The joined memory is kept (it is not in the Forget's `versions`) and the link is dropped. |

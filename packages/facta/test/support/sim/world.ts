@@ -110,12 +110,15 @@ class SimWorld {
   check(): void {
     for (const replica of this.replicas) {
       const last = replica.clock.last();
+      // After correct-clock, C keeps the HLC its skewed clock issued, which can already be past an
+      // op that turns clock-ahead against the corrected wall clock. That HLC came from C's own
+      // writes, not from a held op, so both checks exempt C from then on.
+      const exempt = replica === this.replicas[2] && this.hasCorrectedClock;
       for (const { op, reason } of replica.pending().values()) {
-        if (reason.kind === "clock-ahead" && compareHlc(last, decodeHlc(op.hlc)) >= 0) {
+        if (!exempt && reason.kind === "clock-ahead" && compareHlc(last, decodeHlc(op.hlc)) >= 0) {
           throw new Error(`${replica.name}'s clock reached held op ${op.opId}: held ops must not move the clock`);
         }
       }
-      const exempt = replica === this.replicas[2] && this.hasCorrectedClock;
       if (!exempt && last.wallMs > replica.clock.wallMs() + MAX_DRIFT_MS) {
         throw new Error(`${replica.name}'s stored HLC is more than ${MAX_DRIFT_MS} ms ahead of its wall clock`);
       }

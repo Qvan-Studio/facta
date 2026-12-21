@@ -38,9 +38,7 @@ export const scenarioArb: fc.Arbitrary<Scenario> = scenarioArbAt(0);
 
 /** 1 to 4 scenarios, one id slot each. The first is always drawn; each later one is dropped one time
  *  in three, so every count is common and shrinking removes scenarios from the end. With `future`
- *  false no op is ever clock-ahead: the property uses that when replica C's clock is skewed, because
- *  the harness's "held ops must not move the clock" check reads a pending op that turns clock-ahead
- *  after `correct-clock` rewinds C as a violation. */
+ *  false no op is ever clock-ahead (DS is not shifted); the property uses `scenariosArb` (true). */
 export const scenariosArbFor = (future: boolean): fc.Arbitrary<readonly Scenario[]> =>
   fc
     .tuple(
