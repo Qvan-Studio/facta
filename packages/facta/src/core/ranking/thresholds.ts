@@ -47,15 +47,16 @@ export interface PromptRecallOptions {
 }
 
 /**
- * Per-prompt recall. Sort by similarity desc (ties: id asc), then return the longest prefix
- * s1..sj (1 <= j <= maxResults) whose last item s_j is at least `minSimilarity` and is followed
- * by a gap of at least `margin` to s_{j+1}. If no j qualifies, return [].
+ * Per-prompt recall. Sort by similarity desc (ties: id asc), then return the top cluster: the
+ * shortest prefix s1..sj (1 <= j <= maxResults) followed by a gap of at least `margin` to s_{j+1},
+ * provided s_j is at least `minSimilarity`. The cluster ends at the FIRST clear gap, so a match
+ * well above the rest is injected alone even when lower matches form a cluster of their own.
+ * If no such j exists, return [].
  *
- * When there is no s_{j+1} (fewer matches than asked for), a lone top match qualifies, but a
- * cluster of two or more does not: nothing separates it from the rest, which is the "two
- * near-equal matches inject nothing" case. (Interpretation: the issue's prose rule would accept
- * [0.82, 0.80] but its test table expects [].) Callers should ask the store for
- * `maxResults + 1` neighbours so the gap after the last selectable item is known.
+ * When there is no s_{j+1}, nothing competes with s_j, so the margin holds (docs/design.md,
+ * "Recall": a margin over the next-best candidate). Callers ask the store for `maxResults + 1`
+ * neighbours, so this only happens when the scope holds fewer memories than that. Near-equal
+ * matches with further neighbours close behind inject nothing.
  */
 export function selectPromptRecall(
   matches: readonly SimilarityMatch[],
@@ -68,11 +69,11 @@ export function selectPromptRecall(
   const sorted = [...matches].sort(
     (a, b) => b.similarity - a.similarity || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
-  for (let j = Math.min(maxResults, sorted.length); j >= 1; j -= 1) {
+  for (let j = 1; j <= Math.min(maxResults, sorted.length); j += 1) {
     const last = sorted[j - 1] as SimilarityMatch;
-    if (last.similarity < minSimilarity) continue;
+    if (last.similarity < minSimilarity) return []; // sorted: every later item is lower still
     const next = sorted[j];
-    const separated = next === undefined ? j === 1 : last.similarity - next.similarity >= margin - MARGIN_EPSILON;
+    const separated = next === undefined || last.similarity - next.similarity >= margin - MARGIN_EPSILON;
     if (separated) return sorted.slice(0, j);
   }
   return [];

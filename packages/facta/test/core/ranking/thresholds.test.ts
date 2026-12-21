@@ -56,13 +56,17 @@ describe("selectPromptRecall", () => {
   it.each([
     ["empty input", [], []],
     ["a single strong match", [0.82], [0.82]],
-    ["two near-equal matches inject nothing", [0.82, 0.8], []],
+    ["two near-equal matches inject nothing", [0.82, 0.8, 0.79, 0.78], []],
+    // Callers ask for maxResults + 1 neighbours; fewer come back only when the scope holds fewer
+    // memories. Then nothing competes with the last one, so the margin holds.
+    ["fewer neighbours than asked: everything above the floor", [0.82, 0.8], [0.82, 0.8]],
     ["a clear cluster of two", [0.9, 0.88, 0.6], [0.9, 0.88]],
     ["a single match under the floor", [0.69], []],
     ["a cluster larger than the maximum has no gap inside it", [0.95, 0.94, 0.93, 0.92, 0.5], []],
     ["a cluster of three then a gap", [0.95, 0.94, 0.93, 0.8], [0.95, 0.94, 0.93]],
     ["a top match clearly above the rest", [0.9, 0.8, 0.79], [0.9]],
-    ["gap exactly the margin counts (float noise tolerated)", [0.85, 0.8], [0.85]],
+    ["the cluster ends at the first clear gap", [0.95, 0.85, 0.75, 0.5], [0.95]],
+    ["gap exactly the margin counts (float noise tolerated)", [0.85, 0.8, 0.79, 0.78], [0.85]],
     ["selected cluster below the floor is rejected", [0.69, 0.5], []],
     ["unsorted input is sorted first", [0.6, 0.88, 0.9], [0.9, 0.88]],
   ] as const)("%s", (_name, input, expected) => {
@@ -80,7 +84,7 @@ describe("selectPromptRecall", () => {
     expect(selectPromptRecall(matches)).toEqual([]);
     expect(selectPromptRecall(matches, { minSimilarity: 0.5 }).map((x) => x.id)).toEqual(["a"]);
     expect(selectPromptRecall([m("a", 0.9), m("b", 0.88), m("c", 0.2)], { maxResults: 1 })).toEqual([]);
-    expect(selectPromptRecall([m("a", 0.9), m("b", 0.88)], { margin: 0.01 }).length).toBe(1);
+    expect(selectPromptRecall([m("a", 0.9), m("b", 0.88), m("c", 0.875), m("d", 0.87)], { margin: 0.01 }).length).toBe(1);
   });
 
   it("does not mutate its input", () => {
