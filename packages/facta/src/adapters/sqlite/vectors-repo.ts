@@ -49,7 +49,8 @@ function searchableTarget(db: SqliteDriver, id: string): SetTarget | null {
   return row === undefined ? null : { seq: row.seq, scope: row.scope };
 }
 
-function checkActiveDimensions(opts: VectorsOptions, fingerprint: string, vector: Float32Array): void {
+function checkDimensions(opts: VectorsOptions, fingerprint: string, vector: Float32Array): void {
+  if (vector.length === 0) throw new RangeError("A vector needs at least one dimension.");
   const active = opts.vectorIndex;
   if (active !== undefined && active.fingerprint === fingerprint && active.dimensions !== vector.length) {
     throw new RangeError(`Vector has ${vector.length} dimensions but the active index expects ${active.dimensions}.`);
@@ -88,7 +89,7 @@ export function createVectorStore(db: SqliteDriver, lock: WriteLock, opts: Vecto
       writeTx(db, lock, () => {
         const target = searchableTarget(db, versionId);
         if (target === null) return "skipped" as const;
-        checkActiveDimensions(opts, fingerprint, vector);
+        checkDimensions(opts, fingerprint, vector);
         storeVector(db, opts, target, fingerprint, vector);
         retireOthersIfDrained(db, opts, fingerprint);
         return "stored" as const;
