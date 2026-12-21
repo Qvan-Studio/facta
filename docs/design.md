@@ -530,7 +530,12 @@ and "forget means forget".
   the recovery signing key or an already-trusted device. Their plaintext headers carry
   `trustType` and `subjectKey`, so the relay maintains the same list (public keys only) and uses
   it to authorize `deleteBodies`. Ops signed by an unknown key are held, not applied, and shown in
-  status.
+  status. "Known" is a set that only grows: the recovery key, plus every key a `DeviceAdd` or
+  `RecoveryRotate` names whose signer is already known. A `DeviceRemove` does not shrink it, so
+  ops a removed device signed stay applied and state stays a function of the op set. What stops a
+  removed device is the relay, which accepts pushes only from currently trusted keys, and the
+  next key epoch, which is not wrapped to it. Tightening this on clients is left to the device
+  commands (`facta device remove`).
 - **Recovery (every device lost).** Entering the phrase on a new device derives the recovery
   keys. They unwrap every epoch key (including epochs created after revocations, since each epoch
   is also wrapped to the recovery key) and sign a `DeviceAdd` for the new device that replicas and
