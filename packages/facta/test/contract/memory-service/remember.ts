@@ -50,8 +50,10 @@ export function rememberContract(makeStore: MakeStore): void {
 
     it("reports a related memory without merging it", async () => {
       const { service, store } = await open();
-      const a = await service.remember(CTX, { text: "Use pnpm in this repo", scope: SCOPE, source: "agent" });
-      const b = await service.remember(CTX, { text: "Use pnpm in this repository", scope: SCOPE, source: "agent" });
+      // 8 of 9 words shared: cosine about 0.89 under the fake embedder, clear of the 0.80 related
+      // threshold, so float32 (SQLite) and float64 (in-memory) distances agree on the band.
+      const a = await service.remember(CTX, { text: "Use pnpm in this repo for installs and builds", scope: SCOPE, source: "agent" });
+      const b = await service.remember(CTX, { text: "Use pnpm in this repository for installs and builds", scope: SCOPE, source: "agent" });
       expect(b).toMatchObject({ action: "created", related: [a.id] });
       expect((await store.memories.heads({}, { limit: 200 })).items).toHaveLength(2);
     });

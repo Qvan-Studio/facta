@@ -50,6 +50,12 @@ describe("classifySimilarity", () => {
   it.each([Number.NaN, 1.0001, -1.0001, Infinity])("throws RangeError for %s", (bad) => {
     expect(() => classifySimilarity(bad)).toThrow(RangeError);
   });
+
+  it("tolerates float rounding just past ±1 (an adapter's cosine of near-parallel vectors)", () => {
+    expect(classifySimilarity(1 + 1e-7)).toBe("duplicate");
+    expect(classifySimilarity(-1 - 1e-7)).toBe("unrelated");
+    expect(selectPromptRecall([m("a", 1 + 1e-7)]).map((x) => x.id)).toEqual(["a"]);
+  });
 });
 
 describe("selectPromptRecall", () => {
