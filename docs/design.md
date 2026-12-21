@@ -251,6 +251,8 @@ however many agent tools are open.
   - Shim and daemon exchange a protocol version on connect. The daemon accepts any shim with the
     same protocol major version. Otherwise the shim gets an error telling the user to run
     `facta upgrade`.
+  - `FACTA_HOME` (default `~/.facta`) must be on a local disk: the single-instance lock and the
+    database use SQLite locks, which are unreliable on network file systems.
 
 ### Viewer
 
@@ -264,6 +266,7 @@ memories by scope, shows history and blame, and in the paid tier is where approv
 
 - Local surfaces are reachable only by the current user: a 0600 socket or named pipe, and a
   loopback HTTP port guarded by a token plus `Host` and `Origin` checks.
+  On Windows the pipe uses the default ACL; access is gated by a token proof in the handshake.
 - The relay authenticates every request with a device signature (see
   [Encryption and trust](#encryption-and-trust)).
 - Content is encrypted on the device before it leaves. Headers are signed. Secrets are redacted
