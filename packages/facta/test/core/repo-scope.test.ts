@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { normalizeRemoteUrl } from "../../src/core/repo-scope.ts";
+
+describe("normalizeRemoteUrl", () => {
+  it.each([
+    ["git@github.com:Acme/Widgets.git", "repo:acme/widgets"],
+    ["https://github.com/acme/widgets", "repo:acme/widgets"],
+    ["https://github.com/acme/widgets.git/", "repo:acme/widgets"],
+    ["https://github.com/acme/widgets/", "repo:acme/widgets"],
+    ["ssh://git@github.com:22/acme/widgets.git", "repo:acme/widgets"],
+    ["https://user:secret@github.com/acme/widgets.git", "repo:acme/widgets"],
+    ["https://gitlab.com/acme/platform/widgets.git", "repo:acme/platform/widgets"],
+    ["https://dev.azure.com/acme/tools/_git/widgets", "repo:acme/tools/widgets"],
+    ["  git@github.com:acme/widgets.git\n", "repo:acme/widgets"],
+  ])("%s -> %s", (url, scope) => {
+    expect(normalizeRemoteUrl(url)).toBe(scope);
+  });
+
+  it.each([
+    "/srv/git/widgets.git",
+    "file:///srv/git/widgets.git",
+    "../widgets.git",
+    "",
+    "   ",
+    "not a url",
+    "https://github.com/widgets",
+    "https://github.com/",
+    "git@github.com:widgets.git",
+    "https://github.com/acme/wid gets",
+    "https://github.com/acme/wid%20gets",
+    "https://github.com/acme/../widgets",
+    "https://github.com/acme/wi\u00e9dgets",
+    "ssh://",
+  ])("returns null for %j", (url) => {
+    expect(normalizeRemoteUrl(url)).toBeNull();
+  });
+});
