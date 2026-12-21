@@ -55,6 +55,7 @@ describe("dependency boundaries", () => {
     ["adapter-outside-root", ["adapters-only-from-composition-roots"]],
     ["sqlite-binding-outside-driver", ["sqlite-bindings-only-in-drivers"]],
     ["sqlite-vec-outside-driver", ["sqlite-bindings-only-in-drivers"]],
+    ["onnx-runtime-outside-pipeline", ["onnx-runtime-only-in-pipeline"]],
     ["relay-to-facta", ["relay-imports-only-protocol"]],
     ["protocol-to-facta", ["protocol-imports-no-workspace-package"]],
     ["cycle", ["no-circular"]],
