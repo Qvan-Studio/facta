@@ -51,11 +51,6 @@ function wrapStatement(statement: ReturnType<DatabaseSync["prepare"]>): SqliteSt
   };
 }
 
-/**
- * Opens `path` with node:sqlite and loads sqlite-vec, then turns extension loading off so
- * nothing else can be loaded later. Applies no Facta PRAGMAs (pragmas.ts does), so the daemon's
- * lock file (#20) can reuse this.
- */
 /** Opens the file, loads sqlite-vec, then switches extension loading off so nothing else can be
  *  loaded into this connection later. Exported for the driver test; use openNodeDriver. */
 export function openNodeDatabase(path: string): DatabaseSync {
@@ -70,6 +65,11 @@ export function openNodeDatabase(path: string): DatabaseSync {
   return db;
 }
 
+/**
+ * Opens `path` with node:sqlite and loads sqlite-vec, then turns extension loading off so
+ * nothing else can be loaded later. Applies no Facta PRAGMAs (pragmas.ts does), so the daemon's
+ * lock file (#20) can reuse this.
+ */
 export function openNodeDriver(path: string, opts: NodeDriverOptions = {}): SqliteDriver {
   const db = openNodeDatabase(path);
   try {
