@@ -9,7 +9,7 @@
     "typecheck": "tsc -b",
     "build": "tsc -b",
     "test": "vitest run",
-    "test:property": "FC_NUM_RUNS=1000 vitest run property",
+    "test:property": "FC_PROFILE=property vitest run packages/facta/test/property",
     "depcruise": "depcruise packages --config .dependency-cruiser.cjs",
     "eval": "bun run --cwd packages/eval eval",
     "bench": "bun run --cwd packages/eval bench"
