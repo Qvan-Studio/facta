@@ -117,20 +117,20 @@ describe("Expire revival is independent of arrival order", () => {
   const e2 = expire(r.opId, 2500, { at: 6100 });
   const all: readonly Op[] = [r, surfaced, pinOff, used, e1, e2];
 
-  it("gives one state for every permutation of the 6-op set", () => {
+  it("gives one state for every permutation of the 6-op set", async () => {
     const reference = reduceComponent(sortByOrderKey(all));
     expect(onlyChain(reference).expired).toBe(false);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.shuffledSubarray(all, { minLength: all.length, maxLength: all.length }), (perm) => {
         expect(reduceComponent(sortByOrderKey(perm))).toStrictEqual(reference);
       }),
     );
   });
 
-  it("matches an independent oracle for every subset that keeps the Remember", () => {
+  it("matches an independent oracle for every subset that keeps the Remember", async () => {
     const wall = (op: Op) => decodeHlc(op.hlc).wallMs;
     const others = all.filter((op) => op !== r);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.shuffledSubarray(others), (subset) => {
         const present = [r, ...subset];
         const qualifies = (e: typeof e1) =>

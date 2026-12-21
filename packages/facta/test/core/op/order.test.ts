@@ -46,7 +46,7 @@ describe("sortByOrderKey", () => {
     expect(input.map((k) => k.opId)).toEqual(["o1", "o2", "o3"]);
   });
 
-  it("gives the same result for any shuffle of the input (property)", () => {
+  it("gives the same result for any shuffle of the input (property)", async () => {
     const keyArb = fc.record({
       hlc: fc.constantFrom("000000001-0000", "000000001-0001", "000000002-0000"),
       deviceId: fc.constantFrom("A", "B", "a", "b"),
@@ -57,7 +57,7 @@ describe("sortByOrderKey", () => {
       .chain((items) =>
         fc.tuple(fc.constant(items), fc.shuffledSubarray(items, { minLength: items.length, maxLength: items.length })),
       );
-    fc.assert(
+    await fc.assert(
       fc.property(pairArb, ([items, shuffled]) => {
         expect(sortByOrderKey(shuffled)).toEqual(sortByOrderKey(items));
       }),

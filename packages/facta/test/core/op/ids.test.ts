@@ -41,8 +41,8 @@ describe("newUuidV7", () => {
     expect(() => newUuidV7(MS, new Uint8Array(11))).toThrow(RangeError);
   });
 
-  it("always produces an id isUuidV7 accepts, with ms in the first 48 bits (property)", () => {
-    fc.assert(
+  it("always produces an id isUuidV7 accepts, with ms in the first 48 bits (property)", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 2 ** 48 - 1 }), fc.uint8Array({ minLength: 10, maxLength: 10 }), (ms, rnd) => {
         const id = newUuidV7(ms, rnd);
         expect(isUuidV7(id)).toBe(true);
