@@ -1,14 +1,17 @@
 import { join } from "node:path";
 import { describe } from "vitest";
 import { createSqliteStore } from "../../../src/adapters/sqlite/index.ts";
-import { opLogContract } from "../../contract/store/op-log.ts";
+import { runStoreContract } from "../../contract/store.contract.ts";
 import { useTempDirs } from "../../support/temp-dir.ts";
 
-// Part 1 of the SQLite adapter (#15) runs only the op-log group. The materialize, reads, prune,
-// search, usage/vectors and atomicity groups read `Store.memories` or need `replaceComponent`,
-// so they join in #16 through runStoreContract. Each store gets a fresh temp file (not
-// `:memory:`), the same code path the crash tests use.
-describe("SQLite store contract (part 1)", () => {
+// Every contract group on a fresh SQLite file per store (not `:memory:`), the same code path the
+// crash tests use. The vector index is the 768-dimension one the contract's vectors fit.
+describe("SQLite store contract", () => {
   const tempDir = useTempDirs();
-  opLogContract(async () => createSqliteStore({ path: join(await tempDir(), "facta.db") }));
+  runStoreContract(async () =>
+    createSqliteStore({
+      path: join(await tempDir(), "facta.db"),
+      vectorIndex: { fingerprint: "fake-bow|768|v1", dimensions: 768 },
+    }),
+  );
 });
