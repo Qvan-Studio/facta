@@ -10,6 +10,8 @@ const ADVERSARIAL: readonly (readonly [string, string])[] = [
   ["a long run of one letter", "a".repeat(1e5)],
   ["repeated assignment keys", "password=".repeat(12_000)],
   ["repeated unterminated quoted assignments", 'password="'.repeat(2e4)],
+  ["repeated unterminated quoted pass phrases", ('password: "' + "pass phrase ".repeat(3)).repeat(3000)],
+  ["one unterminated quoted value over many lines", 'secret="' + "word ".repeat(25_000)],
   ["long dash-separated key", "a-".repeat(5e4)],
   ["repeated BEGIN markers with no END", pemBegin("PRIVATE KEY").repeat(4000)],
   ["repeated BEGIN markers with a bad header", ("-----" + "BEGIN " + "x".repeat(50) + "PRIVATE KEY-----").repeat(2000)],

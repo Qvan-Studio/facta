@@ -57,10 +57,12 @@ const keepPrefix =
 
 // Step 1 of the generic assignment: any `key<sep>value`. Key characters never include ':', '=',
 // quotes or spaces, so key and separator cannot trade characters while backtracking. The separator
-// takes an optional closing quote so `"password": "..."` (JSON) matches. The value skips markers
-// (idempotence), environment references, placeholders and masks.
+// takes an optional closing quote so `"password": "..."` (JSON) matches. A quoted value runs to its
+// closing quote on the same line and may contain spaces (pass phrases); an unquoted one stops at
+// whitespace. Either skips markers (idempotence), environment references, placeholders and masks.
+// Groups: 1 key, 2 separator, 3 quote (empty when unquoted), 4 value.
 const ASSIGNMENT =
-  /\b([A-Za-z][A-Za-z0-9_.-]{0,59})(["']?\s{0,3}[:=]\s{0,3})(["']?)((?!\[REDACTED:)(?![$<{*])[^\s"'`,;]{4,512})\3/g;
+  /\b([A-Za-z][A-Za-z0-9_.-]{0,59})(["']?\s{0,3}[:=]\s{0,3})(?:(["'])((?!\[REDACTED:)(?![$<{*])[^"'\n\r`]{4,512})\3|()((?!\[REDACTED:)(?![$<{*])[^\s"'`,;]{4,512}))/g;
 
 // Step 2: redact only when the key names a secret. Substring match, deliberately broad: a false
 // positive costs a word in a memory, a false negative leaks a credential to every device.
@@ -97,17 +99,17 @@ export const SECRET_PATTERNS: readonly PatternRule[] = [
     regex: /\b([a-z][a-z0-9+.-]{1,20}:\/\/)([^\s:/@]{1,256}):((?!\[REDACTED:)[^\s@/]{1,256})@/gi,
     rewrite: (_match, g) => `${g[0] ?? ""}${g[1] ?? ""}:${marker("connection_password")}@`,
   },
-  // 13. bearer: the word Bearer, spaces, then a 16+ character token. Only the token is replaced.
-  { kind: "bearer", regex: /\b(Bearer)\s{1,5}([A-Za-z0-9._~+/-]{16,4096}=*)/g, rewrite: keepPrefix("bearer", 1) },
-  // 14. basic_auth: the word Basic, spaces, then 16+ base64 characters. Only the credentials are replaced.
-  { kind: "basic_auth", regex: /\b(Basic)\s{1,5}([A-Za-z0-9+/]{16,4096}={0,2})/g, rewrite: keepPrefix("basic_auth", 1) },
+  // 13. bearer: the word Bearer (any case), spaces, then a 16+ character token. Only the token is replaced.
+  { kind: "bearer", regex: /\b(Bearer)\s{1,5}([A-Za-z0-9._~+/-]{16,4096}=*)/gi, rewrite: keepPrefix("bearer", 1) },
+  // 14. basic_auth: the word Basic (any case), spaces, then 16+ base64 characters. Only the credentials are replaced.
+  { kind: "basic_auth", regex: /\b(Basic)\s{1,5}([A-Za-z0-9+/]{16,4096}={0,2})/gi, rewrite: keepPrefix("basic_auth", 1) },
   // 15. assignment: a secret-named key, a separator and a value of 4+ characters. Only the value is replaced.
   {
     kind: "assignment",
     regex: ASSIGNMENT,
     rewrite: (match, g) => {
       const [key = "", sep = "", quote = ""] = g;
-      return SECRET_KEY_WORDS.test(key) ? `${key}${sep}${quote}${marker("assignment")}${quote}` : null;
+      return SECRET_KEY_WORDS.test(key) ? `${key}${sep}${quote ?? ""}${marker("assignment")}${quote ?? ""}` : null;
     },
   },
 ];

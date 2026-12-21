@@ -55,6 +55,10 @@ const POSITIVE: readonly PositiveRow[] = [
   { kind: "assignment", input: "api_key: 'hunter22'", expected: "api_key: '" + mark("assignment") + "'" },
   { kind: "assignment", input: 'AWS_SECRET_ACCESS_KEY="hunter22"', expected: 'AWS_SECRET_ACCESS_KEY="' + mark("assignment") + '"' },
   { kind: "assignment", input: '{"password": "hunter22"}', expected: '{"password": "' + mark("assignment") + '"}' },
+  { kind: "assignment", input: 'password: "my pass phrase"', expected: 'password: "' + mark("assignment") + '"' },
+  { kind: "assignment", input: "DB_PASSWORD='two words'", expected: "DB_PASSWORD='" + mark("assignment") + "'" },
+  { kind: "bearer", input: around("authorization: bearer " + bearerToken()), expected: around("authorization: bearer " + mark("bearer")) },
+  { kind: "basic_auth", input: around("BASIC " + basicCredentials()), expected: around("BASIC " + mark("basic_auth")) },
 ];
 
 const NEGATIVE: readonly { readonly kind: SecretKind; readonly input: string }[] = [
