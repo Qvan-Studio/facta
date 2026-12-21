@@ -20,7 +20,7 @@ doc = {
         "model": "BAAI/bge-base-en-v1.5",
         "revision": REV,
         "method": "model card reference snippet: AutoModel fp32, padding=True, truncation=True, model_output[0][:, 0], torch.nn.functional.normalize(p=2, dim=1)",
-        "command": "uv run --python 3.12 --with torch==%s --with transformers==%s python gen.py" % (torch.__version__.split("+")[0], transformers.__version__),
+        "command": "uv run --no-project --python-preference only-managed --python 3.12 --with torch==%s --with transformers==%s python -I packages/facta/test/fixtures/embedder/gen-golden.py packages/facta/test/fixtures/embedder/bge-base-golden.json" % (torch.__version__.split("+")[0], transformers.__version__),
         "python": sys.version.split()[0],
         "torch": torch.__version__,
         "transformers": transformers.__version__,

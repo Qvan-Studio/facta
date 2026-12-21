@@ -58,11 +58,16 @@ function splitRows(data: Float32Array, count: number): Float32Array[] {
   return Array.from({ length: count }, (_, i) => data.slice(i * DIMENSIONS, (i + 1) * DIMENSIONS));
 }
 
+function positiveInteger(name: string, value: number): number {
+  if (!Number.isInteger(value) || value < 1) throw new RangeError(`${name} must be a positive integer, got ${value}.`);
+  return value;
+}
+
 /** Synchronous and side-effect free: the model loads on the first `embed` or `warmUp`. */
 export function createOnnxEmbedder(opts: OnnxEmbedderOptions): OnnxEmbedder {
   const manifest = opts.manifest ?? BGE_BASE_Q8;
-  const batchSize = Math.max(1, opts.batchSize ?? DEFAULT_BATCH_SIZE);
-  const threads = opts.threads ?? Math.max(1, Math.floor(availableParallelism() / 2));
+  const batchSize = positiveInteger("batchSize", opts.batchSize ?? DEFAULT_BATCH_SIZE);
+  const threads = positiveInteger("threads", opts.threads ?? Math.max(1, Math.floor(availableParallelism() / 2)));
   // Imported on first use, so a unit test with an injected loader never reaches transformers.js.
   const loadPipeline: LoadPipeline =
     opts.loadPipeline ?? (async (d, o) => (await import("./transformers-pipeline.ts")).loadTransformersPipeline(d, o));

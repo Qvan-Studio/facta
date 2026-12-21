@@ -166,8 +166,9 @@ async function isComplete(dir: string, o: Resolved): Promise<boolean> {
     for (const f of o.manifest.files) {
       if ((await sha256OfFile(join(dir, f.path))) !== f.sha256) return false;
     }
-    return true;
   }
+  // Without a matching verified.json the embedder treats the model as missing, so the slow
+  // path must run and write it, even when every file is already correct.
   return verifiedMatches(dir, o.manifest);
 }
 

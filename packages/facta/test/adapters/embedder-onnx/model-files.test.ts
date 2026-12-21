@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -159,6 +159,20 @@ describe("ensureModel", () => {
     expect(full.downloaded).toBe(true);
     expect(requests.slice(before)).toEqual(["onnx/tiny.onnx"]);
     expect(await readFile(join(first.modelDir, "onnx/tiny.onnx"), "utf8")).toBe(CONTENTS["onnx/tiny.onnx"]);
+  });
+
+  it("with verify: 'full', vouches for correct files that lack verified.json without fetching", async () => {
+    const dir = await makeDir();
+    const { baseUrl, requests } = await startServer(serveContents);
+    const first = await ensureModel(dir, { manifest: MANIFEST, baseUrl, ...FAST });
+    await rm(join(first.modelDir, "verified.json"));
+    const before = requests.length;
+
+    const full = await ensureModel(dir, { manifest: MANIFEST, baseUrl, verify: "full", ...FAST });
+
+    expect(full.downloaded).toBe(false);
+    expect(requests.length).toBe(before);
+    expect(await checkModelFiles(dir, MANIFEST)).toBe("ok");
   });
 
   it("retries a hash mismatch once, then throws ModelIntegrityError and leaves no file", async () => {

@@ -228,6 +228,14 @@ describe("createOnnxEmbedder", () => {
     expect(maxActive).toBe(1);
   });
 
+  it.each([0, -1, 1.5, Number.NaN])("rejects threads = %s at creation", (threads) => {
+    expect(() => createOnnxEmbedder({ modelsDir: "/unused", threads })).toThrow(/threads/);
+  });
+
+  it.each([0, -2, 2.5])("rejects batchSize = %s at creation", (batchSize) => {
+    expect(() => createOnnxEmbedder({ modelsDir: "/unused", batchSize })).toThrow(/batchSize/);
+  });
+
   it("passes the thread count and dtype to the loader", async () => {
     const dir = await makeDir();
     await installFiles(dir);
