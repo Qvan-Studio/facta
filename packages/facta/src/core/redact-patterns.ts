@@ -58,11 +58,11 @@ const keepPrefix =
 // Step 1 of the generic assignment: any `key<sep>value`. Key characters never include ':', '=',
 // quotes or spaces, so key and separator cannot trade characters while backtracking. The separator
 // takes an optional closing quote so `"password": "..."` (JSON) matches. A quoted value runs to its
-// closing quote on the same line and may contain spaces (pass phrases); an unquoted one stops at
+// closing quote on the same line and may contain spaces and the other quote (pass phrases); an unquoted one stops at
 // whitespace. Either skips markers (idempotence), environment references, placeholders and masks.
 // Groups: 1 key, 2 separator, 3 quote (empty when unquoted), 4 value.
 const ASSIGNMENT =
-  /\b([A-Za-z][A-Za-z0-9_.-]{0,59})(["']?\s{0,3}[:=]\s{0,3})(?:(["'])((?!\[REDACTED:)(?![$<{*])[^"'\n\r`]{4,512})\3|()((?!\[REDACTED:)(?![$<{*])[^\s"'`,;]{4,512}))/g;
+  /\b([A-Za-z][A-Za-z0-9_.-]{0,59})(["']?\s{0,3}[:=]\s{0,3})(?:(["'])((?!\[REDACTED:)(?![$<{*])(?:(?!\3)[^\n\r`]){4,512})\3|()((?!\[REDACTED:)(?![$<{*])[^\s"'`,;]{4,512}))/g;
 
 // Step 2: redact only when the key names a secret. Substring match, deliberately broad: a false
 // positive costs a word in a memory, a false negative leaks a credential to every device.

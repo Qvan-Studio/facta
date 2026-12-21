@@ -57,6 +57,7 @@ const POSITIVE: readonly PositiveRow[] = [
   { kind: "assignment", input: '{"password": "hunter22"}', expected: '{"password": "' + mark("assignment") + '"}' },
   { kind: "assignment", input: 'password: "my pass phrase"', expected: 'password: "' + mark("assignment") + '"' },
   { kind: "assignment", input: "DB_PASSWORD='two words'", expected: "DB_PASSWORD='" + mark("assignment") + "'" },
+  { kind: "assignment", input: 'password: "don\'t tell anyone"', expected: 'password: "' + mark("assignment") + '"' },
   { kind: "bearer", input: around("authorization: bearer " + bearerToken()), expected: around("authorization: bearer " + mark("bearer")) },
   { kind: "basic_auth", input: around("BASIC " + basicCredentials()), expected: around("BASIC " + mark("basic_auth")) },
 ];
