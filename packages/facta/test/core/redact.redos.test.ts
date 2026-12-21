@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { redactSecrets } from "../../src/core/redact.ts";
+import { pemBegin } from "./fixtures/fake-secrets.ts";
+
+const LIMIT_MS = 250;
+const MIN_LENGTH = 100_000;
+
+/** Hostile inputs, each at least MIN_LENGTH characters. Names say what shape they attack. */
+const ADVERSARIAL: readonly (readonly [string, string])[] = [
+  ["a long run of one letter", "a".repeat(1e5)],
+  ["repeated assignment keys", "password=".repeat(12_000)],
+  ["repeated unterminated quoted assignments", 'password="'.repeat(2e4)],
+  ["long dash-separated key", "a-".repeat(5e4)],
+  ["repeated BEGIN markers with no END", pemBegin("PRIVATE KEY").repeat(4000)],
+  ["repeated BEGIN markers with a bad header", ("-----" + "BEGIN " + "x".repeat(50) + "PRIVATE KEY-----").repeat(2000)],
+  ["a long jwt header with no dot", "eyJ" + "a".repeat(1e5)],
+  ["repeated jwt starts separated by dashes", "eyJ-".repeat(25_000)],
+  ["repeated jwt starts with dot-less long segments", ("eyJ" + "a".repeat(600) + " ").repeat(200)],
+  ["repeated Bearer words", "Bearer ".repeat(2e4)],
+  ["repeated Bearer with long tokens", ("Bearer " + "a".repeat(4000) + " ").repeat(30)],
+  ["repeated Basic words", "Basic ".repeat(2e4)],
+  ["a connection string with a long user and no password", "x://" + "a".repeat(1e5) + ":"],
+  ["repeated empty-password connection strings", "x://a:".repeat(2e4)],
+  ["repeated connection strings with a long password and no @", ("x://a:" + "b".repeat(300) + " ").repeat(400)],
+  ["a long sk- run of dashes", "sk-" + "-".repeat(1e5)],
+  ["repeated sk- prefixes", "sk-".repeat(4e4)],
+  ["repeated ghp_ prefixes", "ghp_".repeat(3e4)],
+  ["repeated github_pat_ prefixes with a long tail", ("github" + "_pat_" + "a".repeat(240) + "-").repeat(400)],
+  ["repeated xox prefixes", "xoxb-".repeat(2e4)],
+  ["repeated slack webhook prefixes", ("https://hooks." + "slack.com/services/" + "a").repeat(4000)],
+  ["repeated AKIA prefixes", "AKIA".repeat(3e4)],
+  ["a long key with many separators", "k: ".repeat(4e4)],
+  ["a long run of equals signs", "token" + "=".repeat(1e5)],
+  ["a long run of spaces", "password" + " ".repeat(1e5) + "=x"],
+  ["a long quoted value with no end", "password" + "=" + '"' + "a".repeat(1e5)],
+];
+
+describe("redactSecrets: adversarial input stays linear", () => {
+  it.each(ADVERSARIAL)("%s finishes under the time bound", (_name, input) => {
+    expect(input.length).toBeGreaterThanOrEqual(MIN_LENGTH);
+    const start = performance.now();
+    redactSecrets(input);
+    const elapsed = performance.now() - start;
+    expect(elapsed).toBeLessThan(LIMIT_MS);
+  });
+});
