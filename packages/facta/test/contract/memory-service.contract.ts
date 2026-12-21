@@ -5,8 +5,10 @@ import { forgetContract } from "./memory-service/forget.ts";
 import type { MakeStore } from "./memory-service/harness.ts";
 import { historyExportContract } from "./memory-service/history-export.ts";
 import { pinContract } from "./memory-service/pin.ts";
+import { pruneContract } from "./memory-service/prune.ts";
 import { recallContract } from "./memory-service/recall.ts";
 import { rememberContract } from "./memory-service/remember.ts";
+import { trimContract } from "./memory-service/trim.ts";
 import { updateContract } from "./memory-service/update.ts";
 import { vectorsContract } from "./memory-service/vectors.ts";
 
@@ -26,5 +28,7 @@ export function runMemoryServiceContract(name: string, makeStore: MakeStore): vo
     vectorsContract(makeStore);
     recallContract(makeStore);
     contextContract(makeStore);
+    pruneContract(makeStore);
+    trimContract(makeStore);
   });
 }

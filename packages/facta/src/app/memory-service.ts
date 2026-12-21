@@ -6,6 +6,7 @@ import { forget, type ForgetInput, type ForgetResult } from "./forget.ts";
 import { history, type HistoryInput, type HistoryResult } from "./history.ts";
 import { pin, type PinInput, type PinResult } from "./pin.ts";
 import { recall, type RecallInput, type RecallResult } from "./recall.ts";
+import { prune, type PruneResult } from "./prune.ts";
 import { remember, type RememberInput, type RememberResult } from "./remember.ts";
 import { update, type UpdateInput, type UpdateResult } from "./update.ts";
 
@@ -19,6 +20,7 @@ export interface MemoryService {
   embedPending(input?: EmbedPendingInput): Promise<EmbedPendingResult>;
   recall(ctx: CallContext, input: RecallInput): Promise<RecallResult>;
   context(ctx: CallContext, input: ContextInput): Promise<ContextResult>;
+  prune(ctx: CallContext): Promise<PruneResult>;
 }
 
 /** Binds `deps`; no logic. Every method takes `ctx` so adapters call them uniformly. */
@@ -33,5 +35,6 @@ export function createMemoryService(deps: AppDeps): MemoryService {
     embedPending: (input) => embedPending(deps, input),
     recall: (ctx, input) => recall(deps, ctx, input),
     context: (ctx, input) => context(deps, ctx, input),
+    prune: (ctx) => prune(deps, ctx),
   };
 }
