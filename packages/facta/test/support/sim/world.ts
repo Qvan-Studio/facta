@@ -1,4 +1,4 @@
-import { MAX_DRIFT_MS, compareHlc, decodeHlc, hlcExceedsDriftCap } from "../../../src/core/hlc.ts";
+import { MAX_DRIFT_MS, compareHlc, decodeHlc, hlcExceedsDriftCap, type Hlc } from "../../../src/core/hlc.ts";
 import type { MemoryId, OpId } from "../../../src/core/op/ids.ts";
 import { sortByOrderKey } from "../../../src/core/op/order.ts";
 import type { Op } from "../../../src/core/op/types.ts";
@@ -51,6 +51,8 @@ class SimWorld {
   private released = 0;
   private elapsedMs = 0;
   private hasCorrectedClock = false;
+  /** C's HLC when its clock was corrected: everything at or below it came from C's skewed writes. */
+  private cLastAtCorrection: Hlc | null = null;
 
   private readonly config: WorldConfig;
 
@@ -110,12 +112,19 @@ class SimWorld {
   check(): void {
     for (const replica of this.replicas) {
       const last = replica.clock.last();
+      // After correct-clock, C keeps the HLC its skewed clock issued, which can already be past an
+      // op that turns clock-ahead against the corrected wall clock. That HLC came from C's own
+      // writes, not from a held op: skip only held ops at or below it, and still catch any held op
+      // that C's clock reached later. The drift check exempts C entirely after correction.
+      const exempt = replica === this.replicas[2] && this.hasCorrectedClock;
+      const floor = replica === this.replicas[2] ? this.cLastAtCorrection : null;
       for (const { op, reason } of replica.pending().values()) {
-        if (reason.kind === "clock-ahead" && compareHlc(last, decodeHlc(op.hlc)) >= 0) {
+        const opHlc = decodeHlc(op.hlc);
+        const explained = floor !== null && compareHlc(opHlc, floor) <= 0;
+        if (!explained && reason.kind === "clock-ahead" && compareHlc(last, opHlc) >= 0) {
           throw new Error(`${replica.name}'s clock reached held op ${op.opId}: held ops must not move the clock`);
         }
       }
-      const exempt = replica === this.replicas[2] && this.hasCorrectedClock;
       if (!exempt && last.wallMs > replica.clock.wallMs() + MAX_DRIFT_MS) {
         throw new Error(`${replica.name}'s stored HLC is more than ${MAX_DRIFT_MS} ms ahead of its wall clock`);
       }
@@ -159,6 +168,7 @@ class SimWorld {
   private correctClock(): void {
     this.hasCorrectedClock = true;
     const c = this.replicas[2];
+    this.cLastAtCorrection = c.clock.last();
     c.clock.setWallMs(START_WALL_MS + this.elapsedMs);
     c.drain();
   }
