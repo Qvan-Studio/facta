@@ -56,11 +56,23 @@ function wrapStatement(statement: ReturnType<DatabaseSync["prepare"]>): SqliteSt
  * nothing else can be loaded later. Applies no Facta PRAGMAs (pragmas.ts does), so the daemon's
  * lock file (#20) can reuse this.
  */
-export function openNodeDriver(path: string, opts: NodeDriverOptions = {}): SqliteDriver {
+/** Opens the file, loads sqlite-vec, then switches extension loading off so nothing else can be
+ *  loaded into this connection later. Exported for the driver test; use openNodeDriver. */
+export function openNodeDatabase(path: string): DatabaseSync {
   const db = new DatabaseSync(path, { allowExtension: true });
   try {
     sqliteVec.load(db);
     db.enableLoadExtension(false);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  return db;
+}
+
+export function openNodeDriver(path: string, opts: NodeDriverOptions = {}): SqliteDriver {
+  const db = openNodeDatabase(path);
+  try {
     const row = db.prepare("SELECT sqlite_version() AS v").get() as { v: string };
     checkSqliteVersion(row.v, opts.minSqliteVersion ?? MIN_SQLITE_VERSION);
     checkVec(db);

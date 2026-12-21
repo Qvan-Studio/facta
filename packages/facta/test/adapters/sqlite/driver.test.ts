@@ -4,6 +4,7 @@ import type { SqliteDriver } from "../../../src/adapters/sqlite/driver.ts";
 import {
   checkSqliteVersion,
   MIN_SQLITE_VERSION,
+  openNodeDatabase,
   openNodeDriver,
 } from "../../../src/adapters/sqlite/driver-node.ts";
 import { useTempDirs } from "../../support/temp-dir.ts";
@@ -51,9 +52,23 @@ describe("openNodeDriver", () => {
     expect(db.inTransaction()).toBe(false);
   });
 
-  it("refuses to load an extension after open", async () => {
+  it("refuses the SQL load_extension function", async () => {
     const db = await open();
-    expect(() => db.exec("SELECT load_extension('./does-not-exist')")).toThrow();
+    expect(() => db.exec("SELECT load_extension('./does-not-exist')")).toThrow(/not authorized/);
+  });
+
+  // allowExtension enables the loadExtension() method (sqlite-vec uses it), not the SQL function.
+  // Without enableLoadExtension(false) the method would try to dlopen the file and fail with
+  // ERR_LOAD_SQLITE_EXTENSION instead; ERR_INVALID_STATE proves loading is switched off.
+  it("refuses loadExtension() once sqlite-vec is loaded", async () => {
+    const db = openNodeDatabase(join(await tempDir(), "raw.db"));
+    try {
+      expect(() => db.loadExtension("./does-not-exist")).toThrow(
+        expect.objectContaining({ code: "ERR_INVALID_STATE" }),
+      );
+    } finally {
+      db.close();
+    }
   });
 
   it("applies no Facta PRAGMAs: journal mode stays at the SQLite default", async () => {
