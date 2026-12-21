@@ -1,6 +1,7 @@
 import type { StoreTx } from "../../core/ports/index.ts";
 import type { SqliteDriver } from "./driver.ts";
 import { NestedTransactionError, type WriteLock } from "./write-lock.ts";
+import { rollbackIfOpen } from "./write-tx.ts";
 
 /** What the tx methods tell the transaction about itself. */
 export interface TxHooks {
@@ -38,11 +39,6 @@ function guardTx(tx: StoreTx, isOpen: () => boolean): StoreTx {
     },
     memories: { replaceComponent: guard(tx.memories.replaceComponent) },
   };
-}
-
-/** ROLLBACK only if SQLite did not already end the transaction (for example on SQLITE_FULL). */
-function rollbackIfOpen(db: SqliteDriver): void {
-  if (db.inTransaction()) db.exec("ROLLBACK");
 }
 
 /** Best effort: the commit already succeeded, so a busy or failed checkpoint is not an error. */

@@ -8,6 +8,7 @@ import { createSqliteStore } from "../../../src/adapters/sqlite/index.ts";
 import { migrate } from "../../../src/adapters/sqlite/migrate.ts";
 import { MIGRATIONS } from "../../../src/adapters/sqlite/migrations/index.ts";
 import { applyConnectionPragmas } from "../../../src/adapters/sqlite/pragmas.ts";
+import { count, integrityCheck, readVectors, vecTableNames } from "../../support/sqlite-raw.ts";
 import { useTempDirs } from "../../support/temp-dir.ts";
 import { CRASH_TABLE, crashMigration } from "./fixtures/crash-migration.ts";
 
@@ -59,10 +60,7 @@ describe("crash safety (SIGKILL)", () => {
     return db;
   }
 
-  const count = (db: SqliteDriver, table: string): number =>
-    db.prepare(`SELECT count(*) AS n FROM ${table}`).get<{ n: number }>()?.n ?? -1;
-  const integrity = (db: SqliteDriver): string | undefined =>
-    db.prepare("PRAGMA integrity_check").get<{ integrity_check: string }>()?.integrity_check;
+  const integrity = integrityCheck;
 
   it(
     "leaves ops and op_targets empty when killed inside a transact callback that appended 3 ops",
@@ -93,6 +91,78 @@ describe("crash safety (SIGKILL)", () => {
         await store.close();
       }
       expect(integrity(reopen(dbPath))).toBe("ok");
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "leaves ops, memories, chains, the FTS index and every vector table empty when killed inside a transact that reduced a Remember",
+    async () => {
+      const dbPath = join(await tempDir(), "facta.db");
+
+      await crashAt(dbPath, "in-tx-reduce", "IN_TX_REDUCE");
+
+      const db = reopen(dbPath);
+      for (const table of ["ops", "op_targets", "memories", "chains", "memories_fts_docsize", "vector_rows", "vec_indexes"]) {
+        expect(count(db, table), table).toBe(0);
+      }
+      expect(vecTableNames(db)).toEqual([]);
+      expect(integrity(db)).toBe("ok");
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "leaves the old version live, indexed and searchable in its vector row when killed inside a transact that reduced a Revise",
+    async () => {
+      const dbPath = join(await tempDir(), "facta.db");
+
+      await crashAt(dbPath, "in-tx-revise", "IN_TX_REVISE");
+
+      const db = reopen(dbPath);
+      expect(db.prepare("SELECT status, text FROM memories").all()).toEqual([
+        { status: "live", text: "first made-up memory" },
+      ]);
+      expect(count(db, "ops")).toBe(1);
+      expect(count(db, "memories_fts_docsize")).toBe(1);
+      expect(readVectors(db).map((v) => v.searchable)).toEqual([1]);
+      expect(integrity(db)).toBe("ok");
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "leaves neither a vector nor a vector_rows row (nor the table) when killed inside the first vectors.set",
+    async () => {
+      const dbPath = join(await tempDir(), "facta.db");
+
+      await crashAt(dbPath, "in-set", "IN_SET");
+
+      const db = reopen(dbPath);
+      expect(count(db, "memories")).toBe(1); // the memory itself was committed before the set
+      expect(readVectors(db)).toEqual([]);
+      expect(count(db, "vector_rows")).toBe(0);
+      expect(count(db, "vec_indexes")).toBe(0);
+      expect(vecTableNames(db)).toEqual([]);
+      expect(integrity(db)).toBe("ok");
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps the old vector and its vector_rows row when killed inside a vectors.set that replaces it",
+    async () => {
+      const dbPath = join(await tempDir(), "facta.db");
+
+      await crashAt(dbPath, "in-set-replace", "IN_SET");
+
+      const db = reopen(dbPath);
+      const vectors = readVectors(db);
+      expect(vectors).toHaveLength(1);
+      expect(count(db, "vector_rows")).toBe(1);
+      const bytes = new Float32Array(Uint8Array.from(Buffer.from(vectors[0]?.bytes ?? "", "hex")).buffer);
+      expect([bytes[0], bytes[1]]).toEqual([1, 0]); // the first vector, unitVector({ 0: 1 })
+      expect(integrity(db)).toBe("ok");
     },
     TEST_TIMEOUT_MS,
   );

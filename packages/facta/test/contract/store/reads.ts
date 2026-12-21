@@ -162,6 +162,37 @@ export function readsContract(makeStore: MakeStore): void {
         expect(two.map((m) => m.id)).toEqual([pinned.opId, heavy.opId]);
       });
 
+      it("applies every tie level before the limit: any limit gives a prefix of the full order", async () => {
+        const store = await open();
+        const created = (text: string, at: number, createdAt: number) => remember({ text }, { at, createdAt });
+        const pinnedUsed = created("pinnedUsed", 1000, 1000);
+        const pinnedIdle = created("pinnedIdle", 1010, 1100);
+        const mostUsed = created("mostUsed", 1020, 1000);
+        const twiceUsed = created("twiceUsed", 1030, 1000);
+        const usedLater = created("usedLater", 1040, 1000);
+        const usedEarlier = created("usedEarlier", 1050, 1000);
+        const newerCreated = created("newerCreated", 1060, 3000);
+        const olderCreated = created("olderCreated", 1070, 2000);
+        const tieNewer = created("tieNewer", 1090, 500);
+        const tieOlder = created("tieOlder", 1080, 500);
+        const expected = [
+          pinnedUsed, pinnedIdle, mostUsed, twiceUsed, usedLater, usedEarlier,
+          newerCreated, olderCreated, tieNewer, tieOlder,
+        ].map((o) => o.opId);
+        await apply(store, tieOlder, usedEarlier, pinnedIdle, olderCreated, mostUsed, tieNewer, newerCreated, twiceUsed, usedLater, pinnedUsed);
+        await apply(store, pin(pinnedUsed.opId, true, { at: 2000 }), pin(pinnedIdle.opId, true, { at: 2010 }));
+        for (const [op, times] of [[pinnedUsed, 2], [mostUsed, 3], [twiceUsed, 2]] as const) {
+          for (let i = 0; i < times; i++) await store.usage.recordUsage([op.opId], 10 + i);
+        }
+        await store.usage.recordUsage([usedLater.opId], 900);
+        await store.usage.recordUsage([usedEarlier.opId], 500);
+
+        for (let limit = 1; limit <= expected.length; limit++) {
+          const got = await store.memories.contextCandidates([REPO], limit);
+          expect(got.map((m) => m.id)).toEqual(expected.slice(0, limit));
+        }
+      });
+
       it("rejects a limit below 1 with RangeError", async () => {
         const store = await open();
         await expect(store.memories.contextCandidates([REPO], 0)).rejects.toBeInstanceOf(RangeError);

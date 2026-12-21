@@ -72,6 +72,27 @@ export function searchContract(makeStore: MakeStore): void {
         expect(result.find((r) => r.id === a.opId)).toMatchObject({ vectorRank: 1, textRank: null });
       });
 
+      it("finds a memory by keyword before its vector exists, even when the query carries a vector", async () => {
+        const store = await open();
+        const embedded = remember({ text: "alpha note" }, { at: 1000 });
+        const fresh = remember({ text: "pnpm note" }, { at: 1100 });
+        await apply(store, embedded, fresh);
+        await store.vectors.set(embedded.opId, TEST_FINGERPRINT, X);
+
+        const result = await store.memories.hybridSearch({ text: "pnpm", vector: queryOf(X), scopes: [REPO], k: 10 });
+
+        expect(result.find((r) => r.id === fresh.opId)).toEqual({
+          id: fresh.opId,
+          scope: REPO,
+          pinned: false,
+          createdAt: 1100,
+          textRank: 1,
+          vectorRank: null,
+          vectorSimilarity: null,
+        });
+        expect(result.find((r) => r.id === embedded.opId)).toMatchObject({ vectorRank: 1, textRank: null });
+      });
+
       it("ignores vectors stored under another fingerprint", async () => {
         const store = await open();
         const a = remember({ text: "alpha" });

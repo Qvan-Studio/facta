@@ -17,17 +17,20 @@ function integer(name: string, raw: string): number {
 
 /**
  * fast-check parameters for the property tests. Run count: FC_NUM_RUNS if set, else 1,000 when
- * FC_PROFILE=property (`bun run test:property`), else 100 (`bun run test`). A failure prints the
+ * FC_PROFILE=property (`bun run test:property`), else `defaultRuns` (100; `bun run test`). A failure prints the
  * seed and path; FC_SEED=<seed> FC_PATH=<path> replays the shrunk counterexample.
  */
-export function fcParams(env: Readonly<Record<string, string | undefined>> = process.env): fc.Parameters<unknown> {
+export function fcParams(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  defaultRuns = DEFAULT_RUNS,
+): fc.Parameters<unknown> {
   const runs = env["FC_NUM_RUNS"];
   const numRuns =
     runs !== undefined && runs !== ""
       ? positiveInt("FC_NUM_RUNS", runs)
       : env["FC_PROFILE"] === "property"
         ? PROPERTY_PROFILE_RUNS
-        : DEFAULT_RUNS;
+        : defaultRuns;
   const seed = env["FC_SEED"];
   const path = env["FC_PATH"];
   return {

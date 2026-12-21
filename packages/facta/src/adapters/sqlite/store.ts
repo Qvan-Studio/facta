@@ -1,10 +1,15 @@
 import type { Store } from "../../core/ports/index.ts";
+import { createMemoryReads } from "./memories-read.ts";
+import { createTxMemories } from "./memories-write.ts";
+import { createPruneReads } from "./prune-reads.ts";
+import { createSearchReads } from "./search.ts";
 import { createSettingsReads } from "./settings-repo.ts";
+import { createUsageStore } from "./usage-repo.ts";
+import { createVectorStore } from "./vectors-repo.ts";
 import type { SqliteDriver } from "./driver.ts";
 import { openNodeDriver } from "./driver-node.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS } from "./migrations/index.ts";
-import { memoryReadsStub, notImplemented, usageStub, vectorsStub } from "./not-implemented.ts";
 import { createOpReads, createTxOps } from "./ops-repo.ts";
 import { applyConnectionPragmas } from "./pragmas.ts";
 import { createTransact } from "./transact.ts";
@@ -16,6 +21,8 @@ export interface SqliteStoreOptions {
    *  tables of other fingerprints once this one is fully embedded. Omitted: keep every table. */
   readonly vectorIndex?: { readonly fingerprint: string; readonly dimensions: number };
   readonly now?: () => number; // ms; received_at, applied_at, created_at of indexes
+  /** Tests only: called by `vectors.set` after the vec0 insert and before COMMIT (the crash test blocks here). */
+  readonly onVectorWrite?: () => void;
 }
 
 function openDatabase(path: string, now: () => number): SqliteDriver {
@@ -31,8 +38,8 @@ function openDatabase(path: string, now: () => number): SqliteDriver {
 }
 
 /**
- * The SQLite adapter, part 1 (#15): driver, schema, `transact`, the op log and settings. The
- * memory, usage and vector methods belong to #16 and fail loudly until then.
+ * The SQLite adapter: driver, schema, `transact`, the op log and settings (#15), and the
+ * materialized memories, keyword and vector search, usage and the embed queue (#16).
  */
 export async function createSqliteStore(opts: SqliteStoreOptions): Promise<Store> {
   const now = opts.now ?? Date.now;
@@ -45,17 +52,21 @@ export async function createSqliteStore(opts: SqliteStoreOptions): Promise<Store
     lock,
     createTx: (hooks) => ({
       ops: createTxOps(db, now, hooks.markContentDropped),
-      memories: { replaceComponent: notImplemented },
+      memories: createTxMemories(db, hooks.markContentDropped),
     }),
   });
 
   return {
     transact: (fn) => (closed ? Promise.reject(new Error("store is closed")) : transact(fn)),
     ops: createOpReads(db),
-    memories: memoryReadsStub,
-    usage: usageStub,
+    memories: { ...createMemoryReads(db), ...createSearchReads(db), ...createPruneReads(db) },
+    usage: createUsageStore(db, lock),
     settings: createSettingsReads(db),
-    vectors: vectorsStub,
+    vectors: createVectorStore(db, lock, {
+      now,
+      ...(opts.vectorIndex === undefined ? {} : { vectorIndex: opts.vectorIndex }),
+      ...(opts.onVectorWrite === undefined ? {} : { onVectorWrite: opts.onVectorWrite }),
+    }),
     close: async () => {
       if (closed) return;
       closed = true;

@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createSqliteStore } from "../../../src/adapters/sqlite/index.ts";
 import { NestedTransactionError } from "../../../src/adapters/sqlite/write-lock.ts";
-import { NotImplementedError } from "../../../src/adapters/sqlite/not-implemented.ts";
 import type { Store } from "../../../src/core/ports/index.ts";
 import { remember, resetOpBuilders, revise } from "../../support/ops.ts";
 import { useTempDirs } from "../../support/temp-dir.ts";
@@ -128,20 +127,6 @@ describe("sqlite transact", () => {
         }),
       ).rejects.toThrow("boom");
       expect(await store.ops.forComponent(r.opId)).toEqual([]);
-    }),
-  );
-
-  it(
-    "fails with NotImplementedError('#16') from replaceComponent and the memory, usage and vector methods",
-    withStore(async ({ store }) => {
-      const failure = await store
-        .transact((tx) => tx.memories.replaceComponent({} as never))
-        .then(() => null, (error: unknown) => error);
-      expect(failure).toBeInstanceOf(NotImplementedError);
-      expect((failure as NotImplementedError).issue).toBe("#16");
-      await expect(store.memories.get("0197a000-0000-7000-8000-000000000000")).rejects.toBeInstanceOf(NotImplementedError);
-      await expect(store.usage.usage([])).rejects.toBeInstanceOf(NotImplementedError);
-      await expect(store.vectors.backlog("fp")).rejects.toBeInstanceOf(NotImplementedError);
     }),
   );
 

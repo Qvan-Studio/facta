@@ -23,6 +23,16 @@ export interface StoredVector {
   readonly vector: Float32Array;
 }
 
+/** Vectors of different fingerprints live side by side until the store retires the old one. */
+export function vectorKey(fingerprint: string, versionId: MemoryId): string {
+  return `${fingerprint}\u0000${versionId}`;
+}
+
+/** Removes every vector of the version, whatever its fingerprint. */
+export function dropVectors(t: Tables, versionId: MemoryId): void {
+  for (const [key, stored] of t.vectors) if (key === vectorKey(stored.fingerprint, versionId)) t.vectors.delete(key);
+}
+
 export interface Tables {
   readonly ops: Map<OpId, StoredOp>;
   /** memory id -> ids of the component ops that name it (index for component/forComponent) */
@@ -30,7 +40,8 @@ export interface Tables {
   readonly rows: Map<MemoryId, MemoryRecord>;
   /** keyed by the chain's head id */
   readonly chains: Map<MemoryId, ChainRow>;
-  readonly vectors: Map<MemoryId, StoredVector>;
+  /** keyed by vectorKey(fingerprint, versionId): one vector per version and fingerprint */
+  readonly vectors: Map<string, StoredVector>;
   /** keyed by componentId */
   readonly usage: Map<MemoryId, UsageStats>;
 }

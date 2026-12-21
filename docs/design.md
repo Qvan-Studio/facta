@@ -597,7 +597,10 @@ and "forget means forget".
   just-synced memory before its vector exists. `facta status` shows the indexing backlog.
   Re-reducing a component keeps the FTS and vector rows of versions whose content did not change.
 - **Embedding fingerprint.** Each vector stores a fingerprint (model, pooling, quantization). A
-  mismatch triggers re-embedding. Vectors with different fingerprints never share an index.
+  mismatch triggers re-embedding. Vectors with different fingerprints never share an index. When
+  the model changes, the old fingerprint's vectors stay and keep answering queries under that
+  fingerprint until the new one's backlog reaches 0. The first vector write under the new
+  fingerprint that finds no backlog left drops the old indexes.
 - **Model.** bge-base-en-v1.5, 768 dimensions, cls pooling, running locally on ONNX.
 - **Later layers.** Entity links with one-hop expansion, time validity (`valid_from`, `valid_to`,
   `recorded_at`), a local cross-encoder reranker, and recall as of a date from the op log.

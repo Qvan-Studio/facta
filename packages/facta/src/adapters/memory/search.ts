@@ -10,7 +10,7 @@ import type {
   VectorQuery,
 } from "../../core/ports/index.ts";
 import { K_LIMIT, requireInRange, rowKey } from "./cursor.ts";
-import { attempt, isSearchable, type Tables } from "./tables.ts";
+import { attempt, isSearchable, vectorKey, type Tables } from "./tables.ts";
 
 const TOKEN = /[\p{L}\p{N}]+/gu;
 
@@ -41,8 +41,8 @@ export function searchableIn(t: Tables, scopes: readonly MemoryScope[]): MemoryR
 function similarities(t: Tables, rows: readonly MemoryRecord[], query: VectorQuery): VectorHit[] {
   const hits: VectorHit[] = [];
   for (const row of rows) {
-    const stored = t.vectors.get(row.id);
-    if (stored?.fingerprint !== query.fingerprint) continue;
+    const stored = t.vectors.get(vectorKey(query.fingerprint, row.id));
+    if (stored === undefined) continue;
     const similarity = cosine(query.vector, stored.vector);
     if (similarity !== null) hits.push({ id: row.id, similarity });
   }
