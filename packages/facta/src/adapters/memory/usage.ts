@@ -1,7 +1,7 @@
 import type { MemoryId } from "../../core/op/ids.ts";
 import type { EmbedJob, UsageStats, UsageStore, VectorStore } from "../../core/ports/index.ts";
 import { requirePositiveInt } from "./cursor.ts";
-import { attempt, isSearchable, type Tables } from "./tables.ts";
+import { attempt, isSearchable, vectorKey, type Tables } from "./tables.ts";
 import { sortByOrderKey } from "../../core/op/order.ts";
 
 export const NO_USAGE: UsageStats = { useCount: 0, lastUsedAt: null, lastSurfacedAt: null, lastSurfacedTouchAt: null };
@@ -63,7 +63,7 @@ export function createUsageStore(read: () => Tables, mutate: Mutate): UsageStore
 
 function pendingRows(t: Tables, fingerprint: string): EmbedJob[] {
   const rows = [...t.rows.values()].filter(
-    (row) => isSearchable(row) && t.vectors.get(row.id)?.fingerprint !== fingerprint,
+    (row) => isSearchable(row) && !t.vectors.has(vectorKey(fingerprint, row.id)),
   );
   return sortByOrderKey(rows.map((row) => ({ hlc: row.hlc, deviceId: row.deviceId, opId: row.id, row }))).flatMap(
     ({ row }) => (row.content === null ? [] : [{ id: row.id, text: row.content.text }]),
@@ -82,7 +82,7 @@ export function createVectorStore(read: () => Tables, mutate: Mutate): VectorSto
         const row = read().rows.get(versionId);
         if (row === undefined || !isSearchable(row)) return "skipped" as const;
         const stored = { fingerprint, vector: Float32Array.from(vector) };
-        mutate((draft) => draft.vectors.set(versionId, stored));
+        mutate((draft) => draft.vectors.set(vectorKey(fingerprint, versionId), stored));
         return "stored" as const;
       }),
     backlog: (fingerprint) => attempt(() => pendingRows(read(), fingerprint).length),

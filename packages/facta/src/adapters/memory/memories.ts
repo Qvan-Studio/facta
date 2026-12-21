@@ -6,7 +6,7 @@ import type { ComponentState } from "../../core/reduce/index.ts";
 import { HEADS_LIMIT, newestFirstPage, requireInRange, requirePositiveInt, rowKey } from "./cursor.ts";
 import { createPruneReads } from "./prune-reads.ts";
 import { createSearchReads, searchableIn } from "./search.ts";
-import { attempt, isHeadRow, type Tables } from "./tables.ts";
+import { attempt, dropVectors, isHeadRow, type Tables } from "./tables.ts";
 import { mergeStats, NO_USAGE } from "./usage.ts";
 
 // ---- write side: replaceComponent, applied to a private draft ----
@@ -44,7 +44,7 @@ function replaceRows(t: Tables, state: ComponentState): void {
   for (const version of state.versions) {
     t.rows.set(version.id, { ...version, componentId: state.componentId, pinned: pinnedBy.get(version.id) ?? false });
     // A version's content never changes, so a held vector stays valid; a dropped one is deleted.
-    if (version.content === null) t.vectors.delete(version.id);
+    if (version.content === null) dropVectors(t, version.id);
   }
 }
 

@@ -125,7 +125,7 @@ export function usageVectorsContract(makeStore: MakeStore): void {
       expect(await store.vectors.backlog(TEST_FINGERPRINT)).toBe(3);
     });
 
-    it("stops listing a version once its vector is stored, and lists it again for a new fingerprint", async () => {
+    it("stops listing a version once its vector is stored, and lists it for a new fingerprint, and keeps both vectors", async () => {
       const store = await open();
       const r = remember({ text: "first" });
       await apply(store, r);
@@ -138,7 +138,11 @@ export function usageVectorsContract(makeStore: MakeStore): void {
 
       expect(await store.vectors.set(r.opId, OTHER_FINGERPRINT, X)).toBe("stored");
       expect(await store.vectors.backlog(OTHER_FINGERPRINT)).toBe(0);
-      expect(await store.vectors.backlog(TEST_FINGERPRINT)).toBe(1);
+      // One vector per version AND fingerprint: the first stays (and keeps answering queries under
+      // its fingerprint) while the new model catches up; the store retires it only after that.
+      expect(await store.vectors.backlog(TEST_FINGERPRINT)).toBe(0);
+      expect((await store.memories.nearest({ vector: X, fingerprint: TEST_FINGERPRINT }, ["repo:acme/widgets"], 5)).map((h) => h.id)).toEqual([r.opId]);
+      expect((await store.memories.nearest({ vector: X, fingerprint: OTHER_FINGERPRINT }, ["repo:acme/widgets"], 5)).map((h) => h.id)).toEqual([r.opId]);
     });
 
     it("skips a version that is unknown, forgotten or no longer a head", async () => {
