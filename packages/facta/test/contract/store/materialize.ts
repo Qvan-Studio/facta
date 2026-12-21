@@ -13,6 +13,37 @@ export function materializeContract(makeStore: MakeStore): void {
     const open = useStores(makeStore);
     beforeEach(resetOpBuilders);
 
+    it("a duplicate apply re-reduces nothing and leaves the materialized rows unchanged", async () => {
+      const store = await open();
+      const r = remember();
+      expect(await apply(store, r)).toMatchObject({ inserted: [r.opId], duplicates: [] });
+      const before = await store.memories.get(r.opId);
+
+      const again = await apply(store, r);
+
+      expect(again).toMatchObject({ inserted: [], duplicates: [r.opId], states: [] });
+      expect((await store.ops.since({}, 1000)).ops).toHaveLength(1);
+      expect(await store.memories.get(r.opId)).toEqual(before);
+    });
+
+    it("drops the content part of a forgotten version and keeps the op", async () => {
+      const store = await open();
+      const r = remember({ text: "Use pnpm here" });
+      const f = forget(r.opId, [r.opId]);
+      await apply(store, r);
+      expect((await store.ops.header(r.opId))?.contentDropped).toBe(false);
+
+      await apply(store, f);
+
+      const stored = (await store.ops.since({}, 10)).ops.find((o) => o.opId === r.opId);
+      expect(stored).toMatchObject({ opId: r.opId, content: null, structure: r.structure });
+      expect((await store.ops.header(r.opId))?.contentDropped).toBe(true);
+      // Idempotent, and an unknown opId is a no-op.
+      await store.transact((tx) => tx.ops.dropBody(r.opId));
+      await store.transact((tx) => tx.ops.dropBody("0197a000-0000-7000-8000-000000000000"));
+      expect((await store.ops.header(r.opId))?.contentDropped).toBe(true);
+    });
+
     it("a Revise supersedes the old version and hides it from every search", async () => {
       const store = await open();
       const r = remember({ text: "Use pnpm in this repo" });

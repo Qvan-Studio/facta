@@ -13,12 +13,21 @@ import {
   supersede,
   testDeviceId,
 } from "../../support/ops.ts";
-import { apply, useStores, type MakeStore } from "../harness.ts";
+import { useStores, type MakeStore } from "../harness.ts";
 import type { Store } from "../../../src/core/ports/index.ts";
 
 const devA = testDeviceId("dev-a");
 const devB = testDeviceId("dev-b");
 const devC = testDeviceId("dev-c");
+
+/**
+ * Appends `ops` to the op log in one transaction, with no materialization: this group covers
+ * only `tx.ops.*`, `Store.ops.*` and `Store.settings.*`. Cases that need `applyOpsInTx` or
+ * `Store.memories.*` live in materialize.ts. Returns each append's result in order.
+ */
+function append(store: Store, ...ops: readonly Op[]): Promise<("inserted" | "duplicate")[]> {
+  return store.transact((tx) => ops.map((op) => tx.ops.append(op)));
+}
 
 /** What `tx.ops.component(op)` returns for `op` after `all` were applied. */
 function txComponent(store: Store, op: Op): Promise<Op[]> {
@@ -30,17 +39,14 @@ export function opLogContract(makeStore: MakeStore): void {
     const open = useStores(makeStore);
     beforeEach(resetOpBuilders);
 
-    it("appends idempotently and leaves materialized rows unchanged on a duplicate", async () => {
+    it("appends idempotently: a second append of the same opId is a duplicate and stores one op", async () => {
       const store = await open();
       const r = remember();
-      expect(await apply(store, r)).toMatchObject({ inserted: [r.opId], duplicates: [] });
-      const before = await store.memories.get(r.opId);
+      expect(await append(store, r)).toEqual(["inserted"]);
 
-      const again = await apply(store, r);
+      expect(await append(store, r)).toEqual(["duplicate"]);
 
-      expect(again).toMatchObject({ inserted: [], duplicates: [r.opId], states: [] });
       expect((await store.ops.since({}, 1000)).ops).toHaveLength(1);
-      expect(await store.memories.get(r.opId)).toEqual(before);
       expect(await store.transact((tx) => tx.ops.append(r))).toBe("duplicate");
     });
 
@@ -59,7 +65,7 @@ export function opLogContract(makeStore: MakeStore): void {
         const r = remember();
         const v2 = revise(r.opId);
         const v3 = revise(v2.opId);
-        await apply(store, other, r, v2, v3);
+        await append(store, other, r, v2, v3);
         await expectSameAsComponentOf(store, [other, r, v2, v3], v2);
         expect((await store.ops.forComponent(v3.opId)).map((o) => o.opId)).toEqual([r.opId, v2.opId, v3.opId]);
       });
@@ -70,8 +76,8 @@ export function opLogContract(makeStore: MakeStore): void {
         const a2 = revise(a.opId);
         const b = remember({ text: "b" });
         const link = supersede(a2.opId, b.opId);
-        await apply(store, a, a2, b);
-        await apply(store, link);
+        await append(store, a, a2, b);
+        await append(store, link);
         await expectSameAsComponentOf(store, [a, a2, b, link], b);
         expect((await store.ops.forComponent(a.opId)).map((o) => o.opId)).toHaveLength(4);
       });
@@ -82,7 +88,7 @@ export function opLogContract(makeStore: MakeStore): void {
         const b = remember({ text: "b" });
         const link = supersede(a.opId, b.opId);
         const f = forget(a.opId, [a.opId]);
-        await apply(store, a, b, link, f);
+        await append(store, a, b, link, f);
         await expectSameAsComponentOf(store, [a, b, link, f], f);
         expect((await store.ops.forComponent(b.opId)).map((o) => o.opId)).toEqual(
           sortByOrderKey([a, b, link, f]).map((o) => o.opId),
@@ -92,20 +98,19 @@ export function opLogContract(makeStore: MakeStore): void {
       it("give [] for a group op and for an unknown id", async () => {
         const store = await open();
         const g = groupSetting("trim");
-        await apply(store, g);
+        await append(store, g);
         expect(await txComponent(store, g)).toEqual([]);
         expect(await store.ops.forComponent("0197a000-0000-7000-8000-000000000000")).toEqual([]);
       });
     });
 
-    it("drops the content part of a forgotten version and keeps the op", async () => {
+    it("dropBody clears the content part, keeps the structure and header, and is idempotent", async () => {
       const store = await open();
       const r = remember({ text: "Use pnpm here" });
-      const f = forget(r.opId, [r.opId]);
-      await apply(store, r);
+      await append(store, r);
       expect((await store.ops.header(r.opId))?.contentDropped).toBe(false);
 
-      await apply(store, f);
+      await store.transact((tx) => tx.ops.dropBody(r.opId));
 
       const stored = (await store.ops.since({}, 10)).ops.find((o) => o.opId === r.opId);
       expect(stored).toMatchObject({ opId: r.opId, content: null, structure: r.structure });
@@ -114,6 +119,7 @@ export function opLogContract(makeStore: MakeStore): void {
       await store.transact((tx) => tx.ops.dropBody(r.opId));
       await store.transact((tx) => tx.ops.dropBody("0197a000-0000-7000-8000-000000000000"));
       expect((await store.ops.header(r.opId))?.contentDropped).toBe(true);
+      expect(await store.ops.frontier()).toEqual({ [r.deviceId]: r.hlc });
     });
 
     describe("frontier and since", () => {
@@ -123,14 +129,14 @@ export function opLogContract(makeStore: MakeStore): void {
         const a1 = remember({}, { at: 1000, device: devA });
         const a2 = remember({}, { at: 3000, device: devA });
         const b1 = remember({}, { at: 2000, device: devB });
-        await apply(store, a2, a1, b1);
+        await append(store, a2, a1, b1);
         expect(await store.ops.frontier()).toEqual({ [devA]: a2.hlc, [devB]: b1.hlc });
       });
 
       it("since returns only ops after the frontier, in order, with `more`", async () => {
         const store = await open();
         const ops = [1000, 2000, 3000, 4000].map((at) => remember({ text: `m${at}` }, { at, device: devA }));
-        await apply(store, ...ops);
+        await append(store, ...ops);
         const [o1, o2, o3, o4] = ops as [Op, Op, Op, Op];
 
         const all = await store.ops.since({}, 10);
@@ -150,7 +156,7 @@ export function opLogContract(makeStore: MakeStore): void {
         const store = await open();
         const a = remember({}, { at: 1000, device: devA });
         const b = remember({}, { at: 500, device: devB });
-        await apply(store, a, b);
+        await append(store, a, b);
         const page = await store.ops.since({ [devA]: a.hlc }, 10);
         expect(page.ops.map((o) => o.opId)).toEqual([b.opId]);
       });
@@ -161,7 +167,7 @@ export function opLogContract(makeStore: MakeStore): void {
         const ops = Array.from({ length: 30 }, (_, i) =>
           remember({ text: `memory ${i}` }, { at: 1000 + i * 10, device: devices[i % 3] ?? devA }),
         );
-        await apply(store, ...ops);
+        await append(store, ...ops);
 
         const seen: string[] = [];
         let frontier: Record<string, string> = {};
@@ -188,7 +194,7 @@ export function opLogContract(makeStore: MakeStore): void {
       const v2 = revise(r.opId);
       const noBody: Op = { ...remember({ text: "gone" }), content: null };
       const add = deviceAdd(devB, { device: devB, signer: devC });
-      await apply(store, r, v2, noBody, add);
+      await append(store, r, v2, noBody, add);
 
       expect(await store.ops.header(v2.opId)).toEqual({
         opId: v2.opId,
@@ -216,14 +222,14 @@ export function opLogContract(makeStore: MakeStore): void {
       const add = deviceAdd(devB, { at: 3000 });
       const epoch = keyEpoch([devA], { at: 2000 });
       const setting = groupSetting("trim", { at: 4000 });
-      await apply(store, r, add, setting, epoch);
+      await append(store, r, add, setting, epoch);
       expect((await store.ops.groupOps()).map((o) => o.opId)).toEqual([epoch.opId, add.opId, setting.opId]);
     });
 
     describe("settings.historyRetention", () => {
       it("is null with no GroupSetting", async () => {
         const store = await open();
-        await apply(store, remember());
+        await append(store, remember());
         expect(await store.settings.historyRetention()).toBeNull();
       });
 
@@ -231,8 +237,8 @@ export function opLogContract(makeStore: MakeStore): void {
         const store = await open();
         const low = groupSetting("trim", { at: 1000 });
         const high = groupSetting("keep", { at: 2000 });
-        await apply(store, high);
-        await apply(store, low);
+        await append(store, high);
+        await append(store, low);
         expect(await store.settings.historyRetention()).toBe("keep");
       });
     });
