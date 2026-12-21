@@ -17,6 +17,11 @@ const ALLOWED_NPM_IN_CORE_AND_APP = ["(^|/)node_modules/zod/"];
 const SQLITE_DRIVER_FILES = "^packages/facta/src/adapters/sqlite/driver-[a-z0-9-]+\\.ts$";
 const SQLITE_BINDINGS = "^(node|bun):sqlite$|(^|/)node_modules/(better-sqlite3|sqlite-vec)/";
 
+// The only file that may import transformers.js or onnxruntime (and tests): it loads them lazily,
+// so unit tests that inject a pipeline never load the native module.
+const ONNX_PIPELINE_FILE = "^packages/facta/src/adapters/embedder-onnx/transformers-pipeline\\.ts$";
+const ONNX_RUNTIME_PACKAGES = "(^|/)node_modules/(@huggingface/transformers|onnxruntime-node)/";
+
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
   forbidden: [
@@ -65,6 +70,14 @@ module.exports = {
         "A SQLite binding is imported only by a driver file behind the SqliteDriver seam, so changing the binding changes one file.",
       from: { pathNot: [SQLITE_DRIVER_FILES, "^packages/facta/test/"] },
       to: { path: SQLITE_BINDINGS },
+    },
+    {
+      name: "onnx-runtime-only-in-pipeline", // rule 3, embedder part
+      severity: "error",
+      comment:
+        "transformers.js and onnxruntime-node are imported only by embedder-onnx/transformers-pipeline.ts, which loads them lazily.",
+      from: { pathNot: [ONNX_PIPELINE_FILE, "^packages/facta/test/"] },
+      to: { path: ONNX_RUNTIME_PACKAGES },
     },
     {
       name: "relay-imports-only-protocol", // rule 4

@@ -52,3 +52,39 @@ jobs:
 
       - name: Dependency boundaries
         run: bun run depcruise
+
+  # Runs the embedder integration tests against the real model. The model (about 110 MB) is
+  # cached by manifest hash and downloaded on a miss. The default `ci` job never downloads it:
+  # those tests skip without FACTA_MODEL_TESTS.
+  embedder:
+    name: embedder
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FACTA_HOME: ${{ runner.temp }}/facta-home
+      FACTA_MODEL_TESTS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        # reads the version from package.json "packageManager"
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Restore model cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/facta-home/models
+          key: facta-model-${{ hashFiles('packages/facta/src/adapters/embedder-onnx/manifest.ts') }}
+
+      - name: Embedder tests (real model)
+        run: bun run test packages/facta/test/adapters/embedder-onnx
