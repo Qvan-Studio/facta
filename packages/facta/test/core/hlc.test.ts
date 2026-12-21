@@ -63,16 +63,16 @@ describe("encodeHlc / decodeHlc", () => {
     }
   });
 
-  it("round-trips", () => {
-    fc.assert(
+  it("round-trips", async () => {
+    await fc.assert(
       fc.property(hlcArb, (hlc) => {
         expect(decodeHlc(encodeHlc(hlc))).toEqual(hlc);
       }),
     );
   });
 
-  it("orders encoded strings exactly like (wallMs, counter) over 10,000 random pairs", () => {
-    fc.assert(
+  it("orders encoded strings exactly like (wallMs, counter) over 10,000 random pairs", async () => {
+    await fc.assert(
       fc.property(hlcArb, hlcArb, (a, b) => {
         const s = encodeHlc(a);
         const t = encodeHlc(b);
@@ -118,8 +118,8 @@ describe("nextHlc", () => {
     expect(nextHlc({ wallMs: 10, counter: 3 }, 9)).toEqual({ ok: true, hlc: { wallMs: 10, counter: 4 } });
   });
 
-  it("is strictly increasing for any wall readings, including a clock going backwards", () => {
-    fc.assert(
+  it("is strictly increasing for any wall readings, including a clock going backwards", async () => {
+    await fc.assert(
       fc.property(fc.array(fc.integer({ min: 0, max: 5_000 }), { minLength: 1, maxLength: 60 }), (readings) => {
         let last: Hlc = HLC_ZERO;
         for (const wallMs of readings) {
@@ -143,8 +143,8 @@ describe("nextHlc", () => {
     });
   });
 
-  it("never returns an HLC beyond wallMs + MAX_DRIFT_MS (property)", () => {
-    fc.assert(
+  it("never returns an HLC beyond wallMs + MAX_DRIFT_MS (property)", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 10_000_000 }),
         fc.integer({ min: 0, max: 10_000_000 }),
@@ -199,8 +199,8 @@ describe("observeHlc", () => {
     expect(observeHlc({ wallMs: 10, counter: 9 }, { wallMs: 11, counter: 4 }, 13)).toEqual({ wallMs: 13, counter: 0 });
   });
 
-  it("returns an HLC greater than both inputs (property)", () => {
-    fc.assert(
+  it("returns an HLC greater than both inputs (property)", async () => {
+    await fc.assert(
       fc.property(hlcArb, hlcArb, fc.integer({ min: 0, max: MAX_WALL_MS - MAX_DRIFT_MS }), (last, remote, wallMs) => {
         fc.pre(!isAheadOfLocal(remote, wallMs));
         const out = observeHlc(last, remote, wallMs);

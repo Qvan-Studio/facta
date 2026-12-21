@@ -159,14 +159,14 @@ describe("parseOpParts", () => {
     for (const content of [1, "x", [], true]) expectError(parseStructure(remember().structure, content), "invalid-content");
   });
 
-  it("never throws, whatever JSON it is given (property)", () => {
-    fc.assert(
+  it("never throws, whatever JSON it is given (property)", async () => {
+    await fc.assert(
       fc.property(fc.jsonValue(), fc.jsonValue(), (structure, content) => {
         expect(() => parseOpParts(META, structure, content)).not.toThrow();
       }),
       { numRuns: 2_000 },
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...allOps()), fc.jsonValue(), (op, content) => {
         expect(() => parseOpParts(META, ofJson(op.structure), content)).not.toThrow();
       }),
