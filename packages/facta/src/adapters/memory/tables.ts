@@ -1,0 +1,76 @@
+import type { MemoryId, OpId } from "../../core/op/ids.ts";
+import type { Op } from "../../core/op/types.ts";
+import type { MemoryRecord, UsageStats } from "../../core/ports/index.ts";
+import type { ChainState } from "../../core/reduce/index.ts";
+
+/*
+ * The adapter's whole state. A `Tables` value that has been committed is never edited again:
+ * `transact` and the usage/vector writers work on a private copy (`copyTables`) and swap it in,
+ * so a reader never sees a half-applied write. Stored values (ops, rows, vectors) are immutable
+ * and shared between copies; only the containers are copied.
+ */
+
+export interface StoredOp {
+  readonly op: Op;
+  readonly contentDropped: boolean;
+}
+export interface ChainRow {
+  readonly componentId: MemoryId;
+  readonly chain: ChainState;
+}
+export interface StoredVector {
+  readonly fingerprint: string;
+  readonly vector: Float32Array;
+}
+
+export interface Tables {
+  readonly ops: Map<OpId, StoredOp>;
+  /** memory id -> ids of the component ops that name it (index for component/forComponent) */
+  readonly refs: Map<MemoryId, Set<OpId>>;
+  readonly rows: Map<MemoryId, MemoryRecord>;
+  /** keyed by the chain's head id */
+  readonly chains: Map<MemoryId, ChainRow>;
+  readonly vectors: Map<MemoryId, StoredVector>;
+  /** keyed by componentId */
+  readonly usage: Map<MemoryId, UsageStats>;
+}
+
+export function emptyTables(): Tables {
+  return {
+    ops: new Map(),
+    refs: new Map(),
+    rows: new Map(),
+    chains: new Map(),
+    vectors: new Map(),
+    usage: new Map(),
+  };
+}
+
+export function copyTables(from: Tables): Tables {
+  return {
+    ops: new Map(from.ops),
+    refs: new Map([...from.refs].map(([id, ops]) => [id, new Set(ops)])),
+    rows: new Map(from.rows),
+    chains: new Map(from.chains),
+    vectors: new Map(from.vectors),
+    usage: new Map(from.usage),
+  };
+}
+
+/** Searchable = a live version whose content part is held. */
+export function isSearchable(row: MemoryRecord): boolean {
+  return row.status === "live" && row.content !== null;
+}
+
+export function isHeadRow(row: MemoryRecord): boolean {
+  return row.headId === row.id;
+}
+
+/** Runs a synchronous read and turns a throw into a rejected promise, like an async method. */
+export function attempt<T>(fn: () => T): Promise<T> {
+  try {
+    return Promise.resolve(fn());
+  } catch (error) {
+    return Promise.reject(error);
+  }
+}
