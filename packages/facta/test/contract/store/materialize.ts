@@ -63,6 +63,22 @@ export function materializeContract(makeStore: MakeStore): void {
       expect((await store.memories.contextCandidates(SCOPES, 10)).map((m) => m.id)).toEqual([v2.opId]);
     });
 
+    it("keeps a superseded version's vector, so it is searchable again when it becomes the head", async () => {
+      const store = await open();
+      const r = remember({ text: "Use pnpm in this repo" });
+      await apply(store, r);
+      await store.vectors.set(r.opId, TEST_FINGERPRINT, X);
+      const v2 = revise(r.opId, { text: "Use pnpm in this repo always" });
+      await apply(store, v2);
+      expect(await store.memories.nearest(query, SCOPES, 10)).toEqual([]);
+
+      await apply(store, forget(v2.opId, [v2.opId]));
+
+      expect((await store.memories.get(r.opId))?.status).toBe("live");
+      expect((await store.memories.nearest(query, SCOPES, 10)).map((h) => h.id)).toEqual([r.opId]);
+      expect(await store.vectors.pending(TEST_FINGERPRINT, 10)).toEqual([]);
+    });
+
     it("a Supersede merges two chains into one component with the lower key as root", async () => {
       const store = await open();
       const a = remember({ text: "a" });
