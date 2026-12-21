@@ -210,8 +210,9 @@ export interface EmbedJob {
 export interface VectorStore {
   /** Searchable versions whose vector is missing or has another fingerprint, order-key asc. */
   pending(fingerprint: string, limit: number): Promise<readonly EmbedJob[]>;
-  /** Upsert (one vector per version). 'skipped' when the version is unknown, forgotten or its
-   *  content is gone: safe against a re-reduce that ran after the job was read. */
+  /** Upsert (one vector per version and fingerprint: vectors under an older fingerprint stay
+   *  until the active one's backlog drains). 'skipped' when the version is unknown, forgotten, no
+   *  longer live or its content is gone: safe against a re-reduce that ran after the job was read. */
   set(versionId: MemoryId, fingerprint: string, vector: Float32Array): Promise<"stored" | "skipped">;
   /** Count of pending(fingerprint): `facta status` shows "indexing N". */
   backlog(fingerprint: string): Promise<number>;
