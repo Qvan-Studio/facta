@@ -1,23 +1,14 @@
-import type { HlcString } from "../hlc.ts";
-import type { DeviceId, OpId, SyncGroupId } from "./ids.ts";
+import type { DeviceId } from "./ids.ts";
 import type { Structure } from "./types.ts";
+import type { TrustType } from "@qvan-studio/facta-protocol";
 
-export type TrustType = "device-add" | "device-remove" | "key-epoch" | "recovery-rotate";
-
-/** Plaintext, signed. Only what the relay needs (docs/design.md, "Op model"). */
-export interface OpHeader {
-  readonly v: 1;
-  readonly opId: OpId;
-  readonly hlc: HlcString;
-  readonly deviceId: DeviceId; // the author
-  readonly syncGroupId: SyncGroupId;
-  readonly structureHash: string; // base64url SHA-256 of the structure ciphertext
-  readonly contentHash: string; // base64url SHA-256 of the content ciphertext
-  readonly trustType?: TrustType; // device-trust ops only
-  readonly subjectKey?: DeviceId; // device-add, device-remove, recovery-rotate
-  readonly signerKey?: DeviceId; // required on every trust op, absent otherwise; signer = signerKey ?? deviceId
-  readonly signature: string; // base64url Ed25519 over JCS(header without `signature`)
-}
+/*
+ * The plaintext, signed header and its trust types live in packages/protocol, the one wire
+ * contract the client and the relay share. The core re-exports them type-only (it may import
+ * protocol types, never values). The core's id aliases (DeviceId, OpId, ...) are plain strings,
+ * so this is the same type the core used before the move.
+ */
+export type { OpHeader, TrustType } from "@qvan-studio/facta-protocol";
 
 export interface TrustFields {
   readonly trustType?: TrustType;

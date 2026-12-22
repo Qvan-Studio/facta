@@ -1,5 +1,7 @@
+import { loadGolden } from "@qvan-studio/facta-protocol/testing";
 import * as fc from "fast-check";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { Op } from "../../src/core/op/types.ts";
 import { buildTrustedDevices } from "../../src/core/trust.ts";
 import { deviceAdd, deviceRemove, keyEpoch, recoveryRotate, remember, resetOpBuilders } from "../support/ops.ts";
 import { testDeviceId } from "../support/ops.ts";
@@ -135,5 +137,51 @@ describe("knownSigners", () => {
         for (const key of small) expect(big).toContain(key);
       }),
     );
+  });
+});
+
+/** A trust header as packages/protocol's test/golden/trust.json stores it. */
+interface GoldenTrustHeader {
+  readonly opId: string;
+  readonly hlc: string;
+  readonly deviceId: string;
+  readonly trustType: "device-add" | "device-remove" | "key-epoch" | "recovery-rotate";
+  readonly subjectKey?: string;
+  readonly signerKey: string;
+}
+
+interface GoldenTrustVector {
+  readonly name: string;
+  readonly root: { readonly recoveryKey: string };
+  readonly headers: readonly GoldenTrustHeader[];
+  readonly expected: { recoveryKey: string; knownSigners: string[]; trusted: string[]; ignored: string[] };
+}
+
+/** The golden vectors carry headers; the core replays ops, so each header becomes the op the
+ *  test builders make for its trust type, with the header's own id, hlc, author and signer. */
+function opFromGoldenHeader(h: GoldenTrustHeader): Op {
+  const opts = { opId: h.opId, at: h.hlc, device: h.deviceId, signer: h.signerKey };
+  const subject = h.subjectKey ?? "";
+  switch (h.trustType) {
+    case "device-add":
+      return deviceAdd(subject, opts);
+    case "device-remove":
+      return deviceRemove(subject, opts);
+    case "recovery-rotate":
+      return recoveryRotate(subject, opts);
+    case "key-epoch":
+      return keyEpoch([h.deviceId], opts);
+  }
+}
+
+describe("golden trust.json (shared with the relay's replay in packages/protocol)", () => {
+  const vectors = loadGolden("trust") as GoldenTrustVector[];
+
+  it("loads the vectors", () => {
+    expect(vectors.length).toBeGreaterThan(0);
+  });
+
+  it.each(vectors)("$name", ({ root, headers, expected }) => {
+    expect(buildTrustedDevices(headers.map(opFromGoldenHeader), root.recoveryKey)).toEqual(expected);
   });
 });
