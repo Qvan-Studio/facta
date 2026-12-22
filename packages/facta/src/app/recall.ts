@@ -2,19 +2,17 @@ import { z } from "zod";
 import type { MemoryId } from "../core/op/ids.ts";
 import { memoryScopeSchema } from "../core/op/schemas.ts";
 import type { MemoryKind, MemoryScope } from "../core/op/types.ts";
-import { rankCandidates, toCandidate, type RankedCandidate } from "../core/ranking/index.ts";
-import type { StoreCandidate, UsageStats } from "../core/ports/index.ts";
+import type { RankedCandidate } from "../core/ranking/index.ts";
 import type { AppDeps, CallContext } from "./deps.ts";
-import { tryEmbedOne } from "./embed.ts";
 import type { AppWarning } from "./errors.ts";
 import {
   MAX_MEMORY_TEXT_UNITS,
-  RECALL_CANDIDATE_POOL,
   RECALL_DEFAULT_LIMIT,
   RECALL_MAX_LIMIT,
   RECALL_MAX_SCOPES,
 } from "./limits.ts";
 import { searchScopes } from "./scopes.ts";
+import { searchRanked } from "./search-ranked.ts";
 import { emitUsedTouches } from "./touch.ts";
 import { parseCall, parseInput } from "./validate.ts";
 
@@ -40,18 +38,6 @@ export interface RecallResult {
   readonly warnings: readonly AppWarning[];
 }
 
-type UsageMap = ReadonlyMap<MemoryId, UsageStats>;
-
-/** Device-local usage is best effort: without it every hit ranks as never used. */
-async function readUsage(deps: AppDeps, hits: readonly StoreCandidate[]): Promise<{ usage: UsageMap; failed: boolean }> {
-  if (hits.length === 0) return { usage: new Map(), failed: false };
-  try {
-    return { usage: await deps.store.usage.usage(hits.map((hit) => hit.id)), failed: false };
-  } catch {
-    return { usage: new Map(), failed: true };
-  }
-}
-
 /** Reads each ranked head; one that was forgotten or lost its content since the search is dropped. */
 async function loadMemories(deps: AppDeps, ranked: readonly RankedCandidate[]): Promise<RecalledMemory[]> {
   const records = await Promise.all(ranked.map((candidate) => deps.store.memories.get(candidate.id)));
@@ -65,7 +51,7 @@ async function loadMemories(deps: AppDeps, ranked: readonly RankedCandidate[]): 
 }
 
 /**
- * embed query -> hybrid search -> usage join -> rank -> load -> Touch -> usage.
+ * searchRanked (embed query -> hybrid search -> usage join -> rank) -> load -> Touch -> usage.
  * A failing embedder gives keyword results and `keyword_only`. Nothing here holds a transaction:
  * the embedder and the search run before the one Touch transaction.
  *
@@ -80,19 +66,12 @@ export async function recall(deps: AppDeps, ctx: CallContext, input: RecallInput
   const parsed = parseInput(RecallInputSchema, input);
   const now = deps.clock.wallMs();
   const warnings: AppWarning[] = [];
-  const vector = await tryEmbedOne(deps.embedder, parsed.query);
-  if (vector === null) warnings.push("keyword_only");
-  const hits = await deps.store.memories.hybridSearch({
-    text: parsed.query,
-    vector: vector === null ? null : { vector, fingerprint: deps.embedder.fingerprint },
-    scopes: searchScopes(parsed.currentScope, parsed.scopes),
-    k: RECALL_CANDIDATE_POOL,
-  });
-  const { usage, failed: usageUnreadable } = await readUsage(deps, hits);
-  if (usageUnreadable) warnings.push("usage_not_recorded");
-  const candidates = hits.map((hit) => toCandidate(hit, usage.get(hit.id)));
   const limit = parsed.limit ?? RECALL_DEFAULT_LIMIT;
-  const ranked = rankCandidates(candidates, { now, currentScope: parsed.currentScope, limit });
+  const scopes = searchScopes(parsed.currentScope, parsed.scopes);
+  const search = { text: parsed.query, scopes, currentScope: parsed.currentScope, limit, now };
+  const { ranked, keywordOnly, usageUnreadable } = await searchRanked(deps, search);
+  if (keywordOnly) warnings.push("keyword_only");
+  if (usageUnreadable) warnings.push("usage_not_recorded");
   const memories = await loadMemories(deps, ranked);
   const useCounts = new Map(ranked.map((candidate) => [candidate.id, candidate.useCount] as const));
   const firstUse = memories.filter((memory) => useCounts.get(memory.id) === 0).map((memory) => memory.id);
