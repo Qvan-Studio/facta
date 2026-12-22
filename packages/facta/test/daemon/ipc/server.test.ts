@@ -14,6 +14,11 @@ import { startTestDaemon, type TestDaemon } from "../../helpers/test-daemon.ts";
 const posix = process.platform !== "win32";
 
 /** Reads the umask without the deprecated no-argument call. */
+/** Lets pending I/O callbacks (the server's accept) run; setImmediate is not faked. */
+async function settleIo(turns = 20): Promise<void> {
+  for (let i = 0; i < turns; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+}
+
 function currentUmask(): number {
   const previous = process.umask(0o022);
   process.umask(previous);
@@ -193,6 +198,8 @@ describe("socket server", () => {
       const daemon = await start();
       const connection = await RawConnection.open(daemon.socketPath);
       connections.push(connection);
+      // On Windows the client's connect can fire before the server's accept starts its timer.
+      await settleIo();
       await vi.advanceTimersByTimeAsync(4_999);
       expect(connection.socket.destroyed).toBe(false);
       await vi.advanceTimersByTimeAsync(2);

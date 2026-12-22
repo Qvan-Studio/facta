@@ -34,7 +34,9 @@ class FakeDaemon {
 
   async start(): Promise<void> {
     this.dir = await mkdtemp(join(tmpdir(), "f-"));
-    this.socketPath = join(this.dir, "s.sock");
+    // Windows has no Unix sockets: a private pipe name per fake daemon.
+    this.socketPath =
+      process.platform === "win32" ? `\\\\.\\pipe\\facta-test-${newNonce().slice(0, 12)}` : join(this.dir, "s.sock");
     this.server = createServer((socket) => this.accept(socket));
     await new Promise<void>((resolve) => this.server?.listen(this.socketPath, resolve));
   }
