@@ -71,7 +71,7 @@ describe("facta daemon (process level)", () => {
     expect(token).not.toBeNull();
     const client = await connectDaemon({ socketPath: paths.socket, token: token ?? "" });
     try {
-      expect(await client.call("daemon.status", {})).toMatchObject({ pid, httpPort: null, protocolVersion: "1.0" });
+      expect(await client.call("daemon.status", {})).toMatchObject({ pid, httpPort: expect.any(Number) as number, protocolVersion: "1.0" });
     } finally {
       client.close();
     }

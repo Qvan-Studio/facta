@@ -1,8 +1,7 @@
 import type { CallContext, MemoryService } from "../../app/index.ts";
 import type { MemoryScope } from "../../core/op/types.ts";
 import type { ClientContext, MethodName, MethodParams, MethodResult } from "../../ipc/methods.ts";
-import { NoRepositoryScopeError } from "../errors.ts";
-import { resolveRequestScopes, type RequestScopes } from "../scope-context.ts";
+import { asScope, recallScopes, resolveRequestScopes, writeScope } from "../scope-context.ts";
 
 /*
  * The socket methods: parse happened already (the server validates params with METHODS), so each
@@ -32,30 +31,6 @@ function callContext(ctx: ClientContext): CallContext {
 type Thawed<T> = { -readonly [K in keyof T]: Thawed<T[K]> };
 function thaw<T>(value: T): Thawed<T> {
   return value as Thawed<T>;
-}
-
-/** The daemon resolves any remote; the service's own input schema rejects a scope it cannot hold (-32602). */
-function asScope(scope: string | null): MemoryScope {
-  return scope as MemoryScope;
-}
-
-function requireRepoScope(scopes: RequestScopes): string {
-  if (scopes.repo === null) throw new NoRepositoryScopeError();
-  return scopes.repo.scope;
-}
-
-/** `repo` needs a repository; omitted means the repository when there is one, else global. */
-function writeScope(requested: "repo" | "global" | undefined, scopes: RequestScopes): MemoryScope {
-  if (requested === "global") return "global";
-  if (requested === "repo") return asScope(requireRepoScope(scopes));
-  return asScope(scopes.currentScope ?? "global");
-}
-
-/** `all` (or omitted) leaves `scopes` out so the service applies its own default. */
-function recallScopes(requested: "repo" | "global" | "all" | undefined, scopes: RequestScopes): MemoryScope[] | undefined {
-  if (requested === "repo") return [asScope(requireRepoScope(scopes))];
-  if (requested === "global") return ["global"];
-  return undefined;
 }
 
 type WriteHandlers = Pick<MethodHandlers, "memory.remember" | "memory.update" | "memory.forget" | "memory.pin">;

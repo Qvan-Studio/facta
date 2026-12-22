@@ -11,3 +11,7 @@ export const EMBED_BATCH_SIZE = 32;
 export const EMBED_IDLE_MS = 2_000;
 export const EMBED_MAX_BACKOFF_MS = 60_000;
 export const EXIT_ALREADY_RUNNING = 75;
+export const DEFAULT_MAX_BODY_BYTES = 65_536;
+export const HTTP_REQUEST_TIMEOUT_MS = 10_000;
+export const HTTP_HEADERS_TIMEOUT_MS = 5_000;
+export const HTTP_KEEP_ALIVE_MS = 5_000;

@@ -5,6 +5,7 @@ import { createFakeEmbedder } from "../../src/adapters/embedder-fake/fake-embedd
 import { createMemoryStore } from "../../src/adapters/memory/index.ts";
 import type { MemoryService } from "../../src/app/index.ts";
 import { startDaemon, type RunningDaemon } from "../../src/daemon/daemon.ts";
+import { createHttpListener } from "../../src/daemon/http/server.ts";
 import type { Logger } from "../../src/daemon/log.ts";
 import { acquireDaemonLock, wireDaemon } from "../../src/daemon/wire.ts";
 import { FactaConfigSchema, type FactaConfig } from "../../src/home/config.ts";
@@ -19,7 +20,7 @@ export interface TestDaemon {
   paths: FactaPaths;
   token: string;
   socketPath: string;
-  httpPort: number | null; // set once #21 lands
+  httpPort: number | null;
   services: MemoryService;
   /** The running daemon, for tests that need `closed` or `stop(reason)` directly. */
   daemon: RunningDaemon;
@@ -31,6 +32,7 @@ export interface StartTestDaemonOptions {
   protocolVersion?: string;
   services?: Partial<MemoryService>; // override single services (slow or failing fakes)
   config?: Partial<FactaConfig>;
+  log?: Logger; // capture what the daemon logs; default is silent
   /** Replaces process.exit for the hard shutdown deadline. */
   exit?: (code: number) => void;
 }
@@ -46,7 +48,7 @@ const silent: Logger = {
 };
 
 /**
- * The real lock, the real socket server and the real handlers, over the in-memory store, the
+ * The real lock, the real socket and HTTP servers and the real handlers, over the in-memory store, the
  * fake embedder and a deterministic clock. Short homes keep the socket path under the macOS
  * 103-byte limit. A home it created is always removed, also when startup fails.
  */
@@ -66,21 +68,24 @@ export async function startTestDaemon(opts: StartTestDaemonOptions = {}): Promis
     const wired = await wireDaemon({
       paths,
       config,
-      log: silent,
+      log: opts.log ?? silent,
       overrides: { store: createMemoryStore(), embedder: createFakeEmbedder(), clock: new FakeClock(START_WALL_MS) },
     });
     const runtime = { ...wired, services: { ...wired.services, ...opts.services } };
-    const daemon = await startDaemon({
-      paths,
-      config,
-      runtime,
-      lock,
-      token,
-      log: silent,
-      daemonVersion: FACTA_VERSION,
-      ...(opts.protocolVersion === undefined ? {} : { protocolVersion: opts.protocolVersion }),
-      ...(opts.exit === undefined ? {} : { exit: opts.exit }),
-    });
+    const daemon = await startDaemon(
+      {
+        paths,
+        config,
+        runtime,
+        lock,
+        token,
+        log: opts.log ?? silent,
+        daemonVersion: FACTA_VERSION,
+        ...(opts.protocolVersion === undefined ? {} : { protocolVersion: opts.protocolVersion }),
+        ...(opts.exit === undefined ? {} : { exit: opts.exit }),
+      },
+      [createHttpListener],
+    );
     return {
       home,
       paths,

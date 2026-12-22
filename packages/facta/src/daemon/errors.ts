@@ -2,7 +2,7 @@ import { AppError, InvalidInputError } from "../app/errors.ts";
 import { JsonRpcCode } from "../ipc/jsonrpc.ts";
 
 /*
- * Maps what handlers throw to JSON-RPC errors. HTTP status mapping is added by #21. Only fixed
+ * Maps what handlers throw to JSON-RPC errors and to HTTP responses. Only fixed
  * messages and service messages (which never contain memory text) reach the client.
  */
 
@@ -35,6 +35,21 @@ const APP_CODES = {
   writes_blocked: JsonRpcCode.refused,
 } as const;
 
+const APP_HTTP_STATUS = {
+  invalid_input: 400,
+  not_found: 404,
+  conflict: 409,
+  writes_blocked: 409,
+} as const;
+
+export interface HttpError {
+  status: number;
+  code: string;
+  message: string;
+  /** Safe to log: the error's name and code, never its message. */
+  log: MappedError["log"];
+}
+
 function logFields(error: unknown): MappedError["log"] {
   if (!(error instanceof Error)) return { errName: "unknown" };
   const code = (error as { code?: unknown }).code;
@@ -53,4 +68,16 @@ export function toRpcError(error: unknown): MappedError {
     return { rpc: { code: JsonRpcCode.refused, message: error.message }, log };
   }
   return { rpc: { code: JsonRpcCode.internalError, message: "Internal error" }, log };
+}
+
+/** The HTTP counterpart of `toRpcError`: the same refusals, with a status and a code string. */
+export function toHttpError(error: unknown): HttpError {
+  const log = logFields(error);
+  if (error instanceof AppError) {
+    return { status: APP_HTTP_STATUS[error.code], code: error.code, message: error.message, log };
+  }
+  if (error instanceof NoRepositoryScopeError || (error instanceof Error && error.name === "ModelMissingError")) {
+    return { status: 409, code: "refused", message: error.message, log };
+  }
+  return { status: 500, code: "internal", message: "Internal error", log };
 }

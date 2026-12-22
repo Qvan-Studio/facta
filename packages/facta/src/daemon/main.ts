@@ -5,6 +5,7 @@ import { ensurePrivateDir } from "../home/secure-fs.ts";
 import { ensureToken } from "../home/token.ts";
 import { FACTA_VERSION } from "../ipc/version.ts";
 import { startDaemon, type RunningDaemon } from "./daemon.ts";
+import { createHttpListener } from "./http/server.ts";
 import { EXIT_ALREADY_RUNNING } from "./limits.ts";
 import { createLogger, type Logger } from "./log.ts";
 import { acquireDaemonLock, LockHeldError, wireDaemon, type DaemonRuntime } from "./wire.ts";
@@ -63,7 +64,7 @@ export async function runDaemon(): Promise<number> {
     installFatalHandlers(log);
     const token = await ensureToken(paths);
     runtime = await wireDaemon({ paths, config, log });
-    const daemon = await startDaemon({ paths, config, runtime, lock, log, daemonVersion: FACTA_VERSION, token });
+    const daemon = await startDaemon({ paths, config, runtime, lock, log, daemonVersion: FACTA_VERSION, token }, [createHttpListener]);
     installSignalHandlers(daemon);
     warmUpInBackground(runtime, log);
     await daemon.closed;
