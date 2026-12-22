@@ -9,37 +9,23 @@ import { afterEach, describe, expect, it } from "vitest";
 import { readDaemonInfo } from "../../src/home/daemon-info.ts";
 import { factaPaths } from "../../src/home/paths.ts";
 import { ensurePrivateDir } from "../../src/home/secure-fs.ts";
-import { ensureToken, readToken } from "../../src/home/token.ts";
+import { ensureToken } from "../../src/home/token.ts";
 import { connectDaemon } from "../../src/ipc/client.ts";
+import { isAlive, waitUntil } from "../helpers/process.ts";
+import { STOP_SPAWNED_DAEMON_TIMEOUT_MS, stopSpawnedDaemon } from "../helpers/stop-spawned-daemon.ts";
 import { startTestDaemon } from "../helpers/test-daemon.ts";
 
 const MAIN = join(dirname(fileURLToPath(import.meta.url)), "../../src/cli/main.ts");
 const EXIT_WITHIN_MS = 1_000;
-
-const isAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-async function waitUntil(done: () => boolean | Promise<boolean>, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await done()) return true;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  return done();
-}
+/** Above the shim's own 5 s autostart limit, so a slow start fails with the shim's message, not a test timeout. */
+const AUTOSTART_TEST_TIMEOUT_MS = 20_000;
 
 /** The real entry point run by Node (it strips the types), speaking MCP over real stdio pipes. */
 describe("facta mcp (process level)", () => {
   const cleanups: (() => Promise<void>)[] = [];
   afterEach(async () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-  });
+  }, STOP_SPAWNED_DAEMON_TIMEOUT_MS);
 
   function shim(home: string): { client: Client; transport: StdioClientTransport; errors: Error[] } {
     const transport = new StdioClientTransport({
@@ -102,14 +88,9 @@ describe("facta mcp (process level)", () => {
     const paths = factaPaths({ FACTA_HOME: home });
     await ensurePrivateDir(paths.home);
     await ensureToken(paths);
-    let daemonPid = 0;
+    // Runs after the shim is closed (cleanups run in reverse), so nothing can spawn another daemon.
     cleanups.push(async () => {
-      // Only the daemon this test started: its pid comes from this home's daemon.json.
-      const token = (await readToken(paths)) ?? "";
-      const client = await connectDaemon({ socketPath: paths.socket, token }).catch(() => null);
-      await client?.call("daemon.shutdown", {}).catch(() => undefined);
-      client?.close();
-      if (daemonPid !== 0) await waitUntil(() => !isAlive(daemonPid), 5_000);
+      await stopSpawnedDaemon(paths);
       await rm(home, { recursive: true, force: true });
     });
 
@@ -119,12 +100,12 @@ describe("facta mcp (process level)", () => {
     expect(shimPid).toBeGreaterThan(0);
     const reply = await client.callTool({ name: "context", arguments: {} });
     expect(reply.isError).toBeFalsy();
-    daemonPid = (await readDaemonInfo(paths))?.pid ?? 0;
+    const daemonPid = (await readDaemonInfo(paths))?.pid ?? 0;
     expect(daemonPid).toBeGreaterThan(0);
     expect(daemonPid).not.toBe(shimPid);
 
     await client.close();
     expect(await waitUntil(() => !isAlive(shimPid), EXIT_WITHIN_MS)).toBe(true);
     expect(isAlive(daemonPid)).toBe(true);
-  });
+  }, AUTOSTART_TEST_TIMEOUT_MS);
 });
