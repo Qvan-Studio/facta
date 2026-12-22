@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { open, stat, unlink } from "node:fs/promises";
+import { closeSync, openSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import type { FactaPaths } from "../home/paths.ts";
 import { readToken } from "../home/token.ts";
@@ -41,6 +41,14 @@ export class SetupRequiredError extends Error {
   }
 }
 
+/** The shim is stopping, so `ensureDaemon` gave up. */
+export class ShimStoppedError extends Error {
+  constructor() {
+    super("The facta shim is stopping.");
+    this.name = "ShimStoppedError";
+  }
+}
+
 /**
  * True when the failure means "no daemon is listening": a connect failure with ENOENT,
  * ECONNREFUSED, ECONNRESET or EPIPE. The IPC client reports the errno inside its
@@ -72,24 +80,71 @@ export interface EnsureDaemonOptions {
   pollMs?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** Aborts when the shim is stopping: the spawn lock is removed, and nothing more is started or waited for. */
+  signal?: AbortSignal;
 }
 
 const realSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+function removeSpawnLock(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch {
+    // Already gone, or it will expire.
+  }
+}
+
 /** Creates the lock exclusively. A lock younger than SPAWN_LOCK_STALE_MS belongs to a live shim. */
-async function acquireSpawnLock(path: string): Promise<boolean> {
+function acquireSpawnLock(path: string): boolean {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      await (await open(path, "wx", 0o600)).close();
+      closeSync(openSync(path, "wx", 0o600));
       return true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
-    const info = await stat(path).catch(() => null);
-    if (info !== null && Date.now() - info.mtimeMs < SPAWN_LOCK_STALE_MS) return false;
-    await unlink(path).catch(() => undefined);
+    try {
+      if (Date.now() - statSync(path).mtimeMs < SPAWN_LOCK_STALE_MS) return false;
+    } catch {
+      // Removed in the meantime: try again.
+    }
+    removeSpawnLock(path);
   }
   return false;
+}
+
+/**
+ * Takes the spawn lock if it is free and returns its release, which an abort also calls: the shim
+ * exits right after, before any `finally`. Everything here is synchronous, so the exit cannot fall
+ * between creating the file and listening for the abort.
+ */
+function holdSpawnLock(path: string, signal: AbortSignal | undefined): (() => void) | null {
+  if (!acquireSpawnLock(path)) return null;
+  let held = true;
+  const release = (): void => {
+    signal?.removeEventListener("abort", release);
+    if (held) removeSpawnLock(path);
+    held = false;
+  };
+  signal?.addEventListener("abort", release, { once: true });
+  return release;
+}
+
+function assertRunning(signal: AbortSignal | undefined): void {
+  if (signal?.aborted === true) throw new ShimStoppedError();
+}
+
+/** One poll sleep, which an abort ends at once. */
+async function pause(ms: number, sleep: (ms: number) => Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+  assertRunning(signal);
+  let stop = (): void => undefined;
+  const stopped = new Promise<void>((_, reject) => (stop = () => reject(new ShimStoppedError())));
+  signal?.addEventListener("abort", stop, { once: true });
+  try {
+    await Promise.race([sleep(ms), stopped]);
+  } finally {
+    signal?.removeEventListener("abort", stop);
+  }
 }
 
 /** Connects, starting the daemon first when nothing is listening. */
@@ -108,14 +163,16 @@ export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<DaemonCli
   }
 
   const lockPath = join(paths.home, SPAWN_LOCK_FILE);
-  let holdsLock = false;
+  let releaseLock: (() => void) | null = null;
   try {
+    assertRunning(opts.signal);
     if (!((await opts.startService?.()) ?? false)) {
-      holdsLock = await acquireSpawnLock(lockPath);
-      if (holdsLock) (opts.spawnDaemon ?? (() => spawnDetachedDaemon(paths)))();
+      assertRunning(opts.signal);
+      releaseLock = holdSpawnLock(lockPath, opts.signal);
+      if (releaseLock !== null) (opts.spawnDaemon ?? (() => spawnDetachedDaemon(paths)))();
     }
     while (now() < deadline) {
-      await sleep(pollMs);
+      await pause(pollMs, sleep, opts.signal);
       try {
         return await connect();
       } catch (error) {
@@ -124,7 +181,7 @@ export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<DaemonCli
     }
     throw new DaemonUnavailableError(paths.daemonLog);
   } finally {
-    if (holdsLock) await unlink(lockPath).catch(() => undefined);
+    releaseLock?.();
   }
 }
 

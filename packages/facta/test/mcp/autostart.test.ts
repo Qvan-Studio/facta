@@ -1,3 +1,4 @@
+import { existsSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -13,6 +14,7 @@ import {
   ensureDaemon,
   isUnreachable,
   SetupRequiredError,
+  ShimStoppedError,
   connectToDaemon,
   type EnsureDaemonOptions,
 } from "../../src/mcp/autostart.ts";
@@ -182,5 +184,104 @@ describe("ensureDaemon", () => {
     };
     await ensureDaemon({ ...options, spawnDaemon: () => { throw new Error("must not spawn"); }, startService });
     expect(started).toBe(1);
+  });
+});
+
+describe("ensureDaemon when the shim stops", () => {
+  let home = "";
+  let paths: FactaPaths;
+  let lock = "";
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "f-"));
+    paths = factaPaths({ FACTA_HOME: home });
+    await ensurePrivateDir(paths.home);
+    lock = join(paths.home, "daemon.spawn.lock");
+  });
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  /** No daemon ever answers and no poll sleep ever ends, so only the abort can settle the call. */
+  function stoppable() {
+    const controller = new AbortController();
+    const state = { spawns: 0, sleeps: 0 };
+    let onSleep = (): void => undefined;
+    const polling = new Promise<void>((resolve) => (onSleep = resolve));
+    const options: EnsureDaemonOptions = {
+      paths,
+      signal: controller.signal,
+      connect: () => Promise.reject(refused()),
+      spawnDaemon: () => void (state.spawns += 1),
+      sleep: () => {
+        state.sleeps += 1;
+        onSleep();
+        return new Promise<void>(() => undefined);
+      },
+    };
+    const start = (extra: Partial<EnsureDaemonOptions> = {}): Promise<unknown> =>
+      ensureDaemon({ ...options, ...extra }).catch((e: unknown) => e);
+    return { controller, state, polling, start };
+  }
+
+  it("removes its lock before abort() returns, and rejects without waiting for the poll sleep", async () => {
+    const { controller, state, polling, start } = stoppable();
+    const result = start();
+    await polling;
+    expect(existsSync(lock)).toBe(true);
+    controller.abort();
+    expect(existsSync(lock)).toBe(false);
+    expect(await result).toBeInstanceOf(ShimStoppedError);
+    expect(state.spawns).toBe(1);
+  });
+
+  it("removes a lock that is aborted the moment it appears on disk", async () => {
+    const { controller, start } = stoppable();
+    const result = start();
+    while (!existsSync(lock)) await new Promise((resolve) => setImmediate(resolve));
+    controller.abort();
+    expect(existsSync(lock)).toBe(false);
+    expect(await result).toBeInstanceOf(ShimStoppedError);
+  });
+
+  it("does not remove a lock another shim creates after the abort", async () => {
+    const { controller, polling, start } = stoppable();
+    const result = start();
+    await polling;
+    controller.abort();
+    writeFileSync(lock, "", { flag: "wx" });
+    await result;
+    expect(existsSync(lock)).toBe(true);
+  });
+
+  it("leaves another shim's fresh lock in place", async () => {
+    await writeFile(lock, "");
+    const { controller, state, polling, start } = stoppable();
+    const result = start();
+    await polling;
+    controller.abort();
+    expect(await result).toBeInstanceOf(ShimStoppedError);
+    expect(existsSync(lock)).toBe(true);
+    expect(state.spawns).toBe(0);
+  });
+
+  it("starts nothing when the signal is aborted before the call", async () => {
+    const { controller, state, start } = stoppable();
+    controller.abort();
+    let serviceStarts = 0;
+    const startService = (): Promise<boolean> => Promise.resolve(void (serviceStarts += 1)).then(() => false);
+    expect(await start({ startService })).toBeInstanceOf(ShimStoppedError);
+    expect({ serviceStarts, spawns: state.spawns, sleeps: state.sleeps }).toEqual({ serviceStarts: 0, spawns: 0, sleeps: 0 });
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("takes no lock and spawns nothing when aborted while the lock is still ahead", async () => {
+    const { controller, state, start } = stoppable();
+    const startService = (): Promise<boolean> => {
+      controller.abort();
+      return Promise.resolve(false);
+    };
+    expect(await start({ startService })).toBeInstanceOf(ShimStoppedError);
+    expect(state.spawns).toBe(0);
+    expect(existsSync(lock)).toBe(false);
   });
 });
