@@ -129,6 +129,15 @@ export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<DaemonCli
 }
 
 /**
+ * The daemon's environment. It runs with its home as working directory, so a relative FACTA_HOME
+ * must be resolved here: `.facta` would otherwise become `.facta/.facta`. An unset FACTA_HOME stays
+ * unset, because the Windows pipe name depends on whether it is set.
+ */
+export function daemonEnv(paths: FactaPaths, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return env.FACTA_HOME === undefined || env.FACTA_HOME === "" ? env : { ...env, FACTA_HOME: paths.home };
+}
+
+/**
  * Starts `facta daemon` in its own session so the signals an agent tool sends to the shim do not
  * reach it. On Windows the tool ends the shim's whole process tree, so `daemon --detach` does a
  * second spawn and exits, leaving the daemon outside that tree.
@@ -141,7 +150,7 @@ export function spawnDetachedDaemon(paths: FactaPaths): void {
     detached: true,
     stdio: "ignore",
     cwd: paths.home,
-    env: process.env,
+    env: daemonEnv(paths, process.env),
     windowsHide: true,
   });
   child.on("error", () => undefined); // a failed spawn shows up as the daemon never answering

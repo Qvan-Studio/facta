@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -27,12 +27,13 @@ describe("facta mcp (process level)", () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   }, STOP_SPAWNED_DAEMON_TIMEOUT_MS);
 
-  function shim(home: string): { client: Client; transport: StdioClientTransport; errors: Error[] } {
+  function shim(home: string, cwd?: string): { client: Client; transport: StdioClientTransport; errors: Error[] } {
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [MAIN, "mcp", "--agent", "test"],
       env: { FACTA_HOME: home },
       stderr: "ignore",
+      ...(cwd === undefined ? {} : { cwd }),
     });
     const errors: Error[] = [];
     transport.onerror = (error) => void errors.push(error);
@@ -107,5 +108,22 @@ describe("facta mcp (process level)", () => {
     await client.close();
     expect(await waitUntil(() => !isAlive(shimPid), EXIT_WITHIN_MS)).toBe(true);
     expect(isAlive(daemonPid)).toBe(true);
+  }, AUTOSTART_TEST_TIMEOUT_MS);
+
+  it("starts the daemon on the shim's own home when FACTA_HOME is relative", async () => {
+    // The daemon runs with its home as working directory, so an unresolved ".facta" became ".facta/.facta".
+    const home = await mkdtemp(join(tmpdir(), "f-"));
+    const paths = factaPaths({ FACTA_HOME: home });
+    await ensurePrivateDir(paths.home);
+    await ensureToken(paths);
+    cleanups.push(async () => {
+      await stopSpawnedDaemon(paths);
+      await rm(home, { recursive: true, force: true });
+    });
+
+    const { client, transport } = shim(basename(home), tmpdir());
+    await client.connect(transport);
+    const reply = await client.callTool({ name: "context", arguments: {} });
+    expect(reply.isError).toBeFalsy();
   }, AUTOSTART_TEST_TIMEOUT_MS);
 });

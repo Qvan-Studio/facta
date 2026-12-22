@@ -1,6 +1,6 @@
 import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { factaPaths, type FactaPaths } from "../../src/home/paths.ts";
 import { ensurePrivateDir } from "../../src/home/secure-fs.ts";
@@ -8,6 +8,7 @@ import { ensureToken } from "../../src/home/token.ts";
 import { DaemonCallError, DaemonConnectionError, type DaemonClient } from "../../src/ipc/client.ts";
 import { JsonRpcCode } from "../../src/ipc/jsonrpc.ts";
 import {
+  daemonEnv,
   DaemonUnavailableError,
   ensureDaemon,
   isUnreachable,
@@ -35,6 +36,19 @@ describe("isUnreachable", () => {
     expect(isUnreachable(new DaemonConnectionError("The server sent an invalid hello reply"))).toBe(false);
     expect(isUnreachable(new DaemonCallError(JsonRpcCode.protocolMismatch, "mismatch"))).toBe(false);
     expect(isUnreachable("ENOENT")).toBe(false);
+  });
+});
+
+describe("daemonEnv", () => {
+  it("passes the resolved home when FACTA_HOME is relative", () => {
+    const env = { FACTA_HOME: ".facta", PATH: "/bin" };
+    const paths = factaPaths(env);
+    expect(daemonEnv(paths, env)).toEqual({ FACTA_HOME: paths.home, PATH: "/bin" });
+    expect(isAbsolute(paths.home)).toBe(true);
+  });
+
+  it.each([{ PATH: "/bin" }, { FACTA_HOME: "", PATH: "/bin" }])("leaves an unset FACTA_HOME alone: %o", (env) => {
+    expect(daemonEnv(factaPaths(env), env)).toEqual(env);
   });
 });
 

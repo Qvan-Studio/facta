@@ -13,12 +13,12 @@ export const STOP_SPAWNED_DAEMON_TIMEOUT_MS = STARTS_WITHIN_MS + EXITS_WITHIN_MS
  * Stops the daemon a test caused to be spawned under its own temp home, and waits until the process
  * is gone. The daemon may still be starting (the test failed or timed out first), so this keeps
  * connecting until it answers: giving up after one attempt left it running for good. Throws when it
- * cannot confirm the exit, so a leak is never silent.
+ * cannot confirm the exit, so a leak is never silent. Returns the pid of the daemon it stopped.
  */
-export async function stopSpawnedDaemon(paths: FactaPaths): Promise<void> {
-  const token = (await readToken(paths)) ?? "";
+export async function stopSpawnedDaemon(paths: FactaPaths): Promise<number> {
   let pid = 0;
   const asked = await waitUntil(async () => {
+    const token = (await readToken(paths)) ?? ""; // read each time: a starting daemon creates it
     const client = await connectDaemon({ socketPath: paths.socket, token }).catch(() => null);
     if (client === null) return false;
     try {
@@ -33,4 +33,5 @@ export async function stopSpawnedDaemon(paths: FactaPaths): Promise<void> {
   }, STARTS_WITHIN_MS);
   if (!asked) throw new Error(`No daemon answered under ${paths.home}; one may still be running`);
   if (!(await waitUntil(() => !isAlive(pid), EXITS_WITHIN_MS))) throw new Error(`Daemon ${pid} did not exit after daemon.shutdown`);
+  return pid;
 }
