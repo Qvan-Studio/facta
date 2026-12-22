@@ -36,13 +36,16 @@ export async function run(args: readonly string[]): Promise<number> {
   const debug = process.env.FACTA_DEBUG === "1" ? (line: string): void => void process.stderr.write(`facta mcp: ${line}\n`) : undefined;
   // The home is only read here: creating it is `facta init`'s and the daemon's job.
   const paths = factaPaths();
-  const link = createDaemonLink({ paths, ensure: () => ensureDaemon({ paths, connect: () => connectToDaemon(paths) }) });
+  const stopping = new AbortController();
+  const ensure = () => ensureDaemon({ paths, connect: () => connectToDaemon(paths), signal: stopping.signal });
+  const link = createDaemonLink({ paths, ensure });
   link.warm();
   serveStdio(() => createFactaMcpServer({ link, agent: parsed.agent, env: process.env, cwd: process.cwd(), ...(debug === undefined ? {} : { debug }) }));
 
   // Closing the connection is all the shim does on the way out: the daemon is shared and keeps running.
   return new Promise<number>((resolve) => {
     const stop = (): void => {
+      stopping.abort(); // first, and synchronous: the process exits as soon as this promise resolves
       void link.close();
       resolve(0);
     };

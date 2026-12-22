@@ -1,5 +1,6 @@
-import { spawn } from "node:child_process";
-import { mkdtemp } from "node:fs/promises";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +20,8 @@ const MAIN = join(dirname(fileURLToPath(import.meta.url)), "../../src/cli/main.t
 const EXIT_WITHIN_MS = 1_000;
 /** Above the shim's own 5 s autostart limit, so a slow start fails with the shim's message, not a test timeout. */
 const AUTOSTART_TEST_TIMEOUT_MS = 20_000;
+/** How long the daemon that cannot start may take to say so, on a loaded machine. */
+const DAEMON_FAILS_WITHIN_MS = 20_000;
 
 /** The real entry point run by Node (it strips the types), speaking MCP over real stdio pipes. */
 describe("facta mcp (process level)", () => {
@@ -125,5 +128,42 @@ describe("facta mcp (process level)", () => {
     await client.connect(transport);
     const reply = await client.callTool({ name: "context", arguments: {} });
     expect(reply.isError).toBeFalsy();
+  }, AUTOSTART_TEST_TIMEOUT_MS);
+
+  /**
+   * A shim whose daemon cannot start (invalid config.json) is stopped while it holds the spawn lock.
+   * The daemon's pid is unknown, so the cleanup waits for its "daemon failed" log line before removing
+   * the home: a daemon that found no config.json any more would start and stay.
+   */
+  async function stopWhileStarting(stop: (child: ChildProcess) => void): Promise<void> {
+    const home = await mkdtemp(join(tmpdir(), "f-"));
+    const paths = factaPaths({ FACTA_HOME: home });
+    await ensurePrivateDir(paths.home);
+    await ensureToken(paths);
+    await writeFile(paths.config, "not json");
+    cleanups.push(async () => {
+      const failed = await waitUntil(async () => (await readFile(paths.daemonLog, "utf8").catch(() => "")).includes("daemon failed"), DAEMON_FAILS_WITHIN_MS);
+      await removeSpawnedHome(home);
+      expect(failed).toBe(true);
+    });
+
+    const child = spawn(process.execPath, [MAIN, "mcp"], { env: { ...process.env, FACTA_HOME: home }, stdio: ["pipe", "ignore", "ignore"] });
+    cleanups.push(async () => void child.kill("SIGKILL"));
+    const exited = () => child.exitCode !== null || child.signalCode !== null;
+    const lock = join(paths.home, "daemon.spawn.lock");
+    expect(await waitUntil(() => existsSync(lock), 10_000)).toBe(true);
+    stop(child);
+    expect(await waitUntil(exited, EXIT_WITHIN_MS)).toBe(true);
+    expect(child.exitCode).toBe(0);
+    expect(existsSync(lock)).toBe(false);
+  }
+
+  it("removes its spawn lock when stdin closes while the daemon is starting", async () => {
+    await stopWhileStarting((child) => void child.stdin?.end());
+  }, AUTOSTART_TEST_TIMEOUT_MS);
+
+  // Windows has no SIGTERM: kill() ends the process without running any handler.
+  it.runIf(process.platform !== "win32")("removes its spawn lock on SIGTERM while the daemon is starting", async () => {
+    await stopWhileStarting((child) => void child.kill("SIGTERM"));
   }, AUTOSTART_TEST_TIMEOUT_MS);
 });
