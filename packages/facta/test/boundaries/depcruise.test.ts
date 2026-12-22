@@ -38,6 +38,11 @@ describe("dependency boundaries", () => {
     expect(await cruiseFixture("clean")).toEqual([]);
   });
 
+  // The protocol package may use the Ed25519 library, and Node built-ins only in testing/ and scripts/.
+  it.each(["protocol-noble-ok", "protocol-node-in-testing-and-scripts"])("fixture %s reports no violation", async (fixture) => {
+    expect(await cruiseFixture(fixture)).toEqual([]);
+  });
+
   // Each fixture must produce exactly this set of violations, one per rule. A core or app file
   // that imports an adapter breaks rule 3 as well as rule 1 or 2, because those folders are not
   // composition roots; both rules fire on purpose.
@@ -59,6 +64,7 @@ describe("dependency boundaries", () => {
     ["onnx-runtime-outside-pipeline", ["onnx-runtime-only-in-pipeline"]],
     ["relay-to-facta", ["relay-imports-only-protocol"]],
     ["protocol-to-facta", ["protocol-imports-no-workspace-package"]],
+    ["protocol-node-outside-testing", ["protocol-node-builtins-only-in-testing-and-scripts"]],
     ["home-to-adapter", ["adapters-only-from-composition-roots", "home-ipc-client-safe"]],
     ["home-to-ipc", ["home-not-ipc"]],
     ["ipc-to-daemon", ["home-ipc-client-safe"]],

@@ -117,8 +117,9 @@ module.exports = {
     {
       name: "noble-only-in-identity", // #20
       severity: "error",
-      comment: "The Ed25519 library is imported only by home/identity.ts (and tests).",
-      from: { pathNot: [HOME_IDENTITY, "^packages/facta/test/"] },
+      comment:
+        "The Ed25519 library is imported only by home/identity.ts, the protocol package (which verifies signatures for the relay and the client) and tests.",
+      from: { pathNot: [HOME_IDENTITY, "^packages/facta/test/", "^packages/protocol/"] },
       to: { path: NOBLE_CURVES },
     },
     {
@@ -175,6 +176,14 @@ module.exports = {
       severity: "error",
       from: { path: "^packages/protocol/" },
       to: { path: "^packages/", pathNot: ["^packages/protocol/"] },
+    },
+    {
+      name: "protocol-node-builtins-only-in-testing-and-scripts", // rule 5, Node part
+      severity: "error",
+      comment:
+        "The protocol package is pure and runs in any JS runtime: Node built-ins are allowed only in src/testing/** (the golden loader) and scripts/**.",
+      from: { path: "^packages/protocol/", pathNot: ["^packages/protocol/src/testing/", "^packages/protocol/scripts/"] },
+      to: { dependencyTypes: ["core"] },
     },
     {
       name: "no-circular", // rule 6
