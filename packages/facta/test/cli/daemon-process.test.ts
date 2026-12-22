@@ -131,7 +131,7 @@ describe("facta daemon (process level)", () => {
   it("rejects flags the daemon command does not take", async () => {
     const home = await mkdtemp(join(tmpdir(), "f-"));
     homes.push(home);
-    const child = run(home, ["daemon", "--detach"]);
+    const child = run(home, ["daemon", "--nope"]);
     expect(await child.exited).toBe(2);
     expect(await exists(join(home, "daemon.json"))).toBe(false);
   });

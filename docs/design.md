@@ -247,8 +247,11 @@ however many agent tools are open.
     `current`, and restart the daemon through the service manager (`launchctl kickstart`,
     `systemctl --user restart`, `schtasks`). Nothing spawns a competing daemon.
   - If no service is installed or it is down, the shim starts the daemon itself under a lock file
-    and waits up to 5 seconds, then fails with a clear message. Hooks fail open: if the daemon is
-    unreachable they do nothing and the agent keeps working.
+    and waits up to 5 seconds, then fails with a clear message. The daemon must outlive the shim:
+    on macOS and Linux it gets its own session; on Windows, where agent tools end the shim's whole
+    process tree, the shim runs `facta daemon --detach`, which starts the daemon in a second
+    process and exits. Hooks fail open: if the daemon is unreachable they do nothing and the agent
+    keeps working.
   - Shim and daemon exchange a protocol version on connect. The daemon accepts any shim with the
     same protocol major version. Otherwise the shim gets an error telling the user to run
     `facta upgrade`.

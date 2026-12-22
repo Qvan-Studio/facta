@@ -8,6 +8,7 @@ type CommandModule = { run(args: readonly string[]): Promise<number> };
 
 const COMMANDS: Readonly<Record<string, () => Promise<CommandModule>>> = {
   daemon: () => import("./commands/daemon.ts"),
+  mcp: () => import("./commands/mcp.ts"),
 };
 
 const USAGE = `Usage: facta <command> [options]\n\nCommands: ${Object.keys(COMMANDS).join(", ")}\n`;
