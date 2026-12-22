@@ -1,4 +1,5 @@
-import { readFile, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { normalizeRemoteUrl } from "../core/repo-scope.ts";
 
@@ -28,12 +29,25 @@ async function exists(path: string): Promise<"dir" | "file" | null> {
   }
 }
 
+// O_NONBLOCK keeps a FIFO from blocking the open; Windows has no such flag and no FIFOs.
+const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
+
+/** A regular file of at most MAX_CONFIG_BYTES, checked on the open handle before reading. */
 async function readSmall(path: string): Promise<string | null> {
+  let handle;
   try {
-    const text = await readFile(path, "utf8");
-    return text.length > MAX_CONFIG_BYTES ? null : text;
+    handle = await open(path, OPEN_FLAGS);
   } catch {
     return null;
+  }
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > MAX_CONFIG_BYTES) return null;
+    return await handle.readFile("utf8");
+  } catch {
+    return null;
+  } finally {
+    await handle.close();
   }
 }
 

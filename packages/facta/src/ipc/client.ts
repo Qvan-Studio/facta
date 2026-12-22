@@ -46,6 +46,17 @@ export interface ConnectOptions {
   client?: { name: string; version: string };
   /** Tests only: the protocol version announced in `hello`. */
   protocolVersion?: string;
+  /** How long to wait for the handshake. Default 5 s, the daemon's own handshake limit. */
+  handshakeTimeoutMs?: number;
+}
+
+const DEFAULT_HANDSHAKE_TIMEOUT_MS = 5_000;
+
+/** Parses a handshake reply; a mismatch is a connection problem, not a ZodError. */
+function parseReply<T>(schema: { safeParse(v: unknown): { success: true; data: T } | { success: false } }, value: unknown, step: string): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new DaemonConnectionError(`The server sent an invalid ${step} reply`);
+  return parsed.data;
 }
 
 export interface DaemonClient {
@@ -140,20 +151,24 @@ function openSocket(socketPath: string): Promise<Socket> {
 
 async function handshake(transport: Transport, options: ConnectOptions): Promise<void> {
   const clientNonce = newNonce();
-  const hello = HelloResultSchema.parse(
+  const hello = parseReply(
+    HelloResultSchema,
     await transport.request("hello", {
       protocolVersion: options.protocolVersion ?? IPC_PROTOCOL_VERSION,
       client: options.client ?? { name: "facta-client", version: FACTA_VERSION },
       clientNonce,
     }),
+    "hello",
   );
   if (!proofsMatch(serverProof(options.token, clientNonce, hello.serverNonce), hello.serverProof)) {
     throw new DaemonConnectionError(
       "The server on the Facta socket failed the token proof; no request was sent to it",
     );
   }
-  AuthenticateResultSchema.parse(
+  parseReply(
+    AuthenticateResultSchema,
     await transport.request("authenticate", { clientProof: clientProof(options.token, clientNonce, hello.serverNonce) }),
+    "authenticate",
   );
 }
 
@@ -161,11 +176,18 @@ async function handshake(transport: Transport, options: ConnectOptions): Promise
 export async function connectDaemon(options: ConnectOptions): Promise<DaemonClient> {
   const socket = await openSocket(options.socketPath);
   const transport = new Transport(socket);
+  const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new DaemonConnectionError(`The Facta daemon did not complete the handshake within ${timeoutMs} ms`)), timeoutMs);
+  });
   try {
-    await handshake(transport, options);
+    await Promise.race([handshake(transport, options), timeout]);
   } catch (error) {
     transport.close();
     throw error;
+  } finally {
+    clearTimeout(timer);
   }
   return {
     async call(method, params) {

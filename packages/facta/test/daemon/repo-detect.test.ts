@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -66,6 +67,13 @@ describe("resolveRepo", () => {
     );
     expect((await resolveRepo(root))?.scope).toBe("repo:acme/first");
   });
+
+  it.skipIf(process.platform === "win32")("returns null at once when .git is a FIFO (an extracted archive, not a clone)", async () => {
+    const dir = await makeDir();
+    execFileSync("mkfifo", [join(dir, ".git")]);
+    // A blocking read of the FIFO would hang this test until vitest's timeout.
+    expect(await createRepoResolver()(dir)).toBeNull();
+  }, 2000);
 
   it("returns null for a repository without a remote", async () => {
     expect(await resolveRepo(await repo("[core]\n\tbare = false\n"))).toBeNull();

@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -134,6 +134,27 @@ describe("facta daemon (process level)", () => {
     const child = run(home, ["daemon", "--detach"]);
     expect(await child.exited).toBe(2);
     expect(await exists(join(home, "daemon.json"))).toBe(false);
+  });
+
+  it("applies config.json's logLevel to the daemon log", async () => {
+    const home = await mkdtemp(join(tmpdir(), "f-"));
+    homes.push(home);
+    const paths = factaPaths({ FACTA_HOME: home });
+    await writeFile(join(home, "config.json"), JSON.stringify({ logLevel: "error" }));
+    const child = run(home, ["daemon"]);
+    await waitForInfo(paths, child);
+    const token = (await readToken(paths)) ?? "";
+    const client = await connectDaemon({ socketPath: paths.socket, token });
+    await client.call("daemon.shutdown", {});
+    client.close();
+    expect(await child.exited).toBe(0);
+
+    // Nothing at warn or above happened, so the file may not exist at all.
+    const levels = (await readFile(paths.daemonLog, "utf8").catch(() => ""))
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => (JSON.parse(line) as { level: string }).level);
+    expect(levels.filter((level) => level === "info" || level === "debug")).toEqual([]);
   });
 
   it("exits 1 with the problem on stderr when config.json is invalid, and leaves no daemon.json", async () => {

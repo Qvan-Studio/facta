@@ -9,6 +9,7 @@ const SEGMENT_PATTERN = /^[a-z0-9._-]{1,100}$/;
 const SCHEME_PATTERN = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/i;
 const SCP_PATTERN = /^(?:[^@/:\s]+@)?[^/:\s@]+:(.+)$/;
 const MIN_SEGMENTS = 2;
+const WINDOWS_DRIVE = /^[A-Za-z]:/;
 
 /** The path part of a remote, or null for a local remote and anything that is not a URL. */
 function remotePath(url: string): string | null {
@@ -19,7 +20,9 @@ function remotePath(url: string): string | null {
     const slash = rest.indexOf("/");
     return slash === -1 ? null : rest.slice(slash + 1);
   }
-  if (url.startsWith("/") || url.startsWith(".")) return null;
+  if (url.startsWith("/") || url.startsWith(".") || url.startsWith("\\")) return null;
+  // Git reads a one-letter "host" as a Windows drive (`C:/repos/widgets.git`), so it is a local path.
+  if (WINDOWS_DRIVE.test(url)) return null;
   const scp = SCP_PATTERN.exec(url);
   return scp === null ? null : (scp[1] ?? "");
 }

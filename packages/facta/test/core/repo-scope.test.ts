@@ -32,6 +32,11 @@ describe("normalizeRemoteUrl", () => {
     "https://github.com/acme/../widgets",
     "https://github.com/acme/wi\u00e9dgets",
     "ssh://",
+    // Windows local clones: git reads a one-letter "host" as a drive letter, not scp syntax.
+    "C:/repos/widgets.git",
+    "C:\\repos\\widgets.git",
+    "c:repos/widgets",
+    "\\\\server\\share\\widgets.git",
   ])("returns null for %j", (url) => {
     expect(normalizeRemoteUrl(url)).toBeNull();
   });

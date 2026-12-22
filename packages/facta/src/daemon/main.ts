@@ -55,10 +55,12 @@ export async function runDaemon(): Promise<number> {
     paths = factaPaths();
     await ensurePrivateDir(paths.home);
     await ensurePrivateDir(paths.logsDir);
+    // Logs startup failures until config.json is read; from then on the configured level applies.
     log = createLogger({ file: paths.daemonLog, level: "info" });
-    installFatalHandlers(log);
     lock = acquireDaemonLock(paths.lock);
     const config = await loadConfig(paths);
+    log = createLogger({ file: paths.daemonLog, level: config.logLevel });
+    installFatalHandlers(log);
     const token = await ensureToken(paths);
     runtime = await wireDaemon({ paths, config, log });
     const daemon = await startDaemon({ paths, config, runtime, lock, log, daemonVersion: FACTA_VERSION, token });

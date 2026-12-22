@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { clientProof, newNonce, serverProof } from "../../src/ipc/auth.ts";
-import { connectDaemon, DaemonCallError, type DaemonClient } from "../../src/ipc/client.ts";
+import { connectDaemon, DaemonConnectionError, DaemonCallError, type DaemonClient } from "../../src/ipc/client.ts";
 import { createFrameDecoder, encodeFrame } from "../../src/ipc/framing.ts";
 import { errorResponse, JsonRpcCode, resultResponse } from "../../src/ipc/jsonrpc.ts";
 
@@ -18,15 +18,17 @@ interface Received {
 
 type Reply = (request: Received, socket: Socket, state: { serverNonce: string }) => void;
 
+interface FakeOptions { wrongProof?: boolean; mismatch?: boolean; silentHello?: boolean; badHello?: boolean; onMethod?: Reply }
+
 /** A scripted daemon: answers hello (optionally with a wrong proof), authenticate, then `onMethod`. */
 class FakeDaemon {
   readonly received: Received[] = [];
   private server: Server | undefined;
   private dir = "";
   socketPath = "";
-  private readonly options: { wrongProof?: boolean; mismatch?: boolean; onMethod?: Reply };
+  private readonly options: FakeOptions;
 
-  constructor(options: { wrongProof?: boolean; mismatch?: boolean; onMethod?: Reply } = {}) {
+  constructor(options: FakeOptions = {}) {
     this.options = options;
   }
 
@@ -58,6 +60,11 @@ class FakeDaemon {
 
   private reply(request: Received, socket: Socket, state: { serverNonce: string }): void {
     if (request.method === "hello") {
+      if (this.options.silentHello) return; // accepts the connection, never answers
+      if (this.options.badHello) {
+        socket.write(encodeFrame(resultResponse(request.id, { unexpected: true })));
+        return;
+      }
       if (this.options.mismatch) {
         socket.write(encodeFrame(errorResponse(request.id, JsonRpcCode.protocolMismatch, "Run `facta upgrade`.", { daemonProtocolVersion: "2.0" })));
         return;
@@ -175,6 +182,19 @@ describe("connectDaemon", () => {
     const client = await connect(daemon);
     await expect(client.call("daemon.status", {})).rejects.toThrow(/closed/);
     await expect(client.call("daemon.status", {})).rejects.toThrow(/closed/);
+  });
+
+  it("gives up with DaemonConnectionError when the server never answers hello", async () => {
+    const daemon = await fake({ silentHello: true });
+    await expect(connectDaemon({ socketPath: daemon.socketPath, token: TOKEN, handshakeTimeoutMs: 50 })).rejects.toBeInstanceOf(
+      DaemonConnectionError,
+    );
+  });
+
+  it("rejects a malformed hello reply with DaemonConnectionError, not a ZodError", async () => {
+    const daemon = await fake({ badHello: true });
+    await expect(connectDaemon({ socketPath: daemon.socketPath, token: TOKEN })).rejects.toBeInstanceOf(DaemonConnectionError);
+    expect(daemon.received.map((r) => r.method)).toEqual(["hello"]);
   });
 
   it("rejects when nothing listens on the socket", async () => {
