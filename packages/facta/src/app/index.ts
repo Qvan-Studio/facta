@@ -11,6 +11,7 @@ export * from "./history.ts";
 export * from "./limits.ts";
 export * from "./memory-service.ts";
 export * from "./pin.ts";
+export * from "./prompt-recall.ts";
 export * from "./prune.ts";
 export * from "./recall.ts";
 export * from "./remember.ts";

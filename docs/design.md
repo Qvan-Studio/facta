@@ -251,7 +251,11 @@ however many agent tools are open.
     on macOS and Linux it gets its own session; on Windows, where agent tools end the shim's whole
     process tree, the shim runs `facta daemon --detach`, which starts the daemon in a second
     process and exits. Hooks fail open: if the daemon is unreachable they do nothing and the agent
-    keeps working.
+    keeps working. They never start it, and before sending the token they check that the pid in
+    `daemon.json` is a live process of the same user, because the file survives a crash and the
+    port may then belong to someone else.
+  - At session end a hook hands the daemon the transcript's path, never its content. The daemon
+    takes it only from a repository with a remote, and drops it while extraction is off.
   - Shim and daemon exchange a protocol version on connect. The daemon accepts any shim with the
     same protocol major version. Otherwise the shim gets an error telling the user to run
     `facta upgrade`.
@@ -603,6 +607,10 @@ and "forget means forget".
   a margin over the next-best candidate, because a single absolute threshold is not expected to
   separate true matches from coincidental ones. These numbers are starting values. They are recalibrated on the
   local embedder against the eval before any release.
+- **Per-prompt hook.** Selection uses vector similarity only: no keyword fallback. A memory the
+  session was already shown (at its start or by an earlier prompt) is dropped after selection, so
+  no weaker one takes its place. An answer that misses the daemon's deadline is dropped, and
+  nothing is marked surfaced or remembered for the session.
 - **Embedding synced ops.** `transact` writes FTS rows immediately. Vectors come from an embed
   queue that runs after commit, so a transaction never waits on the model. Keyword recall finds a
   just-synced memory before its vector exists. `facta status` shows the indexing backlog.

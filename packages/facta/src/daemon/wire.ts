@@ -7,6 +7,7 @@ import type { Clock, Embedder, Store } from "../core/ports/index.ts";
 import type { FactaConfig } from "../home/config.ts";
 import { loadOrCreateDeviceIdentity } from "../home/identity.ts";
 import type { FactaPaths } from "../home/paths.ts";
+import { disabledHandoff, type TranscriptHandoff } from "./extraction-handoff.ts";
 import type { Logger } from "./log.ts";
 
 /*
@@ -19,6 +20,8 @@ export { acquireProcessLock as acquireDaemonLock, LockHeldError, type ProcessLoc
 export interface DaemonRuntime {
   services: MemoryService;
   deps: AppDeps;
+  /** Where finished transcripts go; disabled until extraction (#24). */
+  handoff: TranscriptHandoff;
   /** Versions still waiting for a vector of the active embedder. */
   embedBacklog(): Promise<number>;
   /** Loads the model. Never awaited before listening. */
@@ -65,6 +68,7 @@ export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
   return {
     services: createMemoryService(deps),
     deps,
+    handoff: disabledHandoff,
     embedBacklog: () => store.vectors.backlog(embedder.fingerprint),
     warmUp: async () => {
       if ("warmUp" in embedder && typeof embedder.warmUp === "function") await embedder.warmUp();
