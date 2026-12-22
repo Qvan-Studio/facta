@@ -74,6 +74,11 @@ describe("compareToBaseline", () => {
     expect(result.failures.join("\n")).toContain("re-record it with --write-baseline");
   });
 
+  it("does not judge the machine the report came from", () => {
+    const environment = { platform: "other", arch: "arm64", cpuModel: "x", cpuCount: 1, totalMemoryBytes: 1, node: "v0", runnerOs: null };
+    expect(compareToBaseline({ ...makeReport("test", 0.6, 0.5), environment }, baseline, FINGERPRINT).ok).toBe(true);
+  });
+
   it("fails a report that is not the test split", () => {
     const result = compareToBaseline(makeReport("dev", 0.6, 0.5), baseline, FINGERPRINT);
     expect(result.ok).toBe(false);

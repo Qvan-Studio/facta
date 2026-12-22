@@ -22,6 +22,16 @@ let dir = "";
 beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), "facta-eval-test-"))));
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+const ENVIRONMENT = {
+  platform: "linux",
+  arch: "x64",
+  cpuModel: "made-up cpu",
+  cpuCount: 4,
+  totalMemoryBytes: 1,
+  node: "v24.0.0",
+  runnerOs: null,
+};
+
 function harness(found: boolean, fingerprint: string | null = "fake|768") {
   const state = { loads: 0, closes: 0, logs: [] as string[] };
   const backend: EvalBackend = {
@@ -46,6 +56,7 @@ function harness(found: boolean, fingerprint: string | null = "fake|768") {
       excludedAbstention: 0,
     },
     gitSha: "abc",
+    environment: ENVIRONMENT,
     deriveMs: 0,
     log: (line) => void state.logs.push(line),
   };
@@ -97,15 +108,34 @@ describe("--check-baseline", () => {
     expect(readFileSync(summaryFile, "utf8")).toContain("| recallAt5 |");
   });
 
-  it.each([
-    ["missing", null],
-    ["not a baseline", "{}"],
-  ])("writes the report before failing on a baseline that is %s", async (_what, content) => {
+  it("writes the report before failing on a file that is not a baseline", async () => {
     const checkBaseline = join(dir, "bad.json");
-    if (content !== null) writeFileSync(checkBaseline, content);
+    writeFileSync(checkBaseline, "{}");
     const outPath = join(dir, "kept.json");
     await expect(runEvalCommand(options({ checkBaseline, outPath }), harness(true).deps)).rejects.toThrow();
     expect(read(outPath).split?.name).toBe("test");
+  });
+
+  it("without a baseline file, fails saying so and leaves this run's baseline next to the report", async () => {
+    const checkBaseline = join(dir, "baseline.json");
+    const outPath = join(dir, "eval-fake.json");
+    const summaryFile = join(dir, "summary.md");
+    const { deps, state } = harness(true);
+    expect(await runEvalCommand(options({ checkBaseline, outPath, summaryFile }), deps)).toBe(1);
+    expect(state).toMatchObject({ loads: 1, closes: 1 });
+    expect(read(outPath).split?.name).toBe("test");
+    const candidate = join(dir, "eval-fake-baseline.json");
+    expect(baselineSchema.parse(JSON.parse(readFileSync(candidate, "utf8"))).metrics.dev.queries).toBe(4);
+    for (const text of [state.logs.join("\n"), readFileSync(summaryFile, "utf8")]) {
+      expect(text).toContain(`No baseline at ${checkBaseline}`);
+      expect(text).toContain("eval-fake-baseline.json");
+    }
+  });
+
+  it("records the machine it ran on in the report", async () => {
+    const outPath = join(dir, "env.json");
+    await runEvalCommand(options({ outPath }), harness(true).deps);
+    expect((JSON.parse(readFileSync(outPath, "utf8")) as { environment?: unknown }).environment).toEqual(ENVIRONMENT);
   });
 
   it("refuses a split other than test before loading anything", async () => {

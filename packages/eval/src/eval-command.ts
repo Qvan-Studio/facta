@@ -20,6 +20,7 @@ export interface EvalCommandDeps {
   readonly dataset: EvalDataset; // every query; the split is selected here
   readonly meta: DatasetMeta;
   readonly gitSha: string | null;
+  readonly environment: NonNullable<EvalReport["environment"]>;
   readonly deriveMs: number;
   readonly log: (line: string) => void;
 }
@@ -39,12 +40,19 @@ async function runSplit(name: string, backend: EvalBackend, options: EvalCommand
   return runEval(backend, dataset, deps.meta, {
     perQuery: options.perQuery,
     gitSha: deps.gitSha,
+    environment: deps.environment,
     deriveMs: deps.deriveMs,
     ...(split === undefined ? {} : { split }),
   });
 }
 
-/** Writes the report and the summary. Done before any baseline step can fail, so CI keeps both. */
+interface Run {
+  readonly backend: EvalBackend;
+  readonly shared: EvalBackend;
+  readonly release: () => Promise<void>;
+}
+
+/** Writes the report and the summary. */
 async function publish(report: EvalReport, path: string, options: EvalCommandOptions, deps: EvalCommandDeps): Promise<void> {
   await writeReport(report, path);
   const markdown = renderMarkdown(report);
@@ -72,38 +80,54 @@ function fingerprintOf(backend: EvalBackend): string {
   return backend.fingerprint;
 }
 
-async function writeBaseline(path: string, options: EvalCommandOptions, deps: EvalCommandDeps): Promise<number> {
-  const backend = await deps.createBackend();
-  const { shared, release } = keepLoaded(backend);
+/** Runs the dev split on the same load and writes the baseline of this run to `path`. */
+async function recordBaseline(path: string, test: EvalReport, run: Run, options: EvalCommandOptions, deps: EvalCommandDeps) {
+  const dev = await runSplit("dev", run.shared, options, deps);
+  await publish(dev, options.outPath.replace(/(\.json)?$/, "-dev.json"), options, deps);
+  await writeFile(path, `${JSON.stringify(toBaseline(test, dev, fingerprintOf(run.backend)), null, 2)}\n`, "utf8");
+  deps.log(`Baseline written to ${path}`);
+}
+
+function say(text: string, options: EvalCommandOptions, deps: EvalCommandDeps): void {
+  deps.log(text);
+  if (options.summaryFile !== undefined) appendSummary(options.summaryFile, text);
+}
+
+async function readIfPresent(path: string): Promise<string | null> {
   try {
-    const test = await runSplit("test", shared, options, deps);
-    await publish(test, options.outPath, options, deps);
-    const dev = await runSplit("dev", shared, options, deps);
-    await publish(dev, options.outPath.replace(/(\.json)?$/, "-dev.json"), options, deps);
-    await writeFile(path, `${JSON.stringify(toBaseline(test, dev, fingerprintOf(backend)), null, 2)}\n`, "utf8");
-    deps.log(`Baseline written to ${path}`);
-    return 0;
-  } finally {
-    await release();
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
   }
 }
 
-async function checkAgainst(path: string, report: EvalReport, fingerprint: string, options: EvalCommandOptions, deps: EvalCommandDeps): Promise<number> {
-  const baseline = baselineSchema.parse(JSON.parse(await readFile(path, "utf8")));
-  const comparison = compareToBaseline(report, baseline, fingerprint);
-  const table = renderComparison(comparison);
-  deps.log(table);
-  if (options.summaryFile !== undefined) appendSummary(options.summaryFile, table);
+/** Without a baseline the gate fails, but leaves what this machine would record (CI uploads it). */
+async function checkAgainst(path: string, report: EvalReport, run: Run, options: EvalCommandOptions, deps: EvalCommandDeps): Promise<number> {
+  const stored = await readIfPresent(path);
+  if (stored === null) {
+    const candidate = options.outPath.replace(/(\.json)?$/, "-baseline.json");
+    await recordBaseline(candidate, report, run, options, deps);
+    say(`No baseline at ${path}, so nothing was compared. This run's baseline is in ${candidate}; record it on the CI runner (packages/eval/README.md).`, options, deps);
+    return 1;
+  }
+  const comparison = compareToBaseline(report, baselineSchema.parse(JSON.parse(stored)), fingerprintOf(run.backend));
+  say(renderComparison(comparison), options, deps);
   return comparison.ok ? 0 : 1;
 }
 
-/** Returns the exit code. */
+/** Returns the exit code. The report is written before any baseline step can fail. */
 export async function runEvalCommand(options: EvalCommandOptions, deps: EvalCommandDeps): Promise<number> {
   checkBaselineFlags(options);
-  if (options.writeBaseline !== undefined) return writeBaseline(options.writeBaseline, options, deps);
   const backend = await deps.createBackend();
-  const report = await runSplit(options.split, backend, options, deps);
-  await publish(report, options.outPath, options, deps);
-  if (options.checkBaseline === undefined) return 0;
-  return checkAgainst(options.checkBaseline, report, fingerprintOf(backend), options, deps);
+  const run: Run = { backend, ...keepLoaded(backend) };
+  try {
+    const report = await runSplit(options.split, run.shared, options, deps);
+    await publish(report, options.outPath, options, deps);
+    if (options.writeBaseline !== undefined) await recordBaseline(options.writeBaseline, report, run, options, deps);
+    if (options.checkBaseline === undefined) return 0;
+    return await checkAgainst(options.checkBaseline, report, run, options, deps);
+  } finally {
+    await run.release();
+  }
 }

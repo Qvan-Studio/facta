@@ -6,6 +6,7 @@ import { loadRawInstances } from "../longmemeval/load.ts";
 import { LONGMEMEVAL_DATASET_NAME, LONGMEMEVAL_FILE, LONGMEMEVAL_REVISION } from "../longmemeval/source.ts";
 import { checkBaselineFlags, runEvalCommand } from "../eval-command.ts";
 import { selectSplit } from "../split.ts";
+import { readEnvironment } from "./bench-env.ts";
 import { fetchDataset, PACKAGE_ROOT, parseIntegerFlag, resolveGitSha } from "./common.ts";
 
 async function main(): Promise<void> {
@@ -62,6 +63,7 @@ async function main(): Promise<void> {
         excludedAbstention: derived.excludedAbstention,
       },
       gitSha: resolveGitSha(),
+      environment: readEnvironment(process.env),
       deriveMs,
       log: (line) => console.log(line),
     },
