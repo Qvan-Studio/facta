@@ -12,6 +12,7 @@
     "test:property": "FC_PROFILE=property vitest run packages/facta/test/property",
     "depcruise": "depcruise packages --config .dependency-cruiser.cjs",
     "eval": "bun run --cwd packages/eval eval",
+    "eval:fetch": "bun run --cwd packages/eval eval:fetch",
     "bench": "bun run --cwd packages/eval bench"
   },
   "devDependencies": {

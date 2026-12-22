@@ -13,10 +13,12 @@
     }
   },
   "scripts": {
-    "eval": "echo \"not implemented yet\" && exit 1",
+    "eval": "node --conditions=facta-source --max-old-space-size=6144 src/cli/eval.ts",
+    "eval:fetch": "node --conditions=facta-source src/cli/fetch-longmemeval.ts",
     "bench": "node --conditions=facta-source src/cli/bench.ts"
   },
   "dependencies": {
+    "zod": "4.6.7",
     "@qvan-studio/facta": "workspace:*"
   }
 }
