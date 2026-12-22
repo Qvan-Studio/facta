@@ -186,6 +186,22 @@ describe("connectDaemon", () => {
     await expect(client.call("daemon.status", {})).rejects.toThrow(/closed/);
   });
 
+  it("reports `closed` once the connection is gone, and not before", async () => {
+    const daemon = await fake({ onMethod: (_request, socket) => socket.destroy() });
+    const client = await connect(daemon);
+    expect(client.closed).toBe(false);
+    await client.call("daemon.status", {}).catch(() => undefined);
+    expect(client.closed).toBe(true);
+  });
+
+  it("reports `closed` after close()", async () => {
+    const daemon = await fake();
+    const client = await connect(daemon);
+    client.close();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(client.closed).toBe(true);
+  });
+
   it("gives up with DaemonConnectionError when the server never answers hello", async () => {
     const daemon = await fake({ silentHello: true });
     await expect(connectDaemon({ socketPath: daemon.socketPath, token: TOKEN, handshakeTimeoutMs: 50 })).rejects.toBeInstanceOf(

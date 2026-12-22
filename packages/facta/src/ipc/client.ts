@@ -62,6 +62,8 @@ function parseReply<T>(schema: { safeParse(v: unknown): { success: true; data: T
 export interface DaemonClient {
   call<M extends MethodName>(method: M, params: MethodParams<M>): Promise<MethodResult<M>>;
   close(): void;
+  /** True once the socket has failed or closed; later calls reject. Callers reconnect instead of reusing it. */
+  readonly closed: boolean;
 }
 
 interface Pending {
@@ -90,6 +92,10 @@ class Transport {
       this.pending.set(id, { resolve, reject });
       this.socket.write(encodeFrame({ jsonrpc: "2.0", id, method, params }));
     });
+  }
+
+  get isClosed(): boolean {
+    return this.failure !== null;
   }
 
   close(): void {
@@ -197,5 +203,8 @@ export async function connectDaemon(options: ConnectOptions): Promise<DaemonClie
       return parsed.data as MethodResult<typeof method>;
     },
     close: () => transport.close(),
+    get closed() {
+      return transport.isClosed;
+    },
   };
 }
