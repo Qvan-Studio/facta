@@ -32,12 +32,12 @@ describe("startDaemon", () => {
     return client;
   }
 
-  it("writes daemon.json with the pid and a null httpPort once it listens", async () => {
+  it("writes daemon.json with the pid and the HTTP port once it listens", async () => {
     const daemon = await start();
     const info = JSON.parse(await readFile(daemon.paths.daemonInfo, "utf8")) as Record<string, unknown>;
     expect(info).toMatchObject({
       pid: process.pid,
-      httpPort: null,
+      httpPort: daemon.httpPort,
       protocolVersion: "1.0",
       daemonVersion: "0.1.0",
       socketPath: daemon.socketPath,
@@ -74,7 +74,7 @@ describe("startDaemon", () => {
     const daemon = await start();
     const client = await connect(daemon);
     const status = await client.call("daemon.status", {});
-    expect(status).toMatchObject({ pid: process.pid, httpPort: null, embedBacklog: expect.any(Number) as number });
+    expect(status).toMatchObject({ pid: process.pid, httpPort: daemon.httpPort, embedBacklog: expect.any(Number) as number });
     expect(status.deviceId).toHaveLength(43);
   });
 

@@ -6,11 +6,12 @@ import { startEmbedWorker, type EmbedWorker } from "./embed-worker.ts";
 import { buildMethodHandlers } from "./ipc/handlers.ts";
 import { createIpcServer } from "./ipc/server.ts";
 import { SHUTDOWN_GRACE_MS, SHUTDOWN_HARD_MS } from "./limits.ts";
-import type { Listener } from "./listener.ts";
+import type { Listener, ListenerEnv, ListenerFactory } from "./listener.ts";
 import type { Logger } from "./log.ts";
+import { resolveRequestScopes } from "./scope-context.ts";
 import type { DaemonRuntime, ProcessLock } from "./wire.ts";
 
-export type { Listener } from "./listener.ts";
+export type { Listener, ListenerEnv, ListenerFactory } from "./listener.ts";
 
 export interface StartDaemonOptions {
   paths: FactaPaths;
@@ -113,7 +114,7 @@ async function startListeners(listeners: readonly Listener[], started: Listener[
   return httpPort;
 }
 
-export async function startDaemon(opts: StartDaemonOptions, extraListeners: Listener[] = []): Promise<RunningDaemon> {
+export async function startDaemon(opts: StartDaemonOptions, extraListeners: Array<Listener | ListenerFactory> = []): Promise<RunningDaemon> {
   const { paths, runtime, log, daemonVersion } = opts;
   const protocolVersion = opts.protocolVersion ?? IPC_PROTOCOL_VERSION;
   const startedAt = new Date().toISOString();
@@ -147,8 +148,21 @@ export async function startDaemon(opts: StartDaemonOptions, extraListeners: List
   });
   const ipc = createIpcServer({ paths, token: opts.token, handlers, log, daemonVersion, protocolVersion });
 
+  const env: ListenerEnv = {
+    services: runtime.services,
+    resolveRequestScopes,
+    config: opts.config,
+    log,
+    embedWorker,
+    runtime,
+    daemonVersion,
+    protocolVersion,
+    paths,
+    token: opts.token,
+  };
+  const extras = extraListeners.map((entry) => (typeof entry === "function" ? entry(env) : entry));
   try {
-    httpPort = await startListeners([ipc, ...extraListeners], started);
+    httpPort = await startListeners([ipc, ...extras], started);
     await writeDaemonInfo(paths, {
       pid: process.pid,
       httpPort,
