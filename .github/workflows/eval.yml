@@ -15,7 +15,7 @@ jobs:
   eval:
     name: eval
     runs-on: ubuntu-latest
-    timeout-minutes: 45 # embeds 10,000 memories; the whole job took 15 minutes on ubuntu-latest
+    timeout-minutes: 90 # embeds 10,000 memories: 12 to 43 minutes, depending on the runner's CPU
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
