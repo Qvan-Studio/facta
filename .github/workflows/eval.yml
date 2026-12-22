@@ -10,12 +10,12 @@ concurrency:
   group: eval-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # Reports only: nothing is compared with a baseline yet, so this is not a required check.
-  # GitHub-hosted runners only.
+  # Fails when recall@5 or MRR on the test split drop below packages/eval/baseline.json, which is
+  # recorded on this runner type (packages/eval/README.md). GitHub-hosted runners only.
   eval:
     name: eval
     runs-on: ubuntu-latest
-    timeout-minutes: 90 # embeds 10,000 memories on 4 vCPUs: 40 to 65 minutes by estimate
+    timeout-minutes: 45 # embeds 10,000 memories; the whole job took 15 minutes on ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,14 +35,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/facta-eval-cache
           key: longmemeval-${{ hashFiles('packages/eval/src/longmemeval/source.ts') }}
-      # Dev split only until #19 records the baseline: test-split numbers stay unseen until then.
-      - name: Recall eval (dev split)
+      # The report is written before the check can fail. The path is resolved from packages/eval.
+      - name: Recall eval (test split, against the baseline)
         # Step-level env: the `runner` context is not available in a job's `env`.
         env:
           FACTA_HOME: ${{ runner.temp }}/facta-home
           FACTA_EVAL_CACHE: ${{ runner.temp }}/facta-eval-cache
-        run: bun run eval -- --backend facta-sqlite-onnx --split dev --summary-file "$GITHUB_STEP_SUMMARY"
+        run: bun run eval -- --backend facta-sqlite-onnx --split test --check-baseline baseline.json --summary-file "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() # a failed check is when the numbers are needed
         with:
           name: eval-report
           path: packages/eval/out/eval-*.json
