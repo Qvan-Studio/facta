@@ -98,6 +98,10 @@ function buildQueries(kept: readonly RawInstance[]): EvalQuery[] {
           turn.has_answer === true ? [`${instance.haystack_session_ids[i] as string}#${turnIndex}`] : [],
         ),
       );
+      // A query with nothing to find would score 0 and drag the means down silently.
+      if (relevant.length === 0) {
+        throw new Error(`Instance ${instance.question_id}: no has_answer turn, so the query has no relevant memory`);
+      }
       return {
         text: instance.question,
         scopes: [GLOBAL_SCOPE],

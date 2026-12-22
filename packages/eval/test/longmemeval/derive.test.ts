@@ -76,6 +76,20 @@ describe("buildEvalDataset", () => {
     expect(a.derivedSha256).not.toBe(c.derivedSha256);
   });
 
+  it("throws when a kept question has no evidence turn, instead of scoring it 0", () => {
+    const stripped = raw.map((instance) =>
+      instance.question_id === "q1"
+        ? {
+            ...instance,
+            haystack_sessions: instance.haystack_sessions.map((turns) =>
+              turns.map(({ role, content }) => ({ role, content })),
+            ),
+          }
+        : instance,
+    );
+    expect(() => buildEvalDataset(stripped, { seed: 1, targetSize: 11 })).toThrow(/q1.*no has_answer/);
+  });
+
   it("throws when the target size exceeds the available candidates", () => {
     expect(() => buildEvalDataset(raw, { seed: 1, targetSize: 13 })).toThrow(/not enough/i);
   });
