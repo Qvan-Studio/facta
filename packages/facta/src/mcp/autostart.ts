@@ -14,6 +14,8 @@ import { FACTA_VERSION } from "../ipc/version.ts";
 export const AUTOSTART_TIMEOUT_MS = 5_000;
 export const AUTOSTART_POLL_MS = 100;
 export const SPAWN_LOCK_STALE_MS = 10_000;
+/** A daemon that lost the lock to a stopping one has exited, so start it again; an extra one exits on the same lock. */
+export const RESPAWN_MS = 1_000;
 
 const SPAWN_LOCK_FILE = "daemon.spawn.lock";
 const UNREACHABLE_CODES = ["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE"] as const;
@@ -175,6 +177,30 @@ async function connectOrFindNothing({ connect, deadline, pollMs, sleep, now, log
   }
 }
 
+interface StartPhase extends FirstPhase {
+  /** Null when another shim or the service manager starts the daemon. */
+  spawnDaemon: (() => void) | null;
+}
+
+/** Polls until the daemon answers, starting it again every RESPAWN_MS. The caller has just started it. */
+async function pollUntilUp({ connect, deadline, pollMs, sleep, now, logPath, signal, spawnDaemon }: StartPhase): Promise<DaemonClient> {
+  let spawnedAt = now();
+  while (now() < deadline) {
+    await pause(pollMs, sleep, signal);
+    try {
+      return await connect();
+    } catch (error) {
+      if (error instanceof DaemonCallError || error instanceof SetupRequiredError || !(error instanceof Error)) throw error;
+    }
+    if (spawnDaemon !== null && now() - spawnedAt >= RESPAWN_MS && now() < deadline) {
+      assertRunning(signal);
+      spawnedAt = now();
+      spawnDaemon();
+    }
+  }
+  throw new DaemonUnavailableError(logPath);
+}
+
 /** Connects, starting the daemon first when nothing is listening. */
 export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<DaemonClient> {
   const { paths, connect } = opts;
@@ -182,8 +208,8 @@ export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<DaemonCli
   const pollMs = opts.pollMs ?? AUTOSTART_POLL_MS;
   const sleep = opts.sleep ?? realSleep;
   const now = opts.now ?? Date.now;
-  const deadline = now() + timeoutMs;
-  const client = await connectOrFindNothing({ connect, deadline, pollMs, sleep, now, logPath: paths.daemonLog, signal: opts.signal });
+  const phase: FirstPhase = { connect, deadline: now() + timeoutMs, pollMs, sleep, now, logPath: paths.daemonLog, signal: opts.signal };
+  const client = await connectOrFindNothing(phase);
   if (client !== null) return client;
 
   const lockPath = join(paths.home, SPAWN_LOCK_FILE);
@@ -193,17 +219,10 @@ export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<DaemonCli
     if (!((await opts.startService?.()) ?? false)) {
       assertRunning(opts.signal);
       releaseLock = holdSpawnLock(lockPath, opts.signal);
-      if (releaseLock !== null) (opts.spawnDaemon ?? (() => spawnDetachedDaemon(paths)))();
     }
-    while (now() < deadline) {
-      await pause(pollMs, sleep, opts.signal);
-      try {
-        return await connect();
-      } catch (error) {
-        if (error instanceof DaemonCallError || error instanceof SetupRequiredError || !(error instanceof Error)) throw error;
-      }
-    }
-    throw new DaemonUnavailableError(paths.daemonLog);
+    const spawnDaemon = releaseLock === null ? null : (opts.spawnDaemon ?? (() => spawnDetachedDaemon(paths)));
+    spawnDaemon?.();
+    return await pollUntilUp({ ...phase, spawnDaemon });
   } finally {
     releaseLock?.();
   }

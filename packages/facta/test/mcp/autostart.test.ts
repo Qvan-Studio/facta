@@ -155,7 +155,8 @@ describe("ensureDaemon while the old daemon is stopping", () => {
           spawns += 1;
           daemon = startTestDaemon({ home });
         },
-        timeoutMs: 20_000,
+        // A frozen clock: a slow daemon start must not count as one that lost the lock and is started again.
+        now: () => 0,
         pollMs: 20,
       });
       expect((await client.call("daemon.status", {})).pid).toBe(process.pid);
@@ -264,7 +265,7 @@ describe("ensureDaemon", () => {
     const error = await ensureDaemon({ ...options, timeoutMs: 5_000, pollMs: 100 }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(DaemonUnavailableError);
     expect((error as Error).message).toContain(paths.daemonLog);
-    expect(state.spawns).toBe(1);
+    expect(state.spawns).toBe(5); // once a second: see autostart-respawn.test.ts
     expect(state.clock).toBeGreaterThanOrEqual(5_000);
     expect(await stat(join(home, "daemon.spawn.lock")).catch(() => null)).toBeNull();
   });
