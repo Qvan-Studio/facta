@@ -79,6 +79,12 @@ describe("runEval", () => {
     expect(seen.map((q) => Object.keys(q).sort())).toEqual([["now", "scopes", "text"], ["now", "scopes", "text"]]);
   });
 
+  it("records the split it is given, and no split otherwise", async () => {
+    const split = { version: "v1", name: "dev", queries: 2, idsSha256: "i" } as const;
+    expect((await runEval(fake(), dataset, meta, { split })).split).toEqual(split);
+    expect("split" in (await runEval(fake(), dataset, meta))).toBe(false);
+  });
+
   it("adds per-query detail with evalIds on request", async () => {
     const backend = fake({ results: { one: ["b-e1"], two: [] } });
     const report = await runEval(backend, dataset, meta, { perQuery: true });

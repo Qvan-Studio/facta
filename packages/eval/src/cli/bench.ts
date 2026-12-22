@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -7,6 +7,7 @@ import { BENCH_CORPUS_SIZE, BENCH_DIMS, BENCH_NOW, BENCH_SEED } from "../bench/b
 import { generateCorpus } from "../bench/corpus.ts";
 import { buildReport, evaluateBudgets, renderMarkdown } from "../bench/report.ts";
 import { BenchHarnessError, benchEmbed, benchSearch } from "../bench/run-bench.ts";
+import { appendSummary } from "../report-io.ts";
 import { readEnvironment, readGitSha } from "./bench-env.ts";
 
 const OUT_DIR = fileURLToPath(new URL("../../out/", import.meta.url));
@@ -68,7 +69,7 @@ async function main(): Promise<number> {
   const markdown = renderMarkdown(report);
   console.log(markdown);
   console.log(`report: ${path.relative(process.cwd(), outPath) || outPath}`);
-  if (values["summary-file"] !== undefined) appendFileSync(values["summary-file"], `${markdown}\n`);
+  if (values["summary-file"] !== undefined) appendSummary(values["summary-file"], markdown);
 
   const verdict = evaluateBudgets(report);
   if (!verdict.ok) {

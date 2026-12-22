@@ -1,6 +1,7 @@
 import type { EvalBackend, EvalDataset, EvalQuery } from "./backend.ts";
 import { RECALL_K, SEARCH_K, scoreQuery, summarize, summarizeByType, type QueryScores } from "./metrics.ts";
 import type { DatasetMeta, EvalReport } from "./report.ts";
+import type { SplitMeta } from "./split.ts";
 
 export interface RunOptions {
   perQuery?: boolean;
@@ -8,6 +9,8 @@ export interface RunOptions {
   gitSha?: string | null;
   /** How long derivation took, measured by the caller. */
   deriveMs?: number;
+  /** Set when `dataset.queries` is one half of the split; `meta` still describes the whole dataset. */
+  split?: SplitMeta;
 }
 
 /** A backend broke the contract. Never turned into a zero score. */
@@ -95,6 +98,7 @@ export async function runEval(
       dataset: meta,
       backend: { name: backend.name },
       params: { recallK: RECALL_K, searchK: SEARCH_K },
+      ...(options.split === undefined ? {} : { split: options.split }),
       metrics: {
         overall: summarize(results.map((r) => r.scores)),
         byQuestionType: summarizeByType(results.map((r) => ({ questionType: r.query.questionType, scores: r.scores }))),

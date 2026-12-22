@@ -5,6 +5,7 @@ export { createBm25Backend, type Bm25Options } from "./backends/bm25.ts";
 export { RECALL_K, SEARCH_K, scoreQuery, summarize, type MetricSummary, type QueryScores } from "./metrics.ts";
 export type { DatasetMeta, EvalReport } from "./report.ts";
 export { EvalHarnessError, runEval, type RunOptions } from "./run.ts";
+export { SPLIT_VERSION, splitQueries, type SplitMeta } from "./split.ts";
 
 // Latency bench (#5). Its k is exported as BENCH_SEARCH_K so it does not collide with the eval's SEARCH_K.
 export {

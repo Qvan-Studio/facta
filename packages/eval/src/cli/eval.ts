@@ -5,8 +5,9 @@ import { buildEvalDataset, DEFAULT_SEED, TARGET_SIZE } from "../longmemeval/deri
 import { loadRawInstances } from "../longmemeval/load.ts";
 import { LONGMEMEVAL_DATASET_NAME, LONGMEMEVAL_FILE, LONGMEMEVAL_REVISION } from "../longmemeval/source.ts";
 import { renderMarkdown } from "../report.ts";
-import { writeReport } from "../report-io.ts";
+import { appendSummary, writeReport } from "../report-io.ts";
 import { runEval } from "../run.ts";
+import { selectSplit } from "../split.ts";
 import { fetchDataset, PACKAGE_ROOT, parseIntegerFlag, resolveGitSha } from "./common.ts";
 
 async function main(): Promise<void> {
@@ -17,6 +18,8 @@ async function main(): Promise<void> {
       size: { type: "string" },
       out: { type: "string" },
       "per-query": { type: "boolean", default: false },
+      split: { type: "string", default: "all" },
+      "summary-file": { type: "string" },
     },
     strict: true,
     allowPositionals: false,
@@ -34,26 +37,29 @@ async function main(): Promise<void> {
   const deriveStart = performance.now();
   const derived = buildEvalDataset(await loadRawInstances(filePath), { seed, targetSize: size });
   const deriveMs = performance.now() - deriveStart;
+  const { dataset, split } = selectSplit(derived.dataset, values.split);
 
   const report = await runEval(
     await createBackend(),
-    derived.dataset,
+    dataset,
     {
       name: LONGMEMEVAL_DATASET_NAME,
       revision: LONGMEMEVAL_REVISION,
       fileSha256: LONGMEMEVAL_FILE.sha256, // verified by fetchDataset
       derivedSha256: derived.derivedSha256,
       seed,
-      memories: derived.dataset.memories.length,
+      memories: dataset.memories.length,
       evidenceMemories: derived.evidenceMemories,
       queries: derived.dataset.queries.length,
       excludedAbstention: derived.excludedAbstention,
     },
-    { perQuery: values["per-query"] === true, gitSha: resolveGitSha(), deriveMs },
+    { perQuery: values["per-query"] === true, gitSha: resolveGitSha(), deriveMs, ...(split === undefined ? {} : { split }) },
   );
   await writeReport(report, outPath);
-  console.log(renderMarkdown(report));
+  const markdown = renderMarkdown(report);
+  console.log(markdown);
   console.log(`Report written to ${outPath}`);
+  if (values["summary-file"] !== undefined) appendSummary(values["summary-file"], markdown);
 }
 
 main().catch((error: unknown) => {
