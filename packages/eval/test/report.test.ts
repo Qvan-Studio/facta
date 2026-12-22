@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { renderMarkdown, type EvalReport } from "../src/report.ts";
-import { writeReport } from "../src/report-io.ts";
+import { appendSummary, writeReport } from "../src/report-io.ts";
 
 const summary = (n: number, v: number) => ({ queries: n, recallAt5: v, recallAnyAt5: v, recallAllAt5: v, mrr: v });
 
@@ -35,6 +35,12 @@ describe("renderMarkdown", () => {
     expect(md).toContain("| alpha | 2 | 0.5000 | 0.5000 | 0.5000 | 0.5000 |");
     expect(md).toContain("| beta | 1 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |");
     expect(md).toContain("fake");
+    expect(md).not.toContain("Split");
+  });
+
+  it("names the split when only part of the queries ran", () => {
+    const md = renderMarkdown({ ...report, split: { version: "v1", name: "dev", queries: 2, idsSha256: "i" } });
+    expect(md).toContain("Split dev (v1): 2 of 3 queries");
   });
 });
 
@@ -48,6 +54,20 @@ describe("writeReport", () => {
       expect(text.endsWith("}\n")).toBe(true);
       expect(text).toContain('\n  "schema": "facta-eval-report/v1"');
       expect(JSON.parse(text)).toEqual(report);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("appendSummary", () => {
+  it("appends to what is already there", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "facta-eval-summary-"));
+    try {
+      const path = join(dir, "summary.md");
+      appendSummary(path, "first");
+      appendSummary(path, "second");
+      expect(await readFile(path, "utf8")).toBe("first\nsecond\n");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

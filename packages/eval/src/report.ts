@@ -1,4 +1,5 @@
 import type { MetricSummary, QueryScores } from "./metrics.ts";
+import type { SplitMeta } from "./split.ts";
 
 export interface DatasetMeta {
   name: "longmemeval_s_cleaned";
@@ -19,6 +20,7 @@ export interface EvalReport {
   dataset: DatasetMeta;
   backend: { name: string };
   params: { recallK: 5; searchK: 10 };
+  split?: SplitMeta; // absent: every query ran
   metrics: { overall: MetricSummary; byQuestionType: Record<string, MetricSummary> };
   timingMs: { derive: number; bulkLoad: number; searchTotal: number; searchP95: number };
   perQuery?: { queryId: string; questionType: string; scores: QueryScores; top: string[] }[];
@@ -33,12 +35,14 @@ function row(label: string, m: MetricSummary): string {
 
 /** Short Markdown summary for stdout. The report JSON keeps the unrounded numbers. */
 export function renderMarkdown(report: EvalReport): string {
-  const { dataset, metrics } = report;
+  const { dataset, metrics, split } = report;
+  const part = split === undefined ? [] : [`Split ${split.name} (${split.version}): ${split.queries} of ${dataset.queries} queries`, ""];
   return [
     `## LongMemEval recall: ${report.backend.name}`,
     "",
     `Dataset ${dataset.name} @ ${dataset.revision} (${dataset.memories} memories, ${dataset.queries} queries, seed ${dataset.seed})`,
     "",
+    ...part,
     "| question type | queries | recall@5 | recall_any@5 | recall_all@5 | MRR |",
     "|---|---|---|---|---|---|",
     row("overall", metrics.overall),

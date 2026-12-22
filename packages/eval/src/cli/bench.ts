@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -6,7 +6,8 @@ import { BENCH_BACKENDS, BENCH_EMBEDDERS } from "../bench/backends/index.ts";
 import { BENCH_CORPUS_SIZE, BENCH_DIMS, BENCH_NOW, BENCH_SEED } from "../bench/budgets.ts";
 import { generateCorpus } from "../bench/corpus.ts";
 import { buildReport, evaluateBudgets, renderMarkdown } from "../bench/report.ts";
-import { BenchHarnessError, benchEmbed, benchSearch } from "../bench/run-bench.ts";
+import { BenchHarnessError, runBenches } from "../bench/run-bench.ts";
+import { appendSummary } from "../report-io.ts";
 import { readEnvironment, readGitSha } from "./bench-env.ts";
 
 const OUT_DIR = fileURLToPath(new URL("../../out/", import.meta.url));
@@ -45,13 +46,12 @@ async function main(): Promise<number> {
     dims: BENCH_DIMS,
     now: BENCH_NOW,
   };
-  const backend = await pick("backend", BENCH_BACKENDS, values.backend)();
-  const embedder = await pick("embedder", BENCH_EMBEDDERS, values.embedder)();
+  const createBackend = pick("backend", BENCH_BACKENDS, values.backend);
+  const createEmbedder = pick("embedder", BENCH_EMBEDDERS, values.embedder);
 
   const corpus = generateCorpus(options);
   // Sequential on purpose: never run the two benches concurrently.
-  const search = await benchSearch(backend, corpus);
-  const embed = await benchEmbed(embedder, corpus);
+  const { search, embed } = await runBenches(createBackend, createEmbedder, corpus);
   const report = buildReport({
     createdAt: new Date().toISOString(),
     gitSha: readGitSha(process.env),
@@ -62,13 +62,13 @@ async function main(): Promise<number> {
     embed,
   });
 
-  const outPath = values.out ?? path.join(OUT_DIR, `bench-${backend.name}-${embedder.name}.json`);
+  const outPath = values.out ?? path.join(OUT_DIR, `bench-${search.backend}-${embed.embedder}.json`);
   mkdirSync(path.dirname(outPath), { recursive: true });
   writeFileSync(outPath, `${JSON.stringify(report, null, 2)}\n`);
   const markdown = renderMarkdown(report);
   console.log(markdown);
   console.log(`report: ${path.relative(process.cwd(), outPath) || outPath}`);
-  if (values["summary-file"] !== undefined) appendFileSync(values["summary-file"], `${markdown}\n`);
+  if (values["summary-file"] !== undefined) appendSummary(values["summary-file"], markdown);
 
   const verdict = evaluateBudgets(report);
   if (!verdict.ok) {

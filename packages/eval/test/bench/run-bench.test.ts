@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BENCH_NOW, EMBED_WARMUP, SEARCH_ROUNDS, SEARCH_WARMUP } from "../../src/bench/budgets.ts";
 import { generateCorpus } from "../../src/bench/corpus.ts";
-import { BenchHarnessError, benchEmbed, benchSearch } from "../../src/bench/run-bench.ts";
+import { BenchHarnessError, benchEmbed, benchSearch, runBenches } from "../../src/bench/run-bench.ts";
 import type { BenchBackend, BenchEmbedder } from "../../src/bench/types.ts";
 
 const corpus = generateCorpus({ size: 30, seed: 3, dims: 4, now: BENCH_NOW });
@@ -106,5 +106,58 @@ describe("benchEmbed", () => {
     const { embedder, state } = scriptedEmbedder(fakeClock(), 3, () => 1);
     await expect(benchEmbed(embedder, corpus, fakeClock())).rejects.toBeInstanceOf(BenchHarnessError);
     expect(state.closed).toBe(1);
+  });
+});
+
+describe("an empty search result", () => {
+  it("is rejected: a search that finds nothing would look very fast", async () => {
+    const clock = fakeClock();
+    const { backend, state } = scriptedBackend(clock, () => 1, () => []);
+    await expect(benchSearch(backend, corpus, clock)).rejects.toThrow(/no ids/);
+    expect(state.closed).toBe(1);
+  });
+});
+
+describe("runBenches", () => {
+  function parts(failing: "backend" | "embedder factory" | "none") {
+    const closed = { backend: 0, embedder: 0 };
+    const backend: BenchBackend = {
+      name: "fake",
+      load: async () => {
+        if (failing === "backend") throw new Error("load failed");
+      },
+      searchAndRank: async () => [firstId],
+      close: async () => void closed.backend++,
+    };
+    const embedder: BenchEmbedder = {
+      name: "fake-embedder",
+      dims: 4,
+      embed: async () => [new Float32Array(4)],
+      close: async () => void closed.embedder++,
+    };
+    const createEmbedder = async () => {
+      if (failing === "embedder factory") throw new Error("no model");
+      return embedder;
+    };
+    return { closed, createBackend: async () => backend, createEmbedder };
+  }
+
+  it("runs both and closes both once", async () => {
+    const { closed, createBackend, createEmbedder } = parts("none");
+    const { search, embed } = await runBenches(createBackend, createEmbedder, corpus);
+    expect([search.backend, embed.embedder]).toEqual(["fake", "fake-embedder"]);
+    expect(closed).toEqual({ backend: 1, embedder: 1 });
+  });
+
+  it("closes the embedder when the search bench throws", async () => {
+    const { closed, createBackend, createEmbedder } = parts("backend");
+    await expect(runBenches(createBackend, createEmbedder, corpus)).rejects.toThrow("load failed");
+    expect(closed).toEqual({ backend: 1, embedder: 1 });
+  });
+
+  it("closes the backend when the embedder cannot be created", async () => {
+    const { closed, createBackend, createEmbedder } = parts("embedder factory");
+    await expect(runBenches(createBackend, createEmbedder, corpus)).rejects.toThrow("no model");
+    expect(closed).toEqual({ backend: 1, embedder: 0 });
   });
 });

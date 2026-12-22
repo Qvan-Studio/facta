@@ -25,8 +25,21 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile
       - run: bun run bench -- --summary-file "$GITHUB_STEP_SUMMARY"
+      - name: Restore model cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/facta-home/models
+          key: facta-model-${{ hashFiles('packages/facta/src/adapters/embedder-onnx/manifest.ts') }}
+      - name: Latency bench (SQLite store and local embedder)
+        # Step-level env: the `runner` context is not available in a job's `env`.
+        env:
+          FACTA_HOME: ${{ runner.temp }}/facta-home
+        run: >-
+          bun run bench -- --backend facta-sqlite --embedder onnx-bge-base-q8
+          --summary-file "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-report
           path: packages/eval/out/bench-*.json
+          if-no-files-found: error
           retention-days: 30

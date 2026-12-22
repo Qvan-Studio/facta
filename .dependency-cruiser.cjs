@@ -1,10 +1,10 @@
 const path = require("node:path");
 
 // Composition roots: the only non-test files allowed to import adapters (rule 3).
-// #18 appends "^packages/facta/src/eval/wire\\.ts$" in its own PR.
 const COMPOSITION_ROOTS = [
   "^packages/facta/src/daemon/wire\\.ts$",
   "^packages/facta/src/cli/wire\\.ts$",
+  "^packages/facta/src/eval/wire\\.ts$", // eval and bench composition root; never imported by the daemon or CLI
 ];
 
 // The only npm package core/** and app/** may import. Matches both a hoisted
@@ -157,6 +157,14 @@ module.exports = {
       comment: "Only daemon/wire.ts, the composition root, builds adapters.",
       from: { path: "^packages/facta/src/daemon/", pathNot: COMPOSITION_ROOTS },
       to: { path: "^packages/facta/src/adapters/" },
+    },
+    {
+      name: "eval-root-is-private",
+      severity: "error",
+      comment:
+        "src/eval/ skips dedup and redaction: only the eval and bench use it, through @qvan-studio/facta/eval.",
+      from: { path: "^packages/facta/src/(core|app|daemon|cli|mcp|hook|home|ipc)/" },
+      to: { path: "^packages/facta/src/eval/" },
     },
     {
       name: "cli-main-dynamic-commands-only", // #20

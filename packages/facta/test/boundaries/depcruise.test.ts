@@ -79,6 +79,15 @@ describe("dependency boundaries", () => {
     ["daemon-to-adapter", ["adapters-only-from-composition-roots", "daemon-no-adapters-except-wire"]],
     ["cli-main-static-command", ["cli-main-dynamic-commands-only"]],
     ["cycle", ["no-circular"]],
+    // Each layer's own allow-list rejects the import too, where it has one.
+    ["core-to-eval", ["core-imports-only-core", "eval-root-is-private"]],
+    ["app-to-eval", ["app-imports-only-core", "eval-root-is-private"]],
+    ["daemon-to-eval", ["eval-root-is-private"]],
+    ["cli-to-eval", ["eval-root-is-private"]],
+    ["mcp-to-eval", ["eval-root-is-private", "mcp-allowed-imports"]],
+    ["hook-to-eval", ["eval-root-is-private", "hook-allowed-imports"]],
+    ["home-to-eval", ["eval-root-is-private", "home-ipc-client-safe"]],
+    ["ipc-to-eval", ["eval-root-is-private", "home-ipc-client-safe"]],
     ["unresolvable", ["not-to-unresolvable"]],
   ])("fixture %s reports exactly %j", async (fixture, rules) => {
     const violations = await cruiseFixture(fixture);

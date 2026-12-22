@@ -31,6 +31,7 @@ export class BenchHarnessError extends Error {
 const defaultClock: Clock = performance;
 
 function checkSearchResult(ids: readonly string[], known: ReadonlySet<string>, k: number): void {
+  if (ids.length === 0) throw new BenchHarnessError("backend returned no ids for a query");
   if (ids.length > k) throw new BenchHarnessError(`backend returned ${ids.length} ids, more than k=${k}`);
   if (new Set(ids).size !== ids.length) throw new BenchHarnessError("backend returned duplicate ids");
   for (const id of ids) {
@@ -98,5 +99,33 @@ export async function benchEmbed(
     return { ...summarizeLatencies(samples), embedder: embedder.name, warmup: EMBED_WARMUP };
   } finally {
     await embedder.close();
+  }
+}
+
+/**
+ * Creates both parts and runs the two benches one after the other. Each bench closes its own part;
+ * this also closes the other one when a factory or the search bench throws.
+ */
+export async function runBenches(
+  createBackend: () => Promise<BenchBackend>,
+  createEmbedder: () => Promise<BenchEmbedder>,
+  corpus: BenchCorpus,
+  clock: Clock = defaultClock,
+): Promise<{ readonly search: SearchResult; readonly embed: EmbedResult }> {
+  const backend = await createBackend();
+  let embedder: BenchEmbedder;
+  try {
+    embedder = await createEmbedder();
+  } catch (error) {
+    await backend.close();
+    throw error;
+  }
+  let embedderHandedOver = false;
+  try {
+    const search = await benchSearch(backend, corpus, clock);
+    embedderHandedOver = true;
+    return { search, embed: await benchEmbed(embedder, corpus, clock) };
+  } finally {
+    if (!embedderHandedOver) await embedder.close();
   }
 }
