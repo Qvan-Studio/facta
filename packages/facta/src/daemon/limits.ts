@@ -15,3 +15,7 @@ export const DEFAULT_MAX_BODY_BYTES = 65_536;
 export const HTTP_REQUEST_TIMEOUT_MS = 10_000;
 export const HTTP_HEADERS_TIMEOUT_MS = 5_000;
 export const HTTP_KEEP_ALIVE_MS = 5_000;
+export const MIN_PROMPT_CHARS = 8;
+export const SESSION_START_DEADLINE_MS = 1_200; // under the hook's 1,500 ms budget
+export const PROMPT_DEADLINE_MS = 800; // under the hook's 1,000 ms budget
+export const TRANSCRIPT_MAX_BYTES = 209_715_200;
