@@ -1,0 +1,257 @@
+{
+  "cases": [
+    {
+      "name": "rfc8785-3.2.2-sample",
+      "input": {
+        "numbers": [
+          333333333.3333333,
+          1e+30,
+          4.5,
+          0.002,
+          1e-27
+        ],
+        "string": "€$\u000f\nA'B\"\\\\\"/",
+        "literals": [
+          null,
+          true,
+          false
+        ]
+      },
+      "expected": "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}"
+    },
+    {
+      "name": "rfc8785-3.2.3-key-sort",
+      "input": {
+        "1": "One",
+        "€": "Euro Sign",
+        "\r": "Carriage Return",
+        "דּ": "Hebrew Letter Dalet With Dagesh",
+        "😀": "Emoji: Grinning Face",
+        "": "Control",
+        "ö": "Latin Small Letter O With Diaeresis"
+      },
+      "expected": "{\"\\r\":\"Carriage Return\",\"1\":\"One\",\"\":\"Control\",\"ö\":\"Latin Small Letter O With Diaeresis\",\"€\":\"Euro Sign\",\"😀\":\"Emoji: Grinning Face\",\"דּ\":\"Hebrew Letter Dalet With Dagesh\"}"
+    },
+    {
+      "name": "empty-object",
+      "input": {},
+      "expected": "{}"
+    },
+    {
+      "name": "empty-array",
+      "input": [],
+      "expected": "[]"
+    },
+    {
+      "name": "nested-sort",
+      "input": {
+        "b": {
+          "z": 1,
+          "y": [
+            {
+              "d": 1,
+              "c": 2
+            }
+          ]
+        },
+        "a": null
+      },
+      "expected": "{\"a\":null,\"b\":{\"y\":[{\"c\":2,\"d\":1}],\"z\":1}}"
+    },
+    {
+      "name": "array-order-kept",
+      "input": [
+        3,
+        1,
+        2
+      ],
+      "expected": "[3,1,2]"
+    },
+    {
+      "name": "control-escapes",
+      "input": "\u0000\b\t\n\f\r\u001f\"\\/",
+      "expected": "\"\\u0000\\b\\t\\n\\f\\r\\u001f\\\"\\\\/\""
+    },
+    {
+      "name": "integers",
+      "input": [
+        0,
+        -1,
+        300000
+      ],
+      "expected": "[0,-1,300000]"
+    }
+  ],
+  "numbers": [
+    {
+      "name": "zero",
+      "ieeeHex": "0000000000000000",
+      "expected": "0"
+    },
+    {
+      "name": "minus-zero",
+      "ieeeHex": "8000000000000000",
+      "expected": "0"
+    },
+    {
+      "name": "min-pos",
+      "ieeeHex": "0000000000000001",
+      "expected": "5e-324"
+    },
+    {
+      "name": "min-neg",
+      "ieeeHex": "8000000000000001",
+      "expected": "-5e-324"
+    },
+    {
+      "name": "max-pos",
+      "ieeeHex": "7fefffffffffffff",
+      "expected": "1.7976931348623157e+308"
+    },
+    {
+      "name": "max-neg",
+      "ieeeHex": "ffefffffffffffff",
+      "expected": "-1.7976931348623157e+308"
+    },
+    {
+      "name": "max-pos-int",
+      "ieeeHex": "4340000000000000",
+      "expected": "9007199254740992"
+    },
+    {
+      "name": "max-neg-int",
+      "ieeeHex": "c340000000000000",
+      "expected": "-9007199254740992"
+    },
+    {
+      "name": "2-pow-68",
+      "ieeeHex": "4430000000000000",
+      "expected": "295147905179352830000"
+    },
+    {
+      "name": "9.999999999999997e+22",
+      "ieeeHex": "44b52d02c7e14af5",
+      "expected": "9.999999999999997e+22"
+    },
+    {
+      "name": "1e+23",
+      "ieeeHex": "44b52d02c7e14af6",
+      "expected": "1e+23"
+    },
+    {
+      "name": "1.0000000000000001e+23",
+      "ieeeHex": "44b52d02c7e14af7",
+      "expected": "1.0000000000000001e+23"
+    },
+    {
+      "name": "999999999999999700000",
+      "ieeeHex": "444b1ae4d6e2ef4e",
+      "expected": "999999999999999700000"
+    },
+    {
+      "name": "999999999999999900000",
+      "ieeeHex": "444b1ae4d6e2ef4f",
+      "expected": "999999999999999900000"
+    },
+    {
+      "name": "1e+21",
+      "ieeeHex": "444b1ae4d6e2ef50",
+      "expected": "1e+21"
+    },
+    {
+      "name": "9.999999999999997e-7",
+      "ieeeHex": "3eb0c6f7a0b5ed8c",
+      "expected": "9.999999999999997e-7"
+    },
+    {
+      "name": "0.000001",
+      "ieeeHex": "3eb0c6f7a0b5ed8d",
+      "expected": "0.000001"
+    },
+    {
+      "name": "333333333.3333332",
+      "ieeeHex": "41b3de4355555553",
+      "expected": "333333333.3333332"
+    },
+    {
+      "name": "333333333.33333325",
+      "ieeeHex": "41b3de4355555554",
+      "expected": "333333333.33333325"
+    },
+    {
+      "name": "333333333.3333333",
+      "ieeeHex": "41b3de4355555555",
+      "expected": "333333333.3333333"
+    },
+    {
+      "name": "333333333.3333334",
+      "ieeeHex": "41b3de4355555556",
+      "expected": "333333333.3333334"
+    },
+    {
+      "name": "333333333.33333343",
+      "ieeeHex": "41b3de4355555557",
+      "expected": "333333333.33333343"
+    },
+    {
+      "name": "-0.0000033333333333333333",
+      "ieeeHex": "becbf647612f3696",
+      "expected": "-0.0000033333333333333333"
+    },
+    {
+      "name": "round-to-even",
+      "ieeeHex": "43143ff3c1cb0959",
+      "expected": "1424953923781206.2"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "lone-high-surrogate",
+      "kind": "lone-high-surrogate"
+    },
+    {
+      "name": "lone-low-surrogate",
+      "kind": "lone-low-surrogate"
+    },
+    {
+      "name": "nan",
+      "kind": "nan"
+    },
+    {
+      "name": "infinity",
+      "kind": "infinity"
+    },
+    {
+      "name": "negative-infinity",
+      "kind": "negative-infinity"
+    },
+    {
+      "name": "undefined",
+      "kind": "undefined"
+    },
+    {
+      "name": "function",
+      "kind": "function"
+    },
+    {
+      "name": "bigint",
+      "kind": "bigint"
+    },
+    {
+      "name": "symbol",
+      "kind": "symbol"
+    },
+    {
+      "name": "date",
+      "kind": "date"
+    },
+    {
+      "name": "map",
+      "kind": "map"
+    },
+    {
+      "name": "class-instance",
+      "kind": "class-instance"
+    }
+  ]
+}

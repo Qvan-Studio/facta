@@ -295,10 +295,13 @@ memories by scope, shows history and blame, and in the paid tier is where approv
 - **Envelope.** A signed *header* plus an encrypted *body*.
   - Plaintext header, only what the relay needs:
     `{ v: 1, opId: UUIDv7, hlc, deviceId, syncGroupId, structureHash, contentHash, signature }`,
-    plus `trustType`, `subjectKey` (a public key) and `signerKey` on device-trust ops only.
-    `deviceId` is the author and the order key uses it; `signerKey` names the key that signed,
-    which differs from the author on the first `DeviceAdd` (signed by the recovery key). The
-    signature covers the header, including both part hashes (hashes of the ciphertexts).
+    plus `trustType`, `signerKey` and (except on `KeyEpoch`) `subjectKey` (a public key) on
+    device-trust ops only. `deviceId` is the device's Ed25519 signing public key, so the relay and
+    replicas can verify a header without a lookup table. It is the author, and the order key uses
+    it; `signerKey` names the key that signed, which differs from the author on the first
+    `DeviceAdd` (signed by the recovery key). Every other op is signed by `deviceId`. The
+    signature covers the header, including both part hashes (hashes of the ciphertexts). The
+    byte-level encoding is in `packages/protocol` (see its README).
   - Encrypted body, in two separately encrypted parts, each padded to a multiple of 256 bytes so
     sizes reveal little:
     - `structure`, kept forever: the op type, target ids, `prev`, the Forget's `versions`, the
@@ -531,9 +534,10 @@ and "forget means forget".
     key-agreement key. The new device can therefore read memories written before earlier
     revocations.
 - **Trusted-device list.** Built by replaying `DeviceAdd` and `DeviceRemove` ops, each signed by
-  the recovery signing key or an already-trusted device. Their plaintext headers carry
-  `trustType` and `subjectKey`, so the relay maintains the same list (public keys only) and uses
-  it to authorize `deleteBodies`. Ops signed by an unknown key are held, not applied, and shown in
+  the recovery signing key or an already-trusted device. The list is replayed by the signer named
+  in `signerKey`, which may differ from the author `deviceId` on device-trust ops. Their plaintext
+  headers carry `trustType`, `subjectKey` and `signerKey`, so the relay maintains the same list
+  (public keys only) and uses it to authorize `deleteBodies`. Ops signed by an unknown key are held, not applied, and shown in
   status. "Known" is a set that only grows: the recovery key, plus every key a `DeviceAdd` or
   `RecoveryRotate` names whose signer is already known. A `DeviceRemove` does not shrink it, so
   ops a removed device signed stay applied and state stays a function of the op set. What stops a

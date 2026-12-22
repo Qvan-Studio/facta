@@ -1,0 +1,14 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "rewriteRelativeImportExtensions": false,
+    "allowImportingTsExtensions": true,
+    "rootDir": ".",
+    "outDir": "../.tsbuild/scripts",
+    "tsBuildInfoFile": "../.tsbuild/scripts.tsbuildinfo"
+  },
+  "include": ["."],
+  "references": [{ "path": ".." }]
+}

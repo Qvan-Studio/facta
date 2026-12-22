@@ -2,3 +2,12 @@
 # fixtures that hold deliberately fake credentials, and say why next to it.
 [extend]
 useDefault = true
+
+# packages/protocol/test/golden holds frozen test vectors: public keys, hashes and signatures made
+# from fixed low-entropy seeds (32 bytes of 0x01, 0x02, ...). They are obviously fake and are
+# committed on purpose, but the generic-api-key rule matches any high-entropy value after a name
+# like "signerKey". Only that rule is skipped, only for that directory.
+[[allowlists]]
+description = "Golden protocol test vectors derived from fixed fake seeds"
+targetRules = ["generic-api-key"]
+paths = ['''packages/protocol/test/golden/''']
