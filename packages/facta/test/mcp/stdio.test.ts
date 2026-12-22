@@ -22,6 +22,7 @@ const EXIT_WITHIN_MS = 1_000;
 const AUTOSTART_TEST_TIMEOUT_MS = 20_000;
 /** How long the daemon that cannot start may take to say so, on a loaded machine. */
 const DAEMON_FAILS_WITHIN_MS = 20_000;
+const DAEMON_INFO_WITHIN_MS = 10_000;
 
 /** The real entry point run by Node (it strips the types), speaking MCP over real stdio pipes. */
 describe("facta mcp (process level)", () => {
@@ -104,8 +105,9 @@ describe("facta mcp (process level)", () => {
     expect(shimPid).toBeGreaterThan(0);
     const reply = await client.callTool({ name: "context", arguments: {} });
     expect(reply.isError).toBeFalsy();
-    const daemonPid = (await readDaemonInfo(paths))?.pid ?? 0;
-    expect(daemonPid).toBeGreaterThan(0);
+    // The daemon answers on its socket before it writes daemon.json.
+    let daemonPid = 0;
+    expect(await waitUntil(async () => (daemonPid = (await readDaemonInfo(paths))?.pid ?? 0) > 0, DAEMON_INFO_WITHIN_MS)).toBe(true);
     expect(daemonPid).not.toBe(shimPid);
 
     await client.close();

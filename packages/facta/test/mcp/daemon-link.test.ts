@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { factaPaths } from "../../src/home/paths.ts";
-import { DaemonCallError, DaemonConnectionError, type DaemonClient } from "../../src/ipc/client.ts";
+import { DaemonCallError, DaemonConnectionClosedError, DaemonConnectionError, type DaemonClient } from "../../src/ipc/client.ts";
 import { JsonRpcCode } from "../../src/ipc/jsonrpc.ts";
 import type { MethodName } from "../../src/ipc/methods.ts";
 import { DaemonUnavailableError } from "../../src/mcp/autostart.ts";
@@ -79,6 +79,16 @@ describe("createDaemonLink", () => {
     await expect(link.call("memory.remember", REMEMBER)).rejects.toBeInstanceOf(DaemonToolError);
     expect(calls).toBe(1);
     expect(ensures).toBe(1);
+  });
+
+  it("treats DaemonConnectionClosedError like any dropped connection: a read is retried, a write is not", async () => {
+    let calls = 0;
+    const drop = (): Promise<never> => (calls++, Promise.reject(new DaemonConnectionClosedError()));
+    const link = createDaemonLink({ paths, ensure: () => Promise.resolve(fakeClient(drop)) });
+    await expect(link.call("memory.recall", RECALL)).rejects.toThrow(/connection to the Facta daemon failed/);
+    expect(calls).toBe(2);
+    await expect(link.call("memory.remember", REMEMBER)).rejects.toBeInstanceOf(DaemonToolError);
+    expect(calls).toBe(3);
   });
 
   it("gives up after one retry", async () => {

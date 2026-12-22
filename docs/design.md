@@ -256,6 +256,9 @@ however many agent tools are open.
     keeps working. They never start it, and before sending the token they check that the pid in
     `daemon.json` is a live process of the same user, because the file survives a crash and the
     port may then belong to someone else.
+  - A stopping daemon releases its lock only after it stops listening. So the shim waits while
+    connections are closed and, as long as `daemon.json` (removed just before the lock) is there,
+    starts its daemon again every second, all within the same 5 seconds.
   - At session end a hook hands the daemon the transcript's path, never its content. The daemon
     takes it only from a repository with a remote, and drops it while extraction is off.
   - Shim and daemon exchange a protocol version on connect. The daemon accepts any shim with the

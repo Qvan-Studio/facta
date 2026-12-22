@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { clientProof, newNonce, serverProof } from "../../src/ipc/auth.ts";
-import { connectDaemon, DaemonConnectionError, DaemonCallError, type DaemonClient } from "../../src/ipc/client.ts";
+import {
+  connectDaemon,
+  DaemonCallError,
+  DaemonConnectionClosedError,
+  DaemonConnectionError,
+  type DaemonClient,
+} from "../../src/ipc/client.ts";
 import { createFrameDecoder, encodeFrame } from "../../src/ipc/framing.ts";
 import { errorResponse, JsonRpcCode, resultResponse } from "../../src/ipc/jsonrpc.ts";
 
@@ -18,7 +24,7 @@ interface Received {
 
 type Reply = (request: Received, socket: Socket, state: { serverNonce: string }) => void;
 
-interface FakeOptions { wrongProof?: boolean; mismatch?: boolean; silentHello?: boolean; badHello?: boolean; onMethod?: Reply }
+interface FakeOptions { wrongProof?: boolean; mismatch?: boolean; silentHello?: boolean; badHello?: boolean; closeOnHello?: boolean; onMethod?: Reply }
 
 /** A scripted daemon: answers hello (optionally with a wrong proof), authenticate, then `onMethod`. */
 class FakeDaemon {
@@ -63,6 +69,11 @@ class FakeDaemon {
   private reply(request: Received, socket: Socket, state: { serverNonce: string }): void {
     if (request.method === "hello") {
       if (this.options.silentHello) return; // accepts the connection, never answers
+      if (this.options.closeOnHello) {
+        // Only once `hello` has arrived: closing with it unread can surface as ECONNRESET or EPIPE.
+        socket.end();
+        return;
+      }
       if (this.options.badHello) {
         socket.write(encodeFrame(resultResponse(request.id, { unexpected: true })));
         return;
@@ -182,7 +193,7 @@ describe("connectDaemon", () => {
   it("rejects pending calls and later calls when the connection closes", async () => {
     const daemon = await fake({ onMethod: (_request, socket) => socket.destroy() });
     const client = await connect(daemon);
-    await expect(client.call("daemon.status", {})).rejects.toThrow(/closed/);
+    await expect(client.call("daemon.status", {})).rejects.toBeInstanceOf(DaemonConnectionClosedError);
     await expect(client.call("daemon.status", {})).rejects.toThrow(/closed/);
   });
 
@@ -213,6 +224,21 @@ describe("connectDaemon", () => {
     const daemon = await fake({ badHello: true });
     await expect(connectDaemon({ socketPath: daemon.socketPath, token: TOKEN })).rejects.toBeInstanceOf(DaemonConnectionError);
     expect(daemon.received.map((r) => r.method)).toEqual(["hello"]);
+  });
+
+  it("says the connection closed when the server closes it during the handshake", async () => {
+    const daemon = await fake({ closeOnHello: true });
+    const error = await connectDaemon({ socketPath: daemon.socketPath, token: TOKEN }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DaemonConnectionClosedError);
+    expect(error).toBeInstanceOf(DaemonConnectionError);
+    expect((error as Error).name).toBe("DaemonConnectionClosedError");
+    expect((error as Error).message).toBe("The connection to the Facta daemon closed");
+  });
+
+  it("does not say the connection closed for an invalid hello reply", async () => {
+    const daemon = await fake({ badHello: true });
+    const error = await connectDaemon({ socketPath: daemon.socketPath, token: TOKEN }).catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(DaemonConnectionClosedError);
   });
 
   it("rejects when nothing listens on the socket", async () => {

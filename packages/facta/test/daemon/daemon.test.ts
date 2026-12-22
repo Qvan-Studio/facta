@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -134,6 +135,24 @@ describe("startDaemon", () => {
     expect(await client.call("daemon.shutdown", {})).toEqual({ ok: true });
     await daemon.daemon.closed;
     expect(await exists(daemon.paths.daemonInfo)).toBe(false);
+  });
+
+  // The MCP shim relies on this order (mcp/autostart.ts): without daemon.json the lock is taken to be free.
+  it("removes daemon.json before it releases the daemon lock", async () => {
+    let paths: TestDaemon["paths"] | undefined;
+    let infoAtRelease: boolean | undefined;
+    const daemon = await start({
+      wrapLock: (lock) => ({
+        release: () => {
+          infoAtRelease = existsSync(paths?.daemonInfo ?? "");
+          lock.release();
+        },
+      }),
+    });
+    paths = daemon.paths;
+    expect(existsSync(paths.daemonInfo)).toBe(true);
+    await daemon.daemon.stop("test");
+    expect(infoAtRelease).toBe(false);
   });
 
   it("has an idempotent stop() that releases the lock so a restart works at once", async () => {

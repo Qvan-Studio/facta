@@ -8,7 +8,7 @@ import { startDaemon, type RunningDaemon } from "../../src/daemon/daemon.ts";
 import type { TranscriptHandoff } from "../../src/daemon/extraction-handoff.ts";
 import { createHttpListener } from "../../src/daemon/http/server.ts";
 import type { Logger } from "../../src/daemon/log.ts";
-import { acquireDaemonLock, wireDaemon } from "../../src/daemon/wire.ts";
+import { acquireDaemonLock, wireDaemon, type ProcessLock } from "../../src/daemon/wire.ts";
 import { FactaConfigSchema, type FactaConfig } from "../../src/home/config.ts";
 import { factaPaths, type FactaPaths } from "../../src/home/paths.ts";
 import { ensurePrivateDir } from "../../src/home/secure-fs.ts";
@@ -39,6 +39,8 @@ export interface StartTestDaemonOptions {
   log?: Logger; // capture what the daemon logs; default is silent
   /** Replaces process.exit for the hard shutdown deadline. */
   exit?: (code: number) => void;
+  /** Watches the daemon lock the daemon is given (shutdown order tests). */
+  wrapLock?: (lock: ProcessLock) => ProcessLock;
 }
 
 const START_WALL_MS = Date.UTC(2026, 0, 1);
@@ -85,7 +87,7 @@ export async function startTestDaemon(opts: StartTestDaemonOptions = {}): Promis
         paths,
         config,
         runtime,
-        lock,
+        lock: opts.wrapLock?.(lock) ?? lock,
         token,
         log: opts.log ?? silent,
         daemonVersion: FACTA_VERSION,
