@@ -1,6 +1,6 @@
 import type { Socket } from "node:net";
 import { clientProof, newNonce, proofsMatch, serverProof } from "../../ipc/auth.ts";
-import { createFrameDecoder, encodeFrame, FrameTooLargeError, type FrameDecoder } from "../../ipc/framing.ts";
+import { createFrameDecoder, encodeFrame, FrameTooLargeError, MAX_FRAME_BYTES, type FrameDecoder } from "../../ipc/framing.ts";
 import { errorResponse, JsonRpcCode, parseRequestLine, resultResponse, type JsonRpcId } from "../../ipc/jsonrpc.ts";
 import { AuthenticateParamsSchema, HelloParamsSchema, METHODS, type MethodName } from "../../ipc/methods.ts";
 import { isCompatible } from "../../ipc/version.ts";
@@ -85,8 +85,20 @@ class ClientConnection implements Connection {
   }
 
   private write(message: unknown): void {
+    this.writeFrame(encodeFrame(message));
+  }
+
+  private writeFrame(frame: string): void {
     if (this.socket.destroyed || !this.socket.writable) return;
-    this.socket.write(encodeFrame(message));
+    this.socket.write(frame);
+  }
+
+  /** The client drops the connection on a frame over the cap, so only this request is refused. */
+  private writeResult(id: JsonRpcId, name: MethodName, result: unknown): void {
+    const frame = encodeFrame(resultResponse(id, result));
+    if (Buffer.byteLength(frame) - 1 <= MAX_FRAME_BYTES) return this.writeFrame(frame);
+    this.deps.log.warn("result too large", { method: name });
+    this.reject(id, JsonRpcCode.refused, "The result is too large to return");
   }
 
   private reject(id: JsonRpcId | null, code: number, message: string, data?: unknown): void {
@@ -188,7 +200,7 @@ class ClientConnection implements Connection {
     this.inflight++;
     try {
       const handler = this.deps.handlers[name] as (p: unknown) => Promise<unknown>;
-      this.write(resultResponse(id, await handler(params)));
+      this.writeResult(id, name, await handler(params));
     } catch (error) {
       const mapped = toRpcError(error);
       this.deps.log.warn("request failed", { method: name, ...mapped.log });
