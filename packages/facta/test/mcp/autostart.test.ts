@@ -115,6 +115,13 @@ describe("ensureDaemon while the old daemon is stopping", () => {
     expect(state).toEqual({ attempts: 1, spawns: 0, clock: 0 });
   });
 
+  it("fails at once, without starting a daemon, when the daemon has too many connections", async () => {
+    const failure = new DaemonCallError(JsonRpcCode.unavailable, "too many open connections");
+    const { state, options } = scripted(() => failure);
+    expect(await ensureDaemon(options).catch((e: unknown) => e)).toBe(failure);
+    expect(state).toEqual({ attempts: 1, spawns: 0, clock: 0 });
+  });
+
   it("rejects at once when the shim stops while it waits, with no lock and no spawn", async () => {
     const controller = new AbortController();
     const { state, options } = scripted(() => new DaemonConnectionClosedError());
