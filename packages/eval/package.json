@@ -14,7 +14,7 @@
   },
   "scripts": {
     "eval": "echo \"not implemented yet\" && exit 1",
-    "bench": "echo \"not implemented yet\" && exit 1"
+    "bench": "node --conditions=facta-source src/cli/bench.ts"
   },
   "dependencies": {
     "@qvan-studio/facta": "workspace:*"

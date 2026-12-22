@@ -1,1 +1,12 @@
-export {};
+export * from "./bench/budgets.ts";
+export { generateCorpus } from "./bench/corpus.ts";
+export type { BenchCorpus, CorpusOptions } from "./bench/corpus.ts";
+export { percentile, summarizeLatencies } from "./bench/percentile.ts";
+export type { LatencyStats } from "./bench/percentile.ts";
+export { buildReport, evaluateBudgets, renderMarkdown } from "./bench/report.ts";
+export type { BenchReport, LatencySummary, ReportInput } from "./bench/report.ts";
+export { BenchHarnessError, benchEmbed, benchSearch } from "./bench/run-bench.ts";
+export type { Clock, EmbedResult, SearchResult } from "./bench/run-bench.ts";
+export type { BenchBackend, BenchEmbedder, BenchMemory, BenchQuery } from "./bench/types.ts";
+export { BENCH_BACKENDS, BENCH_EMBEDDERS } from "./bench/backends/index.ts";
+export { mulberry32 } from "./shared/rng.ts";
