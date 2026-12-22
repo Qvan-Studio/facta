@@ -723,7 +723,7 @@ None at the moment.
   in `facta status`.
 - On the eval (build order, step 1), recall@5 and MRR never regress: the first passing run of
   the SQLite adapter with the local embedder (step 5) is recorded as the baseline, and CI fails
-  when a change drops either metric below it.
+  when a change drops either metric below it by more than one test query's worth.
 - A test asserts the relay never stores plaintext.
 - **Local recall at 10,000 memories.** Hybrid search plus ranking with the query vector given:
   p95 under 50 ms. Query embedding: p95 under 150 ms. Both measured on a GitHub-hosted

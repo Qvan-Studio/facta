@@ -38,7 +38,7 @@ baseline.
 
 `baseline.json` holds the test-split recall@5 and MRR that CI defends (plus the dev numbers for
 reference). The `eval` job fails when either drops by more than one test query (`1 / testQueries`),
-or when the dataset, the embedder fingerprint or the split version differ. Raising it, or recording a
+or when the dataset, the embedder fingerprint, the split version or the set of test questions differ. Raising it, or recording a
 new one after a deliberate change, is a reviewed commit; nothing rewrites it.
 
 **Record it on the CI runner, never on your own machine.** The q8 model's vectors differ slightly by

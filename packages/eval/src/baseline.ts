@@ -7,7 +7,7 @@ import type { EvalReport } from "./report.ts";
  */
 
 const RE_RECORD =
-  "the baseline was recorded for a different dataset/model/split; re-record it with --write-baseline in the same PR and explain why in the PR description";
+  "the baseline was recorded for a different dataset/model/split; re-record it as packages/eval/README.md describes, in the same PR, and explain why in the PR description";
 /** Float noise between a mean and the same mean computed from other per-query values. */
 const EPSILON = 1e-12;
 const METRICS = ["recallAt5", "mrr"] as const;
@@ -51,6 +51,7 @@ function mismatches(report: EvalReport, baseline: Baseline, fingerprint: string)
     ["dataset", report.dataset.derivedSha256 !== baseline.dataset.derivedSha256],
     ["embedder fingerprint", fingerprint !== baseline.embedderFingerprint],
     ["split version", report.split.version !== baseline.split.version],
+    ["set of test questions", report.split.idsSha256 !== baseline.split.testIdsSha256],
   ] as const;
   return changed.filter(([, differs]) => differs).map(([what]) => `${what} differs: ${RE_RECORD}`);
 }

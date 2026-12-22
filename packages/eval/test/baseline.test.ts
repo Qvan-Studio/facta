@@ -68,10 +68,17 @@ describe("compareToBaseline", () => {
         return compareToBaseline({ ...report, split: { ...report.split!, version: "v2" } }, baseline, FINGERPRINT);
       },
     ],
+    [
+      "set of test questions",
+      () => {
+        const report = makeReport("test", 0.6, 0.5);
+        return compareToBaseline({ ...report, split: { ...report.split!, idsSha256: "9".repeat(64) } }, baseline, FINGERPRINT);
+      },
+    ],
   ])("fails on a different %s with the re-record message", (_what, run) => {
     const result = run();
     expect(result.ok).toBe(false);
-    expect(result.failures.join("\n")).toContain("re-record it with --write-baseline");
+    expect(result.failures.join("\n")).toContain("re-record it as packages/eval/README.md describes");
   });
 
   it("does not judge the machine the report came from", () => {
