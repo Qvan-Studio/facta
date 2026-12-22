@@ -2,6 +2,7 @@
 export type { EvalBackend, EvalDataset, EvalMemory, EvalQuery, EvalSearchQuery } from "./backend.ts";
 export { BACKENDS } from "./backends/index.ts";
 export { createBm25Backend, type Bm25Options } from "./backends/bm25.ts";
+export { createFactaBackend, type FactaBackendOptions } from "./backends/facta.ts";
 export { RECALL_K, SEARCH_K, scoreQuery, summarize, type MetricSummary, type QueryScores } from "./metrics.ts";
 export type { DatasetMeta, EvalReport } from "./report.ts";
 export { EvalHarnessError, runEval, type RunOptions } from "./run.ts";
