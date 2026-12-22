@@ -13,11 +13,14 @@ Run from the repository root.
 bun run eval:fetch                  # download + verify the dataset (first run only, about 277 MB)
 bun run eval                        # fetch if missing, run the bm25 backend, write the report
 bun run eval -- --per-query         # also record the top ids per query
-bun run eval -- --backend bm25 --seed 20261215 --size 10000 --out packages/eval/out/eval-bm25.json
+bun run eval -- --backend bm25 --seed 20261215 --size 10000 --out out/eval-bm25.json
 ```
 
 Flags of `eval`: `--backend <name>` (default `bm25`), `--seed <n>`, `--size <n>`, `--out <path>`
-(default `packages/eval/out/eval-<backend>.json`), `--per-query`. Unknown flags fail.
+(default `packages/eval/out/eval-<backend>.json`), `--per-query`. Unknown flags fail. The script runs
+with `packages/eval` as its working directory, so a relative `--out` or `FACTA_EVAL_CACHE` is resolved
+from there, not from the repository root; keep reports under an `out/` directory (any `out/` or
+`.cache/` below `packages/eval` is gitignored) or use an absolute path outside the repository.
 
 The dataset is cached in `packages/eval/.cache/longmemeval/<revision>/` (override the root with
 `FACTA_EVAL_CACHE`). Both `.cache/` and `out/` are gitignored. Never commit dataset content, derived
