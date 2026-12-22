@@ -11,3 +11,4 @@ coverage/
 .archify/
 .tsbuild/
 *.tsbuildinfo
+packages/eval/out/
