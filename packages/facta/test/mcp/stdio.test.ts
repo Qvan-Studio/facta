@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,7 @@ import { factaPaths } from "../../src/home/paths.ts";
 import { ensurePrivateDir } from "../../src/home/secure-fs.ts";
 import { ensureToken } from "../../src/home/token.ts";
 import { connectDaemon } from "../../src/ipc/client.ts";
-import { isAlive, waitUntil } from "../helpers/process.ts";
+import { isAlive, removeSpawnedHome, waitUntil } from "../helpers/process.ts";
 import { STOP_SPAWNED_DAEMON_TIMEOUT_MS, stopSpawnedDaemon } from "../helpers/stop-spawned-daemon.ts";
 import { startTestDaemon } from "../helpers/test-daemon.ts";
 
@@ -92,7 +92,7 @@ describe("facta mcp (process level)", () => {
     // Runs after the shim is closed (cleanups run in reverse), so nothing can spawn another daemon.
     cleanups.push(async () => {
       await stopSpawnedDaemon(paths);
-      await rm(home, { recursive: true, force: true });
+      await removeSpawnedHome(home);
     });
 
     const { client, transport } = shim(home);
@@ -118,7 +118,7 @@ describe("facta mcp (process level)", () => {
     await ensureToken(paths);
     cleanups.push(async () => {
       await stopSpawnedDaemon(paths);
-      await rm(home, { recursive: true, force: true });
+      await removeSpawnedHome(home);
     });
 
     const { client, transport } = shim(basename(home), tmpdir());

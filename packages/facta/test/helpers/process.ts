@@ -1,3 +1,5 @@
+import { rm } from "node:fs/promises";
+
 export const isAlive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
@@ -15,3 +17,10 @@ export async function waitUntil(done: () => boolean | Promise<boolean>, timeoutM
   }
   return done();
 }
+
+/**
+ * Removes the home of a daemon that ran as its own process. Windows refuses to delete a process's
+ * working directory (EBUSY) and can hold it briefly after the pid is gone, so this retries: 5.5 s in all.
+ */
+export const removeSpawnedHome = (home: string): Promise<void> =>
+  rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

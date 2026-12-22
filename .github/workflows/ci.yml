@@ -95,10 +95,13 @@ jobs:
 
   # The daemon, ipc and home tests touch Unix sockets, named pipes, file modes and file locks, which
   # behave differently on each OS. GitHub-hosted runners only, as above.
+  #
+  # A macOS job cancelled after about 15 minutes with no steps run is not a failure here and not this
+  # timeout: GitHub had no free macOS runner and dropped it from the queue. Rerun the failed job.
   daemon-os:
     name: daemon-os (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30 # macOS runners can queue for over 15 min; a queued job was cancelled having run nothing
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

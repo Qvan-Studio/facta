@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,7 @@ import { readDaemonInfo } from "../../src/home/daemon-info.ts";
 import { factaPaths, type FactaPaths } from "../../src/home/paths.ts";
 import { readToken } from "../../src/home/token.ts";
 import { connectDaemon } from "../../src/ipc/client.ts";
+import { removeSpawnedHome } from "../helpers/process.ts";
 
 const MAIN = join(dirname(fileURLToPath(import.meta.url)), "../../src/cli/main.ts");
 const WAIT_MS = 15_000;
@@ -31,7 +32,7 @@ describe("facta daemon (process level)", () => {
   const homes: string[] = [];
   afterEach(async () => {
     for (const child of children.splice(0)) child.kill("SIGKILL");
-    await Promise.all(homes.splice(0).map((h) => rm(h, { recursive: true, force: true })));
+    await Promise.all(homes.splice(0).map(removeSpawnedHome));
   });
 
   function run(home: string, args: string[]): Child {
