@@ -45,6 +45,7 @@ describe("prompt text stays out of logs and error responses", () => {
     expect((await daemon.post("/hooks/prompt", body)).status).toBe(200);
     const headers = { ...bearer(daemon.token), "facta-protocol": "9.0" };
     const refused = await httpCall({ port: daemon.httpPort ?? 0, method: "POST", path: "/hooks/prompt", headers, body });
+    expect(refused.status).toBe(409);
     expect(refused.text).not.toContain(MARKER);
     expect(captured.text()).not.toContain(MARKER);
   });
