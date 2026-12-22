@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { MAX_FRAME_BYTES } from "../../src/ipc/framing.ts";
 import { METHODS, type MethodResult } from "../../src/ipc/methods.ts";
+import { HISTORY_ID, historyOf } from "../helpers/history-result.ts";
 import { startTestDaemon, type TestDaemon } from "../helpers/test-daemon.ts";
 import { makePlainDir, makeRepoDir, removeDir, startMcpHarness, type McpHarness } from "./harness.ts";
 
@@ -215,6 +217,32 @@ describe("facta MCP server (in process, real daemon)", () => {
       }
     } finally {
       await removeDir(home);
+    }
+  });
+});
+
+describe("facta MCP server with a history too large for one reply", () => {
+  it("shows the daemon's message and does not retry", async () => {
+    let asked = 0;
+    const daemon = await startTestDaemon({
+      services: {
+        history: async () => {
+          asked++;
+          return historyOf("x".repeat(MAX_FRAME_BYTES));
+        },
+      },
+    });
+    const h = await startMcpHarness({ paths: daemon.paths });
+    try {
+      const reply = (await h.client.callTool({ name: "history", arguments: { id: HISTORY_ID } })) as ToolReply;
+      expect(reply.isError).toBe(true);
+      expect(textOf(reply)).toBe("The result is too large to return");
+      expect(asked).toBe(1);
+      const next = (await h.client.callTool({ name: "recall", arguments: { query: "anything" } })) as ToolReply;
+      expect(next.isError).toBeFalsy();
+    } finally {
+      await h.close();
+      await daemon.stop();
     }
   });
 });
