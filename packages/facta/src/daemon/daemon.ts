@@ -134,6 +134,10 @@ export async function startDaemon(opts: StartDaemonOptions, extraListeners: Arra
     exit: opts.exit ?? ((code: number) => process.exit(code)),
   });
 
+  // Resolves once daemon.json is written; it stays pending when startup fails.
+  let markStarted: () => void = () => undefined;
+  const startup = new Promise<void>((resolve) => (markStarted = resolve));
+
   const handlers = buildMethodHandlers({
     services: runtime.services,
     embedWorker,
@@ -146,8 +150,9 @@ export async function startDaemon(opts: StartDaemonOptions, extraListeners: Arra
       embedBacklog: await runtime.embedBacklog(),
       deviceId: runtime.deps.device.deviceId,
     }),
-    // Deferred, so the `daemon.shutdown` response is written before the connections close.
-    requestShutdown: () => void setImmediate(() => void shutdown.stop("daemon.shutdown")),
+    // Deferred, so the `daemon.shutdown` response is written before the connections close, and held until
+    // startup is done: a shutdown that ran during it would leave the later listeners and daemon.json behind.
+    requestShutdown: () => void setImmediate(() => void startup.then(() => shutdown.stop("daemon.shutdown"))),
   });
   const ipc = createIpcServer({ paths, token: opts.token, handlers, log, daemonVersion, protocolVersion });
 
@@ -174,6 +179,7 @@ export async function startDaemon(opts: StartDaemonOptions, extraListeners: Arra
       socketPath: paths.socket,
       startedAt,
     });
+    markStarted();
   } catch (error) {
     await Promise.all(started.map((listener) => attempt(log, "listener stop failed", () => listener.stop(0))));
     await attempt(log, "embed worker stop failed", () => embedWorker.stop());

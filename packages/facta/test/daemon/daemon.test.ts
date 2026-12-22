@@ -1,10 +1,17 @@
 import { existsSync } from "node:fs";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MemoryService } from "../../src/app/index.ts";
+import type { Listener } from "../../src/daemon/daemon.ts";
+import type { Logger } from "../../src/daemon/log.ts";
+import { acquireDaemonLock } from "../../src/daemon/wire.ts";
+import { factaPaths, type FactaPaths } from "../../src/home/paths.ts";
+import { readToken } from "../../src/home/token.ts";
 import { connectDaemon, type DaemonClient } from "../../src/ipc/client.ts";
-import { startTestDaemon, type TestDaemon } from "../helpers/test-daemon.ts";
+import { removeSpawnedHome } from "../helpers/process.ts";
+import { startTestDaemon, type StartTestDaemonOptions, type TestDaemon } from "../helpers/test-daemon.ts";
 
 const exists = (path: string): Promise<boolean> =>
   access(path).then(
@@ -185,5 +192,80 @@ describe("startDaemon", () => {
     expect(exit).toHaveBeenCalledWith(1);
     await vi.advanceTimersByTimeAsync(10_000);
     await stopping;
+  });
+});
+
+/** A listener that holds startup in `start()` until the test releases or fails it. */
+function gatedListener() {
+  let reach: () => void = () => undefined;
+  let release: () => void = () => undefined;
+  let fail: (error: Error) => void = () => undefined;
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  const gate = new Promise<void>((resolve, reject) => {
+    release = resolve;
+    fail = reject;
+  });
+  const stop = vi.fn(async () => undefined);
+  const listener: Listener = {
+    start: async () => {
+      reach();
+      await gate;
+      return {};
+    },
+    stop,
+  };
+  return { listener, reached, release, fail, stop };
+}
+
+describe("startDaemon, shut down while it is still starting", () => {
+  const homes: string[] = [];
+  const daemons: TestDaemon[] = [];
+  const clients: DaemonClient[] = [];
+  afterEach(async () => {
+    for (const client of clients.splice(0)) client.close();
+    await Promise.all(daemons.splice(0).map((d) => d.stop()));
+    await Promise.all(homes.splice(0).map(removeSpawnedHome));
+  });
+
+  /** Starts a daemon, holds it before daemon.json is written, and gets `daemon.shutdown` answered. */
+  async function shutDownEarly(options: StartTestDaemonOptions = {}) {
+    const home = await mkdtemp(join(tmpdir(), "f-"));
+    homes.push(home);
+    const paths: FactaPaths = factaPaths({ FACTA_HOME: home });
+    const gate = gatedListener();
+    const starting = startTestDaemon({ ...options, home, extraListeners: [gate.listener] });
+    await gate.reached;
+    const token = (await readToken(paths)) ?? "";
+    const client = await connectDaemon({ socketPath: paths.socket, token });
+    clients.push(client);
+    expect(await client.call("daemon.shutdown", {})).toEqual({ ok: true });
+    expect(await exists(paths.daemonInfo)).toBe(false);
+    return { paths, token, gate, starting };
+  }
+
+  it("finishes starting, then stops and leaves nothing behind", async () => {
+    const { paths, token, gate, starting } = await shutDownEarly();
+    gate.release();
+    const daemon = await starting;
+    daemons.push(daemon);
+    await daemon.daemon.closed;
+
+    expect(await exists(paths.daemonInfo)).toBe(false);
+    expect(gate.stop).toHaveBeenCalledTimes(1);
+    await expect(connectDaemon({ socketPath: paths.socket, token })).rejects.toThrow("Cannot connect");
+    await expect(fetch(`http://127.0.0.1:${daemon.httpPort}/`)).rejects.toThrow();
+    acquireDaemonLock(paths.lock).release();
+  });
+
+  it("does not run the shutdown as well when startup then fails", async () => {
+    const messages: string[] = [];
+    const record = (msg: string): void => void messages.push(msg);
+    const log: Logger = { debug: record, info: record, warn: record, error: record, child: () => log };
+    const { gate, starting } = await shutDownEarly({ log });
+
+    gate.fail(new Error("listener could not start"));
+    await expect(starting).rejects.toThrow("listener could not start");
+    await new Promise((resolve) => setImmediate(resolve)); // a shutdown queued by the failure would have run by now
+    expect(messages).not.toContain("daemon stopping");
   });
 });
