@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { collectCandidates, searchRanked, type SearchRankedInput } from "../../src/app/search-ranked.ts";
-import { rankCandidates } from "../../src/core/ranking/index.ts";
+import { rankCandidates, type RankOptions } from "../../src/core/ranking/index.ts";
 import { withUsage } from "../contract/memory-service/harness.ts";
 import { CTX, SCOPE, makeService } from "./support.ts";
 
@@ -48,15 +48,17 @@ describe("searchRanked", () => {
     expect([...(await deps.store.usage.usage(ids)).values()].map((u) => u.useCount)).toEqual([0, 0, 0]);
   });
 
-  it.each([
-    ["weights", { weights: { vector: 0, text: 1 } }],
+  type Tuning = Partial<Pick<RankOptions, "weights" | "recency" | "minVectorSimilarity">>;
+
+  it.each<[string, Tuning]>([
+    ["weights", { weights: { vector: 0, text: 1, k: 60 } }],
     ["recency", { recency: { halfLifeDays: 30, minFactor: 0.01 } }],
     ["minVectorSimilarity", { minVectorSimilarity: 1.1 }],
   ])("applies the %s it is given", async (_name, option) => {
     const { deps } = await seeded();
     const { candidates } = await collectCandidates(deps, input);
     const tuned = (await searchRanked(deps, { ...input, ...option })).ranked;
-    expect(tuned).toEqual(rankCandidates(candidates, { ...input, ...option }));
+    expect(tuned).toEqual(rankCandidates(candidates, { now: input.now, currentScope: input.currentScope, limit: input.limit, ...option }));
     expect(tuned).not.toEqual((await searchRanked(deps, input)).ranked);
   });
 

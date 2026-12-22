@@ -172,7 +172,9 @@ never holds keys.
 - **Boundaries are enforced.** A dependency-cruiser check in CI fails the build when:
   - the core imports anything outside the core except `zod` and type-only protocol imports;
   - application services import anything but the core, each other and `zod`;
-  - anything but the composition root (daemon and CLI wiring) imports an adapter;
+  - anything but a composition root (daemon, CLI and eval wiring) imports an adapter;
+  - the core, application services, daemon or clients import the eval wiring, which skips dedup
+    and redaction and is for the eval and the bench only;
   - the relay imports any workspace package but the protocol package.
 
   Package `exports` maps hide internals.

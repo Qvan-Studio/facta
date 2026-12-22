@@ -10,6 +10,11 @@
       "facta-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./eval": {
+      "facta-source": "./src/eval/wire.ts",
+      "types": "./dist/eval/wire.d.ts",
+      "default": "./dist/eval/wire.js"
     }
   },
   "dependencies": {
