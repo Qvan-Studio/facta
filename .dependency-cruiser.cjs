@@ -22,6 +22,13 @@ const SQLITE_BINDINGS = "^(node|bun):sqlite$|(^|/)node_modules/(better-sqlite3|s
 const ONNX_PIPELINE_FILE = "^packages/facta/src/adapters/embedder-onnx/transformers-pipeline\\.ts$";
 const ONNX_RUNTIME_PACKAGES = "(^|/)node_modules/(@huggingface/transformers|onnxruntime-node)/";
 
+// Client-safe layers (#20): `home/**` and `ipc/**` are imported by the MCP shim and the hooks, so they
+// pull in no daemon, SQLite or ONNX code. `identity.ts` alone may use the Ed25519 library.
+const NOBLE_CURVES = "(^|/)node_modules/@noble/curves/";
+const HOME_IDENTITY = "^packages/facta/src/home/identity\\.ts$";
+const HOME_EXCEPT_IDENTITY = "^packages/facta/src/home/(?!identity\\.ts$)";
+const ZOD = "(^|/)node_modules/zod/";
+
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
   forbidden: [
@@ -78,6 +85,84 @@ module.exports = {
         "transformers.js and onnxruntime-node are imported only by embedder-onnx/transformers-pipeline.ts, which loads them lazily.",
       from: { pathNot: [ONNX_PIPELINE_FILE, "^packages/facta/test/"] },
       to: { path: ONNX_RUNTIME_PACKAGES },
+    },
+    {
+      name: "home-ipc-client-safe", // #20
+      severity: "error",
+      comment:
+        "home/** and ipc/** may import only home, ipc, core, Node built-ins and zod (identity.ts: see the next rule).",
+      from: { path: "^packages/facta/src/(home|ipc)/", pathNot: HOME_IDENTITY },
+      to: {
+        pathNot: ["^packages/facta/src/(home|ipc|core)/", ZOD],
+        dependencyTypesNot: ["core"],
+      },
+    },
+    {
+      name: "home-identity-imports", // #20
+      severity: "error",
+      comment: "home/identity.ts is the one client-safe file that may import @noble/curves.",
+      from: { path: HOME_IDENTITY },
+      to: {
+        pathNot: ["^packages/facta/src/(home|core)/", ZOD, NOBLE_CURVES],
+        dependencyTypesNot: ["core"],
+      },
+    },
+    {
+      name: "home-not-ipc", // #20
+      severity: "error",
+      comment: "ipc may import home; home may not import ipc.",
+      from: { path: "^packages/facta/src/home/" },
+      to: { path: "^packages/facta/src/ipc/" },
+    },
+    {
+      name: "noble-only-in-identity", // #20
+      severity: "error",
+      comment: "The Ed25519 library is imported only by home/identity.ts (and tests).",
+      from: { pathNot: [HOME_IDENTITY, "^packages/facta/test/"] },
+      to: { path: NOBLE_CURVES },
+    },
+    {
+      name: "mcp-allowed-imports", // #20
+      severity: "error",
+      comment:
+        "The MCP shim imports only ipc, home (not identity), core, Node built-ins, zod and the MCP SDK: it must not load SQLite or ONNX.",
+      from: { path: "^packages/facta/src/mcp/" },
+      to: {
+        pathNot: [
+          "^packages/facta/src/mcp/",
+          "^packages/facta/src/ipc/",
+          HOME_EXCEPT_IDENTITY,
+          "^packages/facta/src/core/",
+          ZOD,
+          "(^|/)node_modules/@modelcontextprotocol/server/",
+        ],
+        dependencyTypesNot: ["core"],
+      },
+    },
+    {
+      name: "hook-allowed-imports", // #20
+      severity: "error",
+      comment:
+        "Hooks import only ipc, home (not identity), Node built-ins and zod: they run on every prompt and must start fast.",
+      from: { path: "^packages/facta/src/hook/" },
+      to: {
+        pathNot: ["^packages/facta/src/hook/", "^packages/facta/src/ipc/", HOME_EXCEPT_IDENTITY, ZOD],
+        dependencyTypesNot: ["core"],
+      },
+    },
+    {
+      name: "daemon-no-adapters-except-wire", // #20
+      severity: "error",
+      comment: "Only daemon/wire.ts, the composition root, builds adapters.",
+      from: { path: "^packages/facta/src/daemon/", pathNot: COMPOSITION_ROOTS },
+      to: { path: "^packages/facta/src/adapters/" },
+    },
+    {
+      name: "cli-main-dynamic-commands-only", // #20
+      severity: "error",
+      comment: "cli/main.ts loads each command with a dynamic import(), so `facta hook` never loads SQLite.",
+      from: { path: "^packages/facta/src/cli/main\\.ts$" },
+      to: { path: "^packages/facta/src/cli/commands/", dependencyTypesNot: ["dynamic-import"] },
     },
     {
       name: "relay-imports-only-protocol", // rule 4

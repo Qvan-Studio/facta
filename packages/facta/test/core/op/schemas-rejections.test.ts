@@ -104,12 +104,22 @@ describe("content rejections (one case per rule)", () => {
 
   it("accepts the baseline", () => expect(ok(base)).toBe(true));
   it("rejects a malformed scope", () => {
-    for (const scope of ["", "Global", "repo:acme", "repo:/widgets", "repo:acme/", "repo:a b/c", "repo:a/b/c", "repo:acme/widgets\n"]) {
+    for (const scope of ["", "Global", "repo:acme", "repo:/widgets", "repo:acme/", "repo:a b/c", "repo:acme/widgets\n", "repo:a//b", "repo:a/b/", "repo:/a/b"]) {
       expect(ok({ ...base, scope })).toBe(false);
     }
     expect(ok({ ...base, scope: "global" })).toBe(true);
     expect(ok({ ...base, scope: `repo:${"a".repeat(100)}/${"b".repeat(100)}` })).toBe(true);
     expect(ok({ ...base, scope: `repo:${"a".repeat(101)}/b` })).toBe(false);
+  });
+  it("accepts nested repository scopes (GitLab subgroups, Azure DevOps) up to the caps", () => {
+    expect(ok({ ...base, scope: "repo:acme/platform/widgets" })).toBe(true);
+    const segments = (n: number) => Array.from({ length: n }, (_, i) => `g${i}`).join("/");
+    expect(ok({ ...base, scope: `repo:${segments(20)}` })).toBe(true);
+    expect(ok({ ...base, scope: `repo:${segments(21)}` })).toBe(false);
+    // Total length: "repo:" plus at most 300 characters of path.
+    const long = Array.from({ length: 3 }, () => "a".repeat(99)).join("/"); // 299 chars
+    expect(ok({ ...base, scope: `repo:${long}/b` })).toBe(false); // 301
+    expect(ok({ ...base, scope: `repo:${long.slice(1)}/b` })).toBe(true); // 300
   });
   it("rejects empty and over-long text", () => {
     expect(ok({ ...base, text: "" })).toBe(false);

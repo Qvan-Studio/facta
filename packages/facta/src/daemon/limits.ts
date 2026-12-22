@@ -1,0 +1,13 @@
+export { MAX_FRAME_BYTES } from "../ipc/framing.ts"; // 1_048_576; defined next to the decoder that enforces it
+
+export const HANDSHAKE_TIMEOUT_MS = 5_000;
+export const MAX_CONNECTIONS = 64;
+export const MAX_INFLIGHT_PER_CONNECTION = 16;
+export const SHUTDOWN_GRACE_MS = 5_000;
+export const SHUTDOWN_HARD_MS = 15_000;
+export const LOG_ROTATE_BYTES = 5_242_880;
+export const LOG_KEEP = 3;
+export const EMBED_BATCH_SIZE = 32;
+export const EMBED_IDLE_MS = 2_000;
+export const EMBED_MAX_BACKOFF_MS = 60_000;
+export const EXIT_ALREADY_RUNNING = 75;

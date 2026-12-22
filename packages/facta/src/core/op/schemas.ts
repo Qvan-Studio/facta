@@ -16,7 +16,10 @@ const MAX_TAGS = 16;
 const MAX_TEXT_LENGTH = 4096;
 const TAG_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const LONE_SURROGATE = /\p{Surrogate}/u; // with the u flag, a valid pair is one code point and does not match
-const SCOPE_PATTERN = /^repo:[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+// repo:<seg>/<seg>[/<seg>…]: 2..20 segments of 1..100 characters (GitLab subgroups, Azure DevOps
+// projects), at most 300 characters after "repo:". Segments cannot contain "/", so this is linear.
+const SCOPE_PATTERN = /^repo:[A-Za-z0-9_.-]{1,100}(?:\/[A-Za-z0-9_.-]{1,100}){1,19}$/;
+const MAX_SCOPE_PATH_LENGTH = 300;
 
 export const opIdSchema = z.string().refine(isUuidV7, "not a lowercase UUIDv7");
 export const deviceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -25,7 +28,11 @@ export const hlcStringSchema = z.string().regex(/^[0-9a-z]{9}-[0-9a-z]{4}$/);
 const base64urlSchema = z.string().regex(/^[A-Za-z0-9_-]+$/);
 export const memoryScopeSchema = z
   .union([z.literal("global"), z.templateLiteral(["repo:", z.string(), "/", z.string()])])
-  .refine((scope) => scope === "global" || SCOPE_PATTERN.test(scope), "malformed scope");
+  .refine(
+    (scope) =>
+      scope === "global" || (SCOPE_PATTERN.test(scope) && scope.length - "repo:".length <= MAX_SCOPE_PATH_LENGTH),
+    "malformed scope",
+  );
 export const tagSchema = z.string().regex(TAG_PATTERN);
 
 /** Free text of 1..max UTF-16 code units. Lone surrogates are rejected because canonical JSON

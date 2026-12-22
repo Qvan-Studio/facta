@@ -89,3 +89,40 @@ jobs:
           FACTA_HOME: ${{ runner.temp }}/facta-home
           FACTA_MODEL_TESTS: "1"
         run: bun run test packages/facta/test/adapters/embedder-onnx
+
+  # The daemon, ipc and home tests touch Unix sockets, named pipes, file modes and file locks, which
+  # behave differently on each OS. GitHub-hosted runners only, as above.
+  daemon-os:
+    name: daemon-os (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        # reads the version from package.json "packageManager"
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Daemon, ipc, home, lock and clock tests
+        run: >-
+          bun run test
+          packages/facta/test/daemon
+          packages/facta/test/ipc
+          packages/facta/test/home
+          packages/facta/test/cli
+          packages/facta/test/adapters/sqlite/process-lock.test.ts
+          packages/facta/test/adapters/clock-system

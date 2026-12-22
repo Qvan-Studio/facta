@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import {
+  AuthenticateParamsSchema,
+  AuthenticateResultSchema,
+  ClientContextSchema,
+  HelloParamsSchema,
+  HelloResultSchema,
+  METHODS,
+  type MethodName,
+} from "../../src/ipc/methods.ts";
+
+const ctx = { agent: "claude-code", cwd: "/work/widgets", sessionId: "s-1" };
+const id = "0197f6a2-4b3c-7d5e-8f6a-1b2c3d4e5f60";
+const nonce = "n".repeat(43);
+
+const EXAMPLES: Record<MethodName, { params: unknown; result: unknown }> = {
+  "memory.remember": {
+    params: { ctx, text: "Use pnpm in this repo", scope: "repo", kind: "convention", tags: ["pnpm"], source: "agent" },
+    result: {
+      id,
+      action: "created",
+      revisedId: null,
+      scope: "repo:acme/widgets",
+      related: [id],
+      redactions: [{ kind: "aws-access-key", count: 1 }],
+      warnings: ["dedup_skipped"],
+    },
+  },
+  "memory.recall": {
+    params: { ctx, query: "package manager", limit: 5, scope: "all" },
+    result: {
+      memories: [
+        { id, scope: "repo:acme/widgets", kind: "convention", tags: ["pnpm"], text: "Use pnpm in this repo", pinned: false, score: 0.42 },
+      ],
+      warnings: ["keyword_only"],
+    },
+  },
+  "memory.update": {
+    params: { ctx, id, text: "Use pnpm 10 in this repo", kind: "convention", tags: [] },
+    result: { id, revisedId: id, redactions: [], warnings: [] },
+  },
+  "memory.forget": { params: { ctx, id }, result: { status: "forgotten", versions: [id] } },
+  "memory.pin": { params: { ctx, id, pinned: true }, result: { changed: true } },
+  "memory.context": { params: { ctx }, result: { text: "Facta memories\n- Use pnpm", includedIds: [id], warnings: [] } },
+  "memory.history": {
+    params: { ctx, id },
+    result: {
+      versions: [
+        {
+          id,
+          deviceId: "d".repeat(43),
+          hlc: "0000000a0-0000",
+          createdAt: 1765792800000,
+          status: "live",
+          trimmedBy: null,
+          forgottenBy: null,
+          text: "Use pnpm in this repo",
+          origin: { agent: "claude-code", sessionId: "s-1" },
+        },
+      ],
+      events: [{ opId: id, type: "remember/v1", deviceId: "d".repeat(43), hlc: "0000000a0-0000" }],
+    },
+  },
+  "daemon.status": {
+    params: {},
+    result: {
+      pid: 4242,
+      daemonVersion: "0.1.0",
+      protocolVersion: "1.0",
+      httpPort: null,
+      startedAt: "2026-12-15T10:00:00.000Z",
+      embedBacklog: 3,
+      deviceId: "d".repeat(43),
+    },
+  },
+  "daemon.shutdown": { params: {}, result: { ok: true } },
+};
+
+describe("METHODS table", () => {
+  it("has one entry per documented method", () => {
+    expect(Object.keys(METHODS).sort()).toEqual(Object.keys(EXAMPLES).sort());
+  });
+
+  it.each(Object.keys(EXAMPLES) as MethodName[])("%s parses its example params and result", (name) => {
+    const example = EXAMPLES[name];
+    expect(METHODS[name].params.safeParse(example.params).success).toBe(true);
+    expect(METHODS[name].result.safeParse(example.result).success).toBe(true);
+  });
+
+  it("rejects params with unknown keys", () => {
+    expect(METHODS["memory.forget"].params.safeParse({ ctx, id, extra: 1 }).success).toBe(false);
+  });
+
+  it("does not accept source 'extracted' over the socket", () => {
+    const params = { ctx, text: "x", source: "extracted" };
+    expect(METHODS["memory.remember"].params.safeParse(params).success).toBe(false);
+    expect(METHODS["memory.update"].params.safeParse({ ctx, id, text: "x", source: "extracted" }).success).toBe(false);
+  });
+
+  it("enforces the wire limits on remember and recall", () => {
+    const remember = METHODS["memory.remember"].params;
+    expect(remember.safeParse({ ctx, text: "" }).success).toBe(false);
+    expect(remember.safeParse({ ctx, text: "x".repeat(4001) }).success).toBe(false);
+    expect(remember.safeParse({ ctx, text: "x", tags: Array.from({ length: 33 }, () => "a") }).success).toBe(false);
+    expect(remember.safeParse({ ctx, text: "x", tags: [""] }).success).toBe(false);
+    const recall = METHODS["memory.recall"].params;
+    expect(recall.safeParse({ ctx, query: "q", limit: 21 }).success).toBe(false);
+    expect(recall.safeParse({ ctx, query: "q", limit: 0 }).success).toBe(false);
+    expect(recall.safeParse({ ctx, query: "q".repeat(2001) }).success).toBe(false);
+  });
+
+  it("requires a memory id that is a UUIDv7", () => {
+    expect(METHODS["memory.forget"].params.safeParse({ ctx, id: "nope" }).success).toBe(false);
+  });
+});
+
+describe("ClientContextSchema", () => {
+  it("matches the services' call context", () => {
+    expect(ClientContextSchema.safeParse({ agent: "Bad Agent" }).success).toBe(false);
+    expect(ClientContextSchema.safeParse({ agent: "cli", sessionId: "" }).success).toBe(false);
+    expect(ClientContextSchema.safeParse({ agent: "cli", sessionId: "s".repeat(129) }).success).toBe(false);
+    expect(ClientContextSchema.safeParse({ agent: "cli", cwd: "" }).success).toBe(false);
+    expect(ClientContextSchema.safeParse({ agent: "cli" }).success).toBe(true);
+  });
+});
+
+describe("handshake schemas", () => {
+  it("parse the hello and authenticate messages", () => {
+    expect(
+      HelloParamsSchema.safeParse({ protocolVersion: "1.0", client: { name: "facta-mcp", version: "0.1.0" }, clientNonce: nonce }).success,
+    ).toBe(true);
+    expect(HelloParamsSchema.safeParse({ protocolVersion: "1.0", client: { name: "x", version: "1" }, clientNonce: "short" }).success).toBe(false);
+    expect(
+      HelloResultSchema.safeParse({ protocolVersion: "1.0", daemonVersion: "0.1.0", serverNonce: nonce, serverProof: nonce }).success,
+    ).toBe(true);
+    expect(AuthenticateParamsSchema.safeParse({ clientProof: nonce }).success).toBe(true);
+    expect(AuthenticateResultSchema.safeParse({ ok: true }).success).toBe(true);
+  });
+});

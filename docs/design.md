@@ -204,8 +204,9 @@ never holds keys.
   SQLite adapter implements `transact` with a database transaction.
 - **Store, Crypto and Transport are separate ports.** Transport moves opaque blobs. It never sees
   plaintext or domain types.
-- **Two kinds of grouping, named differently.** A *memory scope* (`global` or `repo:<org>/<name>`)
-  is part of the memory and lives inside the encrypted op body. A *sync group* (a user's devices,
+- **Two kinds of grouping, named differently.** A *memory scope* (`global` or `repo:<org>/<name>`,
+  with nested groups kept, as in `repo:acme/platform/widgets`: 2 to 20 path segments, at most 300
+  characters) is part of the memory and lives inside the encrypted op body. A *sync group* (a user's devices,
   or after v1 a shared group) is what the relay sees, as a random 128-bit id. Op headers
   carry the sync group id, never the memory scope.
 - **The relay is a separate program** that imports no domain code. It stores and forwards
@@ -251,6 +252,8 @@ however many agent tools are open.
   - Shim and daemon exchange a protocol version on connect. The daemon accepts any shim with the
     same protocol major version. Otherwise the shim gets an error telling the user to run
     `facta upgrade`.
+  - `FACTA_HOME` (default `~/.facta`) must be on a local disk: the single-instance lock and the
+    database use SQLite locks, which are unreliable on network file systems.
 
 ### Viewer
 
@@ -264,6 +267,7 @@ memories by scope, shows history and blame, and in the paid tier is where approv
 
 - Local surfaces are reachable only by the current user: a 0600 socket or named pipe, and a
   loopback HTTP port guarded by a token plus `Host` and `Origin` checks.
+  On Windows the pipe uses the default ACL; access is gated by a token proof in the handshake.
 - The relay authenticates every request with a device signature (see
   [Encryption and trust](#encryption-and-trust)).
 - Content is encrypted on the device before it leaves. Headers are signed. Secrets are redacted

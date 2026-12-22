@@ -1,0 +1,170 @@
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MemoryService } from "../../src/app/index.ts";
+import { connectDaemon, type DaemonClient } from "../../src/ipc/client.ts";
+import { startTestDaemon, type TestDaemon } from "../helpers/test-daemon.ts";
+
+const exists = (path: string): Promise<boolean> =>
+  access(path).then(
+    () => true,
+    () => false,
+  );
+
+describe("startDaemon", () => {
+  const daemons: TestDaemon[] = [];
+  const clients: DaemonClient[] = [];
+  afterEach(async () => {
+    vi.useRealTimers();
+    for (const client of clients.splice(0)) client.close();
+    await Promise.all(daemons.splice(0).map((d) => d.stop()));
+  });
+
+  async function start(options: Parameters<typeof startTestDaemon>[0] = {}): Promise<TestDaemon> {
+    const daemon = await startTestDaemon(options);
+    daemons.push(daemon);
+    return daemon;
+  }
+
+  async function connect(daemon: TestDaemon): Promise<DaemonClient> {
+    const client = await connectDaemon({ socketPath: daemon.socketPath, token: daemon.token });
+    clients.push(client);
+    return client;
+  }
+
+  it("writes daemon.json with the pid and a null httpPort once it listens", async () => {
+    const daemon = await start();
+    const info = JSON.parse(await readFile(daemon.paths.daemonInfo, "utf8")) as Record<string, unknown>;
+    expect(info).toMatchObject({
+      pid: process.pid,
+      httpPort: null,
+      protocolVersion: "1.0",
+      daemonVersion: "0.1.0",
+      socketPath: daemon.socketPath,
+    });
+    expect(Number.isNaN(Date.parse(String(info.startedAt)))).toBe(false);
+  });
+
+  it("remembers and recalls over the socket", async () => {
+    const daemon = await start();
+    const client = await connect(daemon);
+    const ctx = { agent: "cli" };
+    const remembered = await client.call("memory.remember", { ctx, text: "Use pnpm in this repo", scope: "global" });
+    const recalled = await client.call("memory.recall", { ctx, query: "pnpm" });
+    expect(recalled.memories.map((m) => m.id)).toContain(remembered.id);
+  });
+
+  it("stores and recalls a memory in a nested-group repository scope", async () => {
+    const daemon = await start();
+    const client = await connect(daemon);
+    // A made-up GitLab subgroup checkout, inside the daemon's temp home so stop() removes it.
+    const cwd = join(daemon.home, "checkout");
+    await mkdir(join(cwd, ".git"), { recursive: true });
+    await writeFile(join(cwd, ".git", "config"), '[remote "origin"]\n\turl = https://gitlab.example.com/acme/platform/widgets.git\n');
+    const ctx = { agent: "cli", cwd };
+
+    const remembered = await client.call("memory.remember", { ctx, text: "Use pnpm in this repo", scope: "repo" });
+    const recalled = await client.call("memory.recall", { ctx, query: "pnpm", scope: "repo" });
+
+    expect(remembered.scope).toBe("repo:acme/platform/widgets");
+    expect(recalled.memories.map((m) => [m.id, m.scope])).toContainEqual([remembered.id, "repo:acme/platform/widgets"]);
+  });
+
+  it("reports its state in daemon.status", async () => {
+    const daemon = await start();
+    const client = await connect(daemon);
+    const status = await client.call("daemon.status", {});
+    expect(status).toMatchObject({ pid: process.pid, httpPort: null, embedBacklog: expect.any(Number) as number });
+    expect(status.deviceId).toHaveLength(43);
+  });
+
+  it("lets an in-flight request finish on stop(), then removes daemon.json and the socket", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const services: Partial<MemoryService> = {
+      recall: async () => {
+        await gate;
+        return { memories: [], warnings: [] };
+      },
+    };
+    const daemon = await start({ services });
+    const client = await connect(daemon);
+    const pending = client.call("memory.recall", { ctx: { agent: "cli" }, query: "q" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const stopping = daemon.daemon.stop("test");
+    let stopped = false;
+    void stopping.then(() => (stopped = true));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(stopped).toBe(false); // still waiting for the request
+    expect(await exists(daemon.paths.daemonInfo)).toBe(true);
+
+    release();
+    await expect(pending).resolves.toEqual({ memories: [], warnings: [] });
+    await stopping;
+    expect(await exists(daemon.paths.daemonInfo)).toBe(false);
+    if (process.platform !== "win32") expect(await exists(daemon.socketPath)).toBe(false);
+  });
+
+  it("answers requests that arrive during shutdown with -32005", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const daemon = await start({
+      services: {
+        recall: async () => {
+          await gate;
+          return { memories: [], warnings: [] };
+        },
+      },
+    });
+    const client = await connect(daemon);
+    const slow = client.call("memory.recall", { ctx: { agent: "cli" }, query: "q" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const stopping = daemon.daemon.stop("test");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await expect(client.call("daemon.status", {})).rejects.toMatchObject({ code: -32005 });
+    release();
+    await slow;
+    await stopping;
+  });
+
+  it("stops after daemon.shutdown and answers it first", async () => {
+    const daemon = await start();
+    const client = await connect(daemon);
+    expect(await client.call("daemon.shutdown", {})).toEqual({ ok: true });
+    await daemon.daemon.closed;
+    expect(await exists(daemon.paths.daemonInfo)).toBe(false);
+  });
+
+  it("has an idempotent stop() that releases the lock so a restart works at once", async () => {
+    const first = await start();
+    await Promise.all([first.daemon.stop("a"), first.daemon.stop("b")]);
+    await first.daemon.stop("c");
+    const second = await startTestDaemon({ home: first.home });
+    daemons.push(second);
+    expect(second.socketPath).toBe(first.socketPath);
+  });
+
+  it("exits 1 when shutdown passes the 15 s hard deadline", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const exit = vi.fn();
+    const daemon = await start({
+      exit,
+      services: {
+        recall: () => new Promise(() => undefined), // never settles
+      },
+    });
+    vi.useRealTimers();
+    const client = await connect(daemon);
+    void client.call("memory.recall", { ctx: { agent: "cli" }, query: "q" }).catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const stopping = daemon.daemon.stop("test");
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(exit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2);
+    expect(exit).toHaveBeenCalledWith(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await stopping;
+  });
+});
