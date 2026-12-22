@@ -607,6 +607,10 @@ and "forget means forget".
   - recency: a decay on `lastActiveAt`, which is `lastUsedAt` if the memory was ever explicitly
     recalled, otherwise `createdAt`. The half-life is 365 days and a memory never loses more than
     half its score, so recency barely separates memories a few weeks apart.
+- **Memory-mapped reads.** A vector search reads every vector of its scopes, about 30 MB for 10,000
+  memories, so SQLite maps up to 256 MB of the database file instead of copying it on each search.
+  That cut p95 to about a third on an Apple silicon Mac. The price: a disk read error ends the
+  daemon instead of failing one call. The shim starts it again on the next call.
 - **Dedup and similarity thresholds.** On remember, a new memory with cosine similarity of at
   least 0.97 to an existing one in the same scope revises it instead of creating a duplicate.
   Similarity of at least 0.53 marks memories as related. Recall discards vector matches below
