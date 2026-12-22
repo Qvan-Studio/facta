@@ -95,7 +95,7 @@ jobs:
   daemon-os:
     name: daemon-os (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30 # macOS runners can queue for over 15 min; a queued job was cancelled having run nothing
     strategy:
       fail-fast: false
       matrix:
