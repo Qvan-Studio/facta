@@ -70,7 +70,10 @@ interface ShutdownParts {
   exit: (code: number) => void;
 }
 
-/** The ordered, idempotent stop: listeners, embed worker, store, daemon.json, lock, with a hard deadline. */
+/**
+ * The ordered, idempotent stop: listeners, embed worker, store, daemon.json, lock, with a hard deadline.
+ * The MCP shim relies on "daemon.json, then lock": without the file it takes the lock to be free.
+ */
 function createShutdown(parts: ShutdownParts): Shutdown {
   const { paths, runtime, lock, log, embedWorker, started, exit } = parts;
   let stopping: Promise<void> | undefined;

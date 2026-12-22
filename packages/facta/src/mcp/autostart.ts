@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { closeSync, openSync, statSync, unlinkSync } from "node:fs";
+import { closeSync, existsSync, openSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import type { FactaPaths } from "../home/paths.ts";
 import { readToken } from "../home/token.ts";
@@ -14,7 +14,7 @@ import { FACTA_VERSION } from "../ipc/version.ts";
 export const AUTOSTART_TIMEOUT_MS = 5_000;
 export const AUTOSTART_POLL_MS = 100;
 export const SPAWN_LOCK_STALE_MS = 10_000;
-/** A daemon that lost the lock to a stopping one has exited, so start it again; an extra one exits on the same lock. */
+/** How long after a start that may have lost the daemon lock to a stopping daemon the next one is due. */
 export const RESPAWN_MS = 1_000;
 
 const SPAWN_LOCK_FILE = "daemon.spawn.lock";
@@ -178,13 +178,26 @@ async function connectOrFindNothing({ connect, deadline, pollMs, sleep, now, log
 }
 
 interface StartPhase extends FirstPhase {
+  /** `paths.daemonInfo`. */
+  infoPath: string;
   /** Null when another shim or the service manager starts the daemon. */
   spawnDaemon: (() => void) | null;
 }
 
-/** Polls until the daemon answers, starting it again every RESPAWN_MS. The caller has just started it. */
-async function pollUntilUp({ connect, deadline, pollMs, sleep, now, logPath, signal, spawnDaemon }: StartPhase): Promise<DaemonClient> {
-  let spawnedAt = now();
+/** Starts the daemon, if this shim is to, and polls until it answers. */
+async function startAndPoll(phase: StartPhase): Promise<DaemonClient> {
+  const { connect, deadline, pollMs, sleep, now, logPath, signal, infoPath, spawnDaemon } = phase;
+  /**
+   * Returns when the next start is due, or null. A stopping daemon removes daemon.json just before it
+   * releases its lock (createShutdown), so without the file this daemon gets the lock and one start is enough.
+   */
+  const start = (): number | null => {
+    if (spawnDaemon === null) return null;
+    const lockMayBeHeld = existsSync(infoPath);
+    spawnDaemon();
+    return lockMayBeHeld ? now() + RESPAWN_MS : null;
+  };
+  let nextStartAt = start();
   while (now() < deadline) {
     await pause(pollMs, sleep, signal);
     try {
@@ -192,10 +205,9 @@ async function pollUntilUp({ connect, deadline, pollMs, sleep, now, logPath, sig
     } catch (error) {
       if (error instanceof DaemonCallError || error instanceof SetupRequiredError || !(error instanceof Error)) throw error;
     }
-    if (spawnDaemon !== null && now() - spawnedAt >= RESPAWN_MS && now() < deadline) {
+    if (nextStartAt !== null && now() >= nextStartAt && now() < deadline) {
       assertRunning(signal);
-      spawnedAt = now();
-      spawnDaemon();
+      nextStartAt = start();
     }
   }
   throw new DaemonUnavailableError(logPath);
@@ -221,8 +233,7 @@ export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<DaemonCli
       releaseLock = holdSpawnLock(lockPath, opts.signal);
     }
     const spawnDaemon = releaseLock === null ? null : (opts.spawnDaemon ?? (() => spawnDetachedDaemon(paths)));
-    spawnDaemon?.();
-    return await pollUntilUp({ ...phase, spawnDaemon });
+    return await startAndPoll({ ...phase, infoPath: paths.daemonInfo, spawnDaemon });
   } finally {
     releaseLock?.();
   }

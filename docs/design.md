@@ -251,9 +251,9 @@ however many agent tools are open.
     on macOS and Linux it gets its own session; on Windows, where agent tools end the shim's whole
     process tree, the shim runs `facta daemon --detach`, which starts the daemon in a second
     process and exits. Hooks fail open: if the daemon is unreachable they do nothing and the agent
-    keeps working. While a stopping daemon still closes new connections the shim waits, and as it
-    releases its lock only after it stops listening, the shim starts its daemon again every second
-    until one answers, all within the same 5 seconds.
+    keeps working. A stopping daemon releases its lock only after it stops listening, so the shim
+    waits while connections are closed and, as long as `daemon.json` (removed just before the lock)
+    is there, starts its daemon again every second, all within the same 5 seconds.
   - Shim and daemon exchange a protocol version on connect. The daemon accepts any shim with the
     same protocol major version. Otherwise the shim gets an error telling the user to run
     `facta upgrade`.
