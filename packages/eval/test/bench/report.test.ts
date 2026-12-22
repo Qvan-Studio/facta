@@ -10,8 +10,8 @@ function report(searchP95: number, embedP95: number): BenchReport {
     gitSha: null,
     environment: { platform: "linux", arch: "x64", cpuModel: "cpu", cpuCount: 2, totalMemoryBytes: 1, node: "v24", runnerOs: null },
     corpus: { size: 10, seed: 1, dims: 4, searchQueries: 200, embedTexts: 100, sha256: "ab" },
-    search: { ...stats, p95Ms: searchP95, backend: "brute-force-cosine", k: 10, warmup: 20, loadMs: 1, budgetP95Ms: SEARCH_RANK_P95_BUDGET_MS, withinBudget: searchP95 < SEARCH_RANK_P95_BUDGET_MS },
-    embed: { ...stats, p95Ms: embedP95, embedder: "hashing-bow-768", warmup: 5, budgetP95Ms: QUERY_EMBED_P95_BUDGET_MS, withinBudget: embedP95 < QUERY_EMBED_P95_BUDGET_MS },
+    search: { ...stats, p95Ms: searchP95, attempts: [], backend: "brute-force-cosine", k: 10, warmup: 20, loadMs: 1, budgetP95Ms: SEARCH_RANK_P95_BUDGET_MS, withinBudget: searchP95 < SEARCH_RANK_P95_BUDGET_MS },
+    embed: { ...stats, p95Ms: embedP95, attempts: [], embedder: "hashing-bow-768", warmup: 5, budgetP95Ms: QUERY_EMBED_P95_BUDGET_MS, withinBudget: embedP95 < QUERY_EMBED_P95_BUDGET_MS },
   };
 }
 
