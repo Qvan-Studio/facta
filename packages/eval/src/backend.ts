@@ -25,6 +25,8 @@ export interface EvalDataset {
 
 export interface EvalBackend {
   readonly name: string;
+  /** The embedder behind the vectors, known once loaded. A baseline is only valid for one (#19). */
+  readonly fingerprint?: string | undefined;
   /**
    * Eval-only bulk loader (docs/design.md:713-715): stores every memory as given, with NO dedup,
    * merge or redaction, and returns evalId -> backend id for every memory.

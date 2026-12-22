@@ -4,9 +4,7 @@ import { BACKENDS } from "../backends/index.ts";
 import { buildEvalDataset, DEFAULT_SEED, TARGET_SIZE } from "../longmemeval/derive.ts";
 import { loadRawInstances } from "../longmemeval/load.ts";
 import { LONGMEMEVAL_DATASET_NAME, LONGMEMEVAL_FILE, LONGMEMEVAL_REVISION } from "../longmemeval/source.ts";
-import { renderMarkdown } from "../report.ts";
-import { appendSummary, writeReport } from "../report-io.ts";
-import { runEval } from "../run.ts";
+import { checkBaselineFlags, runEvalCommand } from "../eval-command.ts";
 import { selectSplit } from "../split.ts";
 import { fetchDataset, PACKAGE_ROOT, parseIntegerFlag, resolveGitSha } from "./common.ts";
 
@@ -20,6 +18,8 @@ async function main(): Promise<void> {
       "per-query": { type: "boolean", default: false },
       split: { type: "string", default: "all" },
       "summary-file": { type: "string" },
+      "check-baseline": { type: "string" },
+      "write-baseline": { type: "string" },
     },
     strict: true,
     allowPositionals: false,
@@ -31,35 +31,41 @@ async function main(): Promise<void> {
   }
   const seed = values.seed === undefined ? DEFAULT_SEED : parseIntegerFlag("seed", values.seed);
   const size = values.size === undefined ? TARGET_SIZE : parseIntegerFlag("size", values.size);
-  const outPath = values.out ?? join(PACKAGE_ROOT, "out", `eval-${backendName}.json`);
+  const flags = {
+    split: values.split,
+    ...(values["summary-file"] === undefined ? {} : { summaryFile: values["summary-file"] }),
+    ...(values["check-baseline"] === undefined ? {} : { checkBaseline: values["check-baseline"] }),
+    ...(values["write-baseline"] === undefined ? {} : { writeBaseline: values["write-baseline"] }),
+  };
+  checkBaselineFlags(flags); // before the download and the derivation
 
   const filePath = await fetchDataset();
   const deriveStart = performance.now();
   const derived = buildEvalDataset(await loadRawInstances(filePath), { seed, targetSize: size });
   const deriveMs = performance.now() - deriveStart;
-  const { dataset, split } = selectSplit(derived.dataset, values.split);
+  selectSplit(derived.dataset, values.split); // reject an unknown split before loading the backend
 
-  const report = await runEval(
-    await createBackend(),
-    dataset,
+  process.exitCode = await runEvalCommand(
+    { ...flags, perQuery: values["per-query"] === true, outPath: values.out ?? join(PACKAGE_ROOT, "out", `eval-${backendName}.json`) },
     {
-      name: LONGMEMEVAL_DATASET_NAME,
-      revision: LONGMEMEVAL_REVISION,
-      fileSha256: LONGMEMEVAL_FILE.sha256, // verified by fetchDataset
-      derivedSha256: derived.derivedSha256,
-      seed,
-      memories: dataset.memories.length,
-      evidenceMemories: derived.evidenceMemories,
-      queries: derived.dataset.queries.length,
-      excludedAbstention: derived.excludedAbstention,
+      createBackend,
+      dataset: derived.dataset,
+      meta: {
+        name: LONGMEMEVAL_DATASET_NAME,
+        revision: LONGMEMEVAL_REVISION,
+        fileSha256: LONGMEMEVAL_FILE.sha256, // verified by fetchDataset
+        derivedSha256: derived.derivedSha256,
+        seed,
+        memories: derived.dataset.memories.length,
+        evidenceMemories: derived.evidenceMemories,
+        queries: derived.dataset.queries.length,
+        excludedAbstention: derived.excludedAbstention,
+      },
+      gitSha: resolveGitSha(),
+      deriveMs,
+      log: (line) => console.log(line),
     },
-    { perQuery: values["per-query"] === true, gitSha: resolveGitSha(), deriveMs, ...(split === undefined ? {} : { split }) },
   );
-  await writeReport(report, outPath);
-  const markdown = renderMarkdown(report);
-  console.log(markdown);
-  console.log(`Report written to ${outPath}`);
-  if (values["summary-file"] !== undefined) appendSummary(values["summary-file"], markdown);
 }
 
 main().catch((error: unknown) => {
