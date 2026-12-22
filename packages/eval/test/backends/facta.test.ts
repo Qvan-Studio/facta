@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import type { EvalStack, SearchRankedInput } from "@qvan-studio/facta/eval";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { EvalDataset } from "../../src/backend.ts";
 import { createFactaBackend } from "../../src/backends/facta.ts";
 import type { DatasetMeta } from "../../src/report.ts";
@@ -99,6 +99,24 @@ describe("the facta eval backend", () => {
     expect(seen.searches[0]).toMatchObject({ ...options, minVectorSimilarity: 0.1, text });
     expect(seen.searches[0]?.vector).toBeInstanceOf(Float32Array);
     expect(seen.searches[0]).not.toHaveProperty("queryPrefix");
+  });
+
+  // The store rejects content over the limit, so one LongMemEval evidence turn cannot go in as given.
+  it("cuts a text over the content limit, never inside a surrogate pair, and says so", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const exact = "a".repeat(4096);
+    const over = `${"b".repeat(4095)}\u{1F9A6} tail`;
+    const long = [exact, over].map((text, i) => ({ ...memories[0]!, evalId: `long${i}#0`, text }));
+    const seen = spy();
+    const backend = createFactaBackend({}, seen.open);
+    try {
+      expect((await backend.bulkLoad(long)).size).toBe(2);
+      expect(seen.loaded.map((item) => (item as { text: string }).text)).toEqual([exact, "b".repeat(4095)]);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/1 memory.*4096/));
+    } finally {
+      await backend.close();
+      warn.mockRestore();
+    }
   });
 
   it("removes its temp directory when the load fails", async () => {

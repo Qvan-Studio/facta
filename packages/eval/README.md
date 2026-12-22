@@ -103,6 +103,8 @@ a short or non-unique id map and results that are too long, duplicated or unknow
 imports only `@qvan-studio/facta` and `@qvan-studio/facta/eval`.
 
 `facta-sqlite-onnx` (`src/backends/facta.ts`) uses the SQLite store and the local embedder through
-the same read path as `recall`, without writing usage. The model is read from `$FACTA_HOME/models`
+the same read path as `recall`, without writing usage. One exception to "stores every memory as
+given": the store rejects text over 4096 UTF-16 code units, so the backend cuts a longer one (the
+full dataset has one evidence turn over it) and says so on stderr. The model is read from `$FACTA_HOME/models`
 (default `~/.facta/models`) and downloaded there if missing. A search that could not embed the query
 or read usage throws: a degraded search is never scored.

@@ -22,6 +22,7 @@ export type { EvalMemoryInput } from "./bulk-remember.ts";
 export type { SearchRankedInput } from "../app/search-ranked.ts";
 export type { MemoryId } from "../core/op/ids.ts";
 export type { MemoryScope } from "../core/op/types.ts";
+export { MAX_MEMORY_TEXT_UNITS } from "../app/limits.ts";
 
 export interface EvalEmbedderOptions {
   readonly modelsDir: string;

@@ -16,6 +16,23 @@ const openOnnxStack: OpenEvalStack = async (dbPath) => {
   return createEvalStack({ dbPath, embedder: { kind: "onnx", modelsDir: resolveModelsDir() } });
 };
 
+/**
+ * The store rejects content over the product's limit, as `remember` does, and LongMemEval has an
+ * evidence turn over it (evidence is never cut at derivation). Such a text is cut here, on a whole
+ * character, and reported: it is the one exception to "stores every memory as given".
+ */
+async function fitToContentLimit(texts: readonly string[]): Promise<readonly string[]> {
+  const { MAX_MEMORY_TEXT_UNITS: max } = await import("@qvan-studio/facta/eval");
+  const fitted = texts.map((text) => {
+    if (text.length <= max) return text;
+    const last = text.charCodeAt(max - 1);
+    return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max); // never half a pair
+  });
+  const count = texts.filter((text) => text.length > max).length;
+  if (count > 0) console.warn(`facta-sqlite-onnx: cut ${count} ${count === 1 ? "memory" : "memories"} to ${max} characters`);
+  return fitted;
+}
+
 /** The real stack: the SQLite store and the local embedder behind recall's read path. */
 export function createFactaBackend(options: FactaBackendOptions = {}, openStack = openOnnxStack): EvalBackend {
   const temp = createTempStack(openStack);
@@ -33,8 +50,9 @@ export function createFactaBackend(options: FactaBackendOptions = {}, openStack 
     name: "facta-sqlite-onnx",
     bulkLoad: (memories) =>
       temp.load(async (stack) => {
+        const texts = await fitToContentLimit(memories.map((m) => m.text));
         const ids = await stack.bulkRemember(
-          memories.map((m) => ({ text: m.text, scope: m.scope as MemoryScope, createdAt: Date.parse(m.createdAt) })),
+          memories.map((m, i) => ({ text: texts[i]!, scope: m.scope as MemoryScope, createdAt: Date.parse(m.createdAt) })),
         );
         return new Map(memories.map((m, i) => [m.evalId, ids[i]!] as const));
       }),
