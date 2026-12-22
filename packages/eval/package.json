@@ -15,7 +15,8 @@
   "scripts": {
     "eval": "node --conditions=facta-source --max-old-space-size=6144 src/cli/eval.ts",
     "eval:fetch": "node --conditions=facta-source src/cli/fetch-longmemeval.ts",
-    "bench": "node --conditions=facta-source src/cli/bench.ts"
+    "bench": "node --conditions=facta-source src/cli/bench.ts",
+    "calibrate": "node --conditions=facta-source --max-old-space-size=6144 src/cli/calibrate.ts"
   },
   "dependencies": {
     "zod": "4.6.7",
