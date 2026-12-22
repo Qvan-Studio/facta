@@ -33,6 +33,11 @@
     "packages/protocol": {
       "name": "@qvan-studio/facta-protocol",
       "version": "0.0.0",
+      "dependencies": {
+        "@noble/curves": "2.5.0",
+        "@noble/hashes": "2.5.0",
+        "zod": "4.6.7",
+      },
     },
     "packages/relay": {
       "name": "@qvan-studio/facta-relay",

@@ -5,11 +5,25 @@
   "type": "module",
   "license": "AGPL-3.0-only",
   "engines": { "node": ">=24.12.0" },
+  "files": ["dist", "test/golden"],
   "exports": {
     ".": {
       "facta-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "facta-source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
     }
+  },
+  "scripts": {
+    "golden:generate": "bun scripts/gen-golden.ts"
+  },
+  "dependencies": {
+    "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0",
+    "zod": "4.6.7"
   }
 }
