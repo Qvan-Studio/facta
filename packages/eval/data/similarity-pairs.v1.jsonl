@@ -1,0 +1,411 @@
+{"id": "p0001", "a": "Use pnpm in this repo", "b": "This repository uses pnpm as its package manager", "label": "duplicate"}
+{"id": "p0002", "a": "Run the linter before every commit", "b": "Lint has to pass before you commit anything", "label": "duplicate"}
+{"id": "p0003", "a": "The staging database is reset every Sunday night", "b": "Every Sunday night the staging DB gets wiped and rebuilt", "label": "duplicate"}
+{"id": "p0004", "a": "Never push directly to main; open a pull request", "b": "Changes reach main only through a PR, no direct pushes", "label": "duplicate"}
+{"id": "p0005", "a": "The API server listens on port 4310 during local development", "b": "Locally, the API is served on port 4310", "label": "duplicate"}
+{"id": "p0006", "a": "We target Node 24", "b": "Minimum supported Node.js version is 24", "label": "duplicate"}
+{"id": "p0007", "a": "Secrets live in the .env.local file, which git ignores", "b": "Keep credentials in .env.local; it is listed in .gitignore", "label": "duplicate"}
+{"id": "p0008", "a": "Prefer composition over class inheritance in the UI layer", "b": "In UI code, compose components instead of subclassing them", "label": "duplicate"}
+{"id": "p0009", "a": "The deploy script needs to run from the repository root", "b": "Always launch the deploy script from the top-level directory of the repo", "label": "duplicate"}
+{"id": "p0010", "a": "Integration tests require a running Postgres container", "b": "You need Postgres up in Docker before the integration suite will pass", "label": "duplicate"}
+{"id": "p0011", "a": "Commit messages follow Conventional Commits", "b": "Write commit subjects in the Conventional Commits format (feat:, fix:, chore:)", "label": "duplicate"}
+{"id": "p0012", "a": "The user wants answers to be short and without preamble", "b": "Keep replies brief and skip the introduction, the user asked for that", "label": "duplicate"}
+{"id": "p0013", "a": "Database migrations are written by hand, not generated", "b": "We author SQL migrations manually and do not use a generator", "label": "duplicate"}
+{"id": "p0014", "a": "Feature flags are defined in config/flags.yaml", "b": "The list of feature flags lives in config/flags.yaml", "label": "duplicate"}
+{"id": "p0015", "a": "Reviews need two approvals before merging", "b": "A pull request can only be merged after two reviewers approve it", "label": "duplicate"}
+{"id": "p0016", "a": "Use tabs for indentation in Go files", "b": "Go sources are indented with tabs", "label": "duplicate"}
+{"id": "p0017", "a": "The nightly backup job runs at 02:00 UTC", "b": "Backups are taken every night at two in the morning, UTC", "label": "duplicate"}
+{"id": "p0018", "a": "Do not mock the database in repository tests", "b": "Repository tests must talk to a real database rather than a mock", "label": "duplicate"}
+{"id": "p0019", "a": "The frontend is built with Vite", "b": "Vite is the build tool for the web client", "label": "duplicate"}
+{"id": "p0020", "a": "All timestamps are stored in UTC", "b": "We persist every date and time as UTC", "label": "duplicate"}
+{"id": "p0021", "a": "The CI pipeline caches the node_modules folder between runs", "b": "node_modules is cached across CI runs", "label": "duplicate"}
+{"id": "p0022", "a": "Ask before adding a new third-party dependency", "b": "The user wants to be consulted before any new library is pulled in", "label": "duplicate"}
+{"id": "p0023", "a": "Error responses use the problem+json format", "b": "API errors are returned as application/problem+json documents", "label": "duplicate"}
+{"id": "p0024", "a": "The mobile app supports Android 10 and newer", "b": "Oldest Android version the app runs on is 10", "label": "duplicate"}
+{"id": "p0025", "a": "Logs are written as one JSON object per line", "b": "The services emit structured logs in JSON Lines form", "label": "duplicate"}
+{"id": "p0026", "a": "Run `make seed` to fill the local database with sample rows", "b": "Sample data for local work is loaded with the make seed target", "label": "duplicate"}
+{"id": "p0027", "a": "The release branch is cut every other Wednesday", "b": "We create a release branch on Wednesdays, once a fortnight", "label": "duplicate"}
+{"id": "p0028", "a": "Generated files under src/gen must not be edited by hand", "b": "Don't touch anything in src/gen manually, it is all generated", "label": "duplicate"}
+{"id": "p0029", "a": "The search index is rebuilt after each deployment", "b": "After every deploy the search index gets regenerated", "label": "duplicate"}
+{"id": "p0030", "a": "Use British spelling in user-facing copy", "b": "Text shown to users is written in British English", "label": "duplicate"}
+{"id": "p0031", "a": "The team prefers early returns to nested if blocks", "b": "Avoid deep nesting of conditionals; return early instead", "label": "duplicate"}
+{"id": "p0032", "a": "The payment webhook must be idempotent", "b": "Handling the same payment webhook twice has to be harmless", "label": "duplicate"}
+{"id": "p0033", "a": "Docker images are based on Alpine Linux", "b": "Our containers use an Alpine base image", "label": "duplicate"}
+{"id": "p0034", "a": "The type checker runs in strict mode", "b": "Strict mode is enabled for type checking", "label": "duplicate"}
+{"id": "p0035", "a": "Pagination uses cursors, not page numbers", "b": "List endpoints paginate with an opaque cursor rather than a page index", "label": "duplicate"}
+{"id": "p0036", "a": "Unit tests sit next to the file they test", "b": "Each unit test file lives in the same folder as its source", "label": "duplicate"}
+{"id": "p0037", "a": "The on-call rotation changes on Monday mornings", "b": "On-call hands over every Monday morning", "label": "duplicate"}
+{"id": "p0038", "a": "The CLI reads its settings from ~/.config/tool/config.toml", "b": "Configuration for the command line tool is loaded from ~/.config/tool/config.toml", "label": "duplicate"}
+{"id": "p0039", "a": "Images uploaded by users are resized to at most 2048 pixels wide", "b": "We shrink user uploads so that their width never exceeds 2048 px", "label": "duplicate"}
+{"id": "p0040", "a": "The cache entries expire after ten minutes", "b": "Cached values have a TTL of 10 minutes", "label": "duplicate"}
+{"id": "p0041", "a": "Squash merge is the only merge method allowed", "b": "PRs are always squashed when merged; other merge types are disabled", "label": "duplicate"}
+{"id": "p0042", "a": "The style guide forbids default exports", "b": "Only use named exports, never export default", "label": "duplicate"}
+{"id": "p0043", "a": "Retry outbound HTTP calls three times with exponential backoff", "b": "Failed requests to external services are attempted again up to 3 times, waiting longer each time", "label": "duplicate"}
+{"id": "p0044", "a": "The admin panel is only reachable through the VPN", "b": "You have to be on the VPN to open the admin interface", "label": "duplicate"}
+{"id": "p0045", "a": "Keep functions under fifty lines", "b": "No function should be longer than 50 lines", "label": "duplicate"}
+{"id": "p0046", "a": "The project is licensed under Apache 2.0", "b": "Licence for this codebase is Apache version 2.0", "label": "duplicate"}
+{"id": "p0047", "a": "Rust code is formatted with rustfmt's default settings", "b": "We run rustfmt without any custom configuration", "label": "duplicate"}
+{"id": "p0048", "a": "The queue consumer processes one message at a time", "b": "Messages from the queue are handled strictly one by one", "label": "duplicate"}
+{"id": "p0049", "a": "Environment variables are validated when the service starts", "b": "At startup the service checks that its env vars are present and well-formed", "label": "duplicate"}
+{"id": "p0050", "a": "The user works on a Mac with an Apple silicon chip", "b": "Their development machine is an ARM-based Mac", "label": "duplicate"}
+{"id": "p0051", "a": "Documentation pages are written in MDX", "b": "The docs site content is authored as MDX files", "label": "duplicate"}
+{"id": "p0052", "a": "Use the repository pattern for data access", "b": "Database queries go behind repository classes", "label": "duplicate"}
+{"id": "p0053", "a": "Do not leave console.log calls in committed code", "b": "Remove debugging prints from the console before committing", "label": "duplicate"}
+{"id": "p0054", "a": "The load balancer terminates TLS", "b": "HTTPS is decrypted at the load balancer", "label": "duplicate"}
+{"id": "p0055", "a": "Snapshot tests are not allowed in this project", "b": "We don't write snapshot tests here", "label": "duplicate"}
+{"id": "p0056", "a": "The default locale is en-GB", "b": "If no language is chosen the app falls back to British English (en-GB)", "label": "duplicate"}
+{"id": "p0057", "a": "Database connections come from a shared pool of twenty", "b": "The services share one connection pool capped at 20 connections", "label": "duplicate"}
+{"id": "p0058", "a": "Tag releases with a v prefix, such as v1.4.0", "b": "Release tags start with the letter v followed by the version number", "label": "duplicate"}
+{"id": "p0059", "a": "The sandbox environment has no outbound network access", "b": "Code running in the sandbox cannot reach the internet", "label": "duplicate"}
+{"id": "p0060", "a": "Passwords are hashed with argon2id", "b": "We store password hashes using the argon2id algorithm", "label": "duplicate"}
+{"id": "p0061", "a": "The dev server reloads automatically when files change", "b": "Hot reload is on: saving a file restarts the development server", "label": "duplicate"}
+{"id": "p0062", "a": "Write the failing test before the implementation", "b": "Follow TDD: red test first, then the code", "label": "duplicate"}
+{"id": "p0063", "a": "Money amounts are represented as integer cents", "b": "Never use floats for currency; store the number of cents as an integer", "label": "duplicate"}
+{"id": "p0064", "a": "The legacy report module is frozen and only gets security fixes", "b": "Apart from security patches, nobody should change the old reporting module", "label": "duplicate"}
+{"id": "p0065", "a": "Branch names start with the ticket number", "b": "Prefix each branch with the number of the issue it addresses", "label": "duplicate"}
+{"id": "p0066", "a": "The GraphQL schema is the source of truth for client types", "b": "Client-side types are derived from the GraphQL schema", "label": "duplicate"}
+{"id": "p0067", "a": "Avoid any in TypeScript; use unknown and narrow it", "b": "Do not type things as any, prefer unknown followed by a type guard", "label": "duplicate"}
+{"id": "p0068", "a": "The build output goes to the dist directory", "b": "Compiled files are written into dist/", "label": "duplicate"}
+{"id": "p0069", "a": "Health checks are served at /healthz", "b": "The liveness endpoint is GET /healthz", "label": "duplicate"}
+{"id": "p0070", "a": "Terraform state is kept in a remote bucket with locking", "b": "We store Terraform's state remotely and lock it during applies", "label": "duplicate"}
+{"id": "p0071", "a": "The user dislikes emojis in code and commit messages", "b": "No emoji anywhere in source files or commits, please", "label": "duplicate"}
+{"id": "p0072", "a": "Set the request timeout to thirty seconds", "b": "Requests give up after 30s", "label": "duplicate"}
+{"id": "p0073", "a": "The monorepo holds the API, the web app and the shared types", "b": "API, web client and common type definitions all live in one repository", "label": "duplicate"}
+{"id": "p0074", "a": "Feature work happens in separate git worktrees", "b": "Each feature gets its own git worktree", "label": "duplicate"}
+{"id": "p0075", "a": "The staging site requires basic authentication", "b": "Staging is protected by HTTP basic auth", "label": "duplicate"}
+{"id": "p0076", "a": "SQL keywords are written in upper case", "b": "Capitalise reserved words in SQL statements", "label": "duplicate"}
+{"id": "p0077", "a": "Emails are sent from a background job, never inside the request", "b": "Sending mail is deferred to a worker so that requests don't wait for it", "label": "duplicate"}
+{"id": "p0078", "a": "The version number is read from package.json at runtime", "b": "At runtime the app gets its version from package.json", "label": "duplicate"}
+{"id": "p0079", "a": "Check the changelog entry before tagging a release", "b": "Make sure CHANGELOG.md is updated before you create the release tag", "label": "duplicate"}
+{"id": "p0080", "a": "The websocket reconnects with jittered delays", "b": "After a dropped websocket the client retries after a randomised wait", "label": "duplicate"}
+{"id": "p0081", "a": "Accessibility is checked with axe in the end-to-end suite", "b": "The E2E tests run axe to catch accessibility problems", "label": "duplicate"}
+{"id": "p0082", "a": "The service account has read-only access to production", "b": "In production the automation account can read but not write", "label": "duplicate"}
+{"id": "p0083", "a": "Python dependencies are managed with uv", "b": "We use uv to install and lock Python packages", "label": "duplicate"}
+{"id": "p0084", "a": "Dark mode follows the operating system setting", "b": "The app picks light or dark theme from the OS preference", "label": "duplicate"}
+{"id": "p0085", "a": "The linter treats warnings as errors in CI", "b": "On CI any lint warning fails the build", "label": "duplicate"}
+{"id": "p0086", "a": "IDs are UUIDv7 so they sort by creation time", "b": "We use time-ordered UUIDs (version 7) as primary keys", "label": "duplicate"}
+{"id": "p0087", "a": "Run database migrations before starting the new release", "b": "New code must not start until the migrations have been applied", "label": "duplicate"}
+{"id": "p0088", "a": "The API is versioned in the URL path, e.g. /v2/orders", "b": "Versioning of the API is done with a path prefix such as /v2", "label": "duplicate"}
+{"id": "p0089", "a": "Keep pull requests under four hundred changed lines", "b": "A PR should stay below 400 lines of diff", "label": "duplicate"}
+{"id": "p0090", "a": "The test database listens on localhost port 6543", "b": "Tests connect to Postgres at 127.0.0.1:6543", "label": "duplicate"}
+{"id": "p0091", "a": "Rate limiting is applied per API key", "b": "Each API key has its own request quota", "label": "duplicate"}
+{"id": "p0092", "a": "The user reviews diffs in the terminal, not in a web UI", "b": "They read code changes from the command line rather than in the browser", "label": "duplicate"}
+{"id": "p0093", "a": "The scheduler skips runs that would overlap a previous one", "b": "If a job is still running, the next scheduled run is dropped", "label": "duplicate"}
+{"id": "p0094", "a": "Feature branches are deleted after merging", "b": "Once merged, remove the feature branch", "label": "duplicate"}
+{"id": "p0095", "a": "The design tokens come from a single JSON file", "b": "Colours and spacing are all defined in one tokens JSON file", "label": "duplicate"}
+{"id": "p0096", "a": "Background workers shut down gracefully on SIGTERM", "b": "On SIGTERM the workers finish their current task and then exit", "label": "duplicate"}
+{"id": "p0097", "a": "The wiki is out of date; trust the README", "b": "Prefer the README over the wiki, which has gone stale", "label": "duplicate"}
+{"id": "p0098", "a": "Compress responses larger than one kilobyte", "b": "Responses over 1 KB are gzipped", "label": "duplicate"}
+{"id": "p0099", "a": "The fixtures folder contains only made-up data", "b": "Test fixtures must never include real customer data", "label": "duplicate"}
+{"id": "p0100", "a": "The metrics endpoint is scraped every fifteen seconds", "b": "Prometheus collects metrics at a 15 second interval", "label": "duplicate"}
+{"id": "p0101", "a": "Use the built-in fetch instead of an HTTP library", "b": "HTTP requests should use native fetch, not axios or similar", "label": "duplicate"}
+{"id": "p0102", "a": "Sessions expire after twelve hours of inactivity", "b": "An idle session is logged out after 12h", "label": "duplicate"}
+{"id": "p0103", "a": "The reviewer wants tests for every bug fix", "b": "Each fix needs a regression test, the reviewer insists", "label": "duplicate"}
+{"id": "p0104", "a": "The object store keeps deleted files for thirty days", "b": "Deleted objects can be recovered for 30 days", "label": "duplicate"}
+{"id": "p0105", "a": "Install packages with bun in this project", "b": "Install packages with yarn in this project", "label": "conflict"}
+{"id": "p0106", "a": "The web server listens on port 8080", "b": "The web server listens on port 8081", "label": "conflict"}
+{"id": "p0107", "a": "The project requires Python 3.11", "b": "The project requires Python 3.13", "label": "conflict"}
+{"id": "p0108", "a": "Deploys go out on Tuesdays", "b": "Deploys go out on Thursdays", "label": "conflict"}
+{"id": "p0109", "a": "Pull requests need one approval", "b": "Pull requests need three approvals", "label": "conflict"}
+{"id": "p0110", "a": "The config file is at /etc/relayd/config.yaml", "b": "The config file is at /opt/relayd/config.yaml", "label": "conflict"}
+{"id": "p0111", "a": "Indent YAML with two spaces", "b": "Indent YAML with four spaces", "label": "conflict"}
+{"id": "p0112", "a": "The main branch is called main", "b": "The default branch of this repository is trunk", "label": "conflict"}
+{"id": "p0113", "a": "We test with Jest", "b": "The test runner for this codebase is Vitest", "label": "conflict"}
+{"id": "p0114", "a": "Access tokens expire after 15 minutes", "b": "Access tokens expire after 24 hours", "label": "conflict"}
+{"id": "p0115", "a": "The primary database is PostgreSQL 16", "b": "The primary database is MySQL 8", "label": "conflict"}
+{"id": "p0116", "a": "Line length limit is 100 characters", "b": "Line length limit is 120 characters", "label": "conflict"}
+{"id": "p0117", "a": "The user prefers tabs", "b": "The user prefers spaces", "label": "conflict"}
+{"id": "p0118", "a": "Logs are kept for 30 days", "b": "Log retention is 90 days", "label": "conflict"}
+{"id": "p0119", "a": "The cache is backed by Redis", "b": "Caching is done with Memcached", "label": "conflict"}
+{"id": "p0120", "a": "Use REST for service-to-service calls", "b": "Services talk to each other over gRPC", "label": "conflict"}
+{"id": "p0121", "a": "The CI runner is Ubuntu 22.04", "b": "The CI runner is Ubuntu 24.04", "label": "conflict"}
+{"id": "p0122", "a": "Release versions follow semantic versioning", "b": "Releases are numbered by date, like 2026.03", "label": "conflict"}
+{"id": "p0123", "a": "The docs live in the docs/ folder", "b": "Documentation is kept in a separate repository", "label": "conflict"}
+{"id": "p0124", "a": "Run tests with npm test", "b": "Run tests with cargo test", "label": "conflict"}
+{"id": "p0125", "a": "The admin UI runs on port 3000", "b": "The admin UI runs on port 5173", "label": "conflict"}
+{"id": "p0126", "a": "Feature flags are read once at startup", "b": "Feature flags are re-read every minute", "label": "conflict"}
+{"id": "p0127", "a": "The service is deployed to Kubernetes", "b": "The service is deployed as a set of serverless functions", "label": "conflict"}
+{"id": "p0128", "a": "Use double quotes for strings", "b": "Use single quotes for strings", "label": "conflict"}
+{"id": "p0129", "a": "The upload size limit is 10 MB", "b": "The upload size limit is 50 MB", "label": "conflict"}
+{"id": "p0130", "a": "Migrations run automatically when the app boots", "b": "Migrations are applied manually by an operator", "label": "conflict"}
+{"id": "p0131", "a": "The team merges with rebase", "b": "The team merges with a merge commit", "label": "conflict"}
+{"id": "p0132", "a": "The API returns snake_case field names", "b": "The API returns camelCase field names", "label": "conflict"}
+{"id": "p0133", "a": "Passwords must be at least 12 characters", "b": "Passwords must be at least 8 characters", "label": "conflict"}
+{"id": "p0134", "a": "The queue system is RabbitMQ", "b": "The queue system is Kafka", "label": "conflict"}
+{"id": "p0135", "a": "The frontend uses React 19", "b": "The frontend uses Svelte 5", "label": "conflict"}
+{"id": "p0136", "a": "Integration tests run on every pull request", "b": "Integration tests run only on the nightly schedule", "label": "conflict"}
+{"id": "p0137", "a": "The log level in production is info", "b": "The log level in production is warn", "label": "conflict"}
+{"id": "p0138", "a": "Dates are shown to users as DD/MM/YYYY", "b": "Users see dates in the YYYY-MM-DD form", "label": "conflict"}
+{"id": "p0139", "a": "The gRPC port is 50051", "b": "The gRPC port is 50052", "label": "conflict"}
+{"id": "p0140", "a": "Snapshots of the database are taken hourly", "b": "Database snapshots happen once a day", "label": "conflict"}
+{"id": "p0141", "a": "The reviewer wants squashed commits", "b": "The reviewer wants the commit history preserved as is", "label": "conflict"}
+{"id": "p0142", "a": "The build requires JDK 17", "b": "The build requires JDK 21", "label": "conflict"}
+{"id": "p0143", "a": "Images are stored on the local disk", "b": "Images are stored in an object storage bucket", "label": "conflict"}
+{"id": "p0144", "a": "The CLI is written in Go", "b": "The command line tool is implemented in Rust", "label": "conflict"}
+{"id": "p0145", "a": "Error tracking is enabled only in production", "b": "Error tracking is enabled in every environment", "label": "conflict"}
+{"id": "p0146", "a": "The retry limit for jobs is 5", "b": "The retry limit for jobs is 2", "label": "conflict"}
+{"id": "p0147", "a": "The dev container exposes port 9229 for the debugger", "b": "The dev container exposes port 9230 for the debugger", "label": "conflict"}
+{"id": "p0148", "a": "Secrets are injected from a vault at deploy time", "b": "Secrets are committed in encrypted form with sops", "label": "conflict"}
+{"id": "p0149", "a": "The default page size is 25 items", "b": "The default page size is 100 items", "label": "conflict"}
+{"id": "p0150", "a": "Authentication uses session cookies", "b": "Authentication uses bearer tokens in the Authorization header", "label": "conflict"}
+{"id": "p0151", "a": "The team writes CSS modules", "b": "Styling is done with Tailwind utility classes", "label": "conflict"}
+{"id": "p0152", "a": "Coverage must be at least 80 percent", "b": "Coverage must be at least 95 percent", "label": "conflict"}
+{"id": "p0153", "a": "The worker pool has 4 processes", "b": "The worker pool has 16 processes", "label": "conflict"}
+{"id": "p0154", "a": "Staging deploys happen automatically on merge", "b": "Staging deploys have to be triggered by hand", "label": "conflict"}
+{"id": "p0155", "a": "The staging URL is staging.shop.example", "b": "The staging URL is preview.shop.example", "label": "conflict"}
+{"id": "p0156", "a": "Backups are encrypted with age", "b": "Backups are encrypted with GPG", "label": "conflict"}
+{"id": "p0157", "a": "The message format on the wire is JSON", "b": "Messages are serialised with Protocol Buffers", "label": "conflict"}
+{"id": "p0158", "a": "Node version is pinned to 24.12.0 in .nvmrc", "b": "Node version is pinned to 24.14.1 in .nvmrc", "label": "conflict"}
+{"id": "p0159", "a": "The health check path is /healthz", "b": "The health check path is /status", "label": "conflict"}
+{"id": "p0160", "a": "The sprint lasts two weeks", "b": "Sprints are one week long", "label": "conflict"}
+{"id": "p0161", "a": "Use absolute imports with the @ alias", "b": "Use relative imports only", "label": "conflict"}
+{"id": "p0162", "a": "The ORM is Prisma", "b": "Database access goes through Drizzle", "label": "conflict"}
+{"id": "p0163", "a": "The session timeout is one hour", "b": "The session timeout is eight hours", "label": "conflict"}
+{"id": "p0164", "a": "The default currency is EUR", "b": "The default currency is USD", "label": "conflict"}
+{"id": "p0165", "a": "The test command is make check", "b": "The test command is make verify", "label": "conflict"}
+{"id": "p0166", "a": "The user wants explanations in Spanish", "b": "The user wants explanations in English", "label": "conflict"}
+{"id": "p0167", "a": "The minimum iOS version is 16", "b": "The minimum iOS version is 17", "label": "conflict"}
+{"id": "p0168", "a": "The mail worker reads from the queue named outbound-mail", "b": "The mail worker reads from the queue named mail-outgoing", "label": "conflict"}
+{"id": "p0169", "a": "Releases are published from CI", "b": "Releases are published from a maintainer's laptop", "label": "conflict"}
+{"id": "p0170", "a": "The repository uses git submodules for shared code", "b": "Shared code is vendored into the tree, no submodules", "label": "conflict"}
+{"id": "p0171", "a": "Dependencies are updated weekly by a bot", "b": "Dependencies are only updated by hand, once a quarter", "label": "conflict"}
+{"id": "p0172", "a": "The search engine is OpenSearch", "b": "Full text search uses SQLite FTS5", "label": "conflict"}
+{"id": "p0173", "a": "The gateway times out after 29 seconds", "b": "The gateway times out after 60 seconds", "label": "conflict"}
+{"id": "p0174", "a": "Files are formatted with Prettier", "b": "Formatting is handled by Biome", "label": "conflict"}
+{"id": "p0175", "a": "The changelog is generated from commit messages", "b": "The changelog is written by hand", "label": "conflict"}
+{"id": "p0176", "a": "The web app is hosted behind a CDN", "b": "The web app is served directly from the application server", "label": "conflict"}
+{"id": "p0177", "a": "The telemetry is opt-in", "b": "Telemetry is enabled by default and users can turn it off", "label": "conflict"}
+{"id": "p0178", "a": "The integer overflow check is on in release builds", "b": "Release builds disable integer overflow checks", "label": "conflict"}
+{"id": "p0179", "a": "The lockfile must be committed", "b": "The lockfile is ignored by git", "label": "conflict"}
+{"id": "p0180", "a": "The rate limit is 100 requests per minute", "b": "The rate limit is 1000 requests per minute", "label": "conflict"}
+{"id": "p0181", "a": "The API gateway lives in services/gateway", "b": "The API gateway lives in apps/edge", "label": "conflict"}
+{"id": "p0182", "a": "Soft delete is used for user accounts", "b": "User accounts are removed permanently on request, no soft delete", "label": "conflict"}
+{"id": "p0183", "a": "The Docker image runs as a non-root user with uid 1000", "b": "The Docker image runs as a non-root user with uid 10001", "label": "conflict"}
+{"id": "p0184", "a": "The local TLS certificate is created with mkcert", "b": "The local setup uses plain HTTP without certificates", "label": "conflict"}
+{"id": "p0185", "a": "Cron jobs are defined in the Kubernetes manifests", "b": "Scheduled tasks are registered in the application code", "label": "conflict"}
+{"id": "p0186", "a": "The primary region is eu-west", "b": "The primary region is us-east", "label": "conflict"}
+{"id": "p0187", "a": "Commits must be signed", "b": "Commit signing is not required", "label": "conflict"}
+{"id": "p0188", "a": "The linter is ESLint 9", "b": "The linter is oxlint", "label": "conflict"}
+{"id": "p0189", "a": "The job queue is polled every 500 ms", "b": "The job queue is polled every 5 seconds", "label": "conflict"}
+{"id": "p0190", "a": "Use yarn workspaces for the monorepo", "b": "The monorepo is managed with Turborepo and npm workspaces", "label": "conflict"}
+{"id": "p0191", "a": "The API key prefix is sk_test_ in development", "b": "The API key prefix is dev_ in development", "label": "conflict"}
+{"id": "p0192", "a": "The reviewer for database changes is whoever is on call", "b": "Database changes are reviewed by the data team only", "label": "conflict"}
+{"id": "p0193", "a": "The mobile client caches responses for offline use", "b": "The mobile client requires a connection and caches nothing", "label": "conflict"}
+{"id": "p0194", "a": "Tests run in parallel", "b": "Tests must run serially because they share state", "label": "conflict"}
+{"id": "p0195", "a": "The app stores preferences in localStorage", "b": "The app stores preferences on the server", "label": "conflict"}
+{"id": "p0196", "a": "The container registry is private to the organisation", "b": "The container images are published publicly", "label": "conflict"}
+{"id": "p0197", "a": "The SDK supports browsers and Node", "b": "The SDK is server-side only", "label": "conflict"}
+{"id": "p0198", "a": "Heap size for the build is set to 4096 MB", "b": "Heap size for the build is set to 8192 MB", "label": "conflict"}
+{"id": "p0199", "a": "The first day of the week in the calendar view is Monday", "b": "The first day of the week in the calendar view is Sunday", "label": "conflict"}
+{"id": "p0200", "a": "The metrics backend is Prometheus", "b": "Metrics are pushed to a StatsD daemon", "label": "conflict"}
+{"id": "p0201", "a": "Uploads are scanned for malware before being saved", "b": "Uploads are saved first and scanned later by a batch job", "label": "conflict"}
+{"id": "p0202", "a": "The client retries on HTTP 429", "b": "The client gives up immediately on HTTP 429", "label": "conflict"}
+{"id": "p0203", "a": "The embedding dimension is 768", "b": "The embedding dimension is 1024", "label": "conflict"}
+{"id": "p0204", "a": "The sandbox allows writes only inside the workspace", "b": "The sandbox allows writes anywhere in the home directory", "label": "conflict"}
+{"id": "p0205", "a": "Keep a single shared config for all environments", "b": "Each environment has its own config file", "label": "conflict"}
+{"id": "p0206", "a": "The staging data is a sanitised copy of production", "b": "The staging data is entirely synthetic", "label": "conflict"}
+{"id": "p0207", "a": "This codebase installs dependencies with pnpm 10", "b": "The pnpm-workspace.yaml file lists the packages in the workspace", "label": "related"}
+{"id": "p0208", "a": "The HTTP service binds to port 7000", "b": "The HTTP service exposes Prometheus metrics on a second port, 7001", "label": "related"}
+{"id": "p0209", "a": "The deploy pipeline is defined in GitHub Actions", "b": "Production deploys require a manual approval step", "label": "related"}
+{"id": "p0210", "a": "Postgres is used for persistent data", "b": "Connection pooling is handled by PgBouncer in transaction mode", "label": "related"}
+{"id": "p0211", "a": "Tests use an in-memory SQLite database", "b": "Test fixtures are loaded from tests/fixtures before each suite", "label": "related"}
+{"id": "p0212", "a": "Access to the dashboard requires single sign-on", "b": "Dashboard sessions are limited to one workday", "label": "related"}
+{"id": "p0213", "a": "The web client is written in TypeScript", "b": "The tsconfig enables noUncheckedIndexedAccess", "label": "related"}
+{"id": "p0214", "a": "Releases are tagged from main", "b": "The release notes are drafted automatically from merged PR titles", "label": "related"}
+{"id": "p0215", "a": "The team uses trunk-based development", "b": "Long-running branches are discouraged; merge within two days", "label": "related"}
+{"id": "p0216", "a": "Logs go to stdout", "b": "A sidecar ships the logs to the central log store", "label": "related"}
+{"id": "p0217", "a": "The cache holds user profiles", "b": "Profile cache entries are invalidated when the profile is edited", "label": "related"}
+{"id": "p0218", "a": "Docker Compose starts the local stack", "b": "The compose file mounts the source folder for live reloading", "label": "related"}
+{"id": "p0219", "a": "The linter config lives in eslint.config.js", "b": "A pre-commit hook runs the linter on staged files only", "label": "related"}
+{"id": "p0220", "a": "Migrations are stored under db/migrations", "b": "Every migration must have a matching down script", "label": "related"}
+{"id": "p0221", "a": "The API is documented with OpenAPI", "b": "The OpenAPI file is used to generate the client SDK", "label": "related"}
+{"id": "p0222", "a": "Feature flags control the new checkout flow", "b": "Stale feature flags are removed at the end of each quarter", "label": "related"}
+{"id": "p0223", "a": "The CLI supports a --json output option", "b": "The CLI exits with code 2 on usage errors", "label": "related"}
+{"id": "p0224", "a": "Images are optimised during the build", "b": "The CDN caches static assets for a year", "label": "related"}
+{"id": "p0225", "a": "The on-call engineer watches the alerts channel", "b": "Alerts are grouped so one outage pages only once", "label": "related"}
+{"id": "p0226", "a": "The job scheduler is built on a database table", "b": "Jobs that fail repeatedly move to a dead-letter table", "label": "related"}
+{"id": "p0227", "a": "Code review focuses on correctness first", "b": "The reviewer leaves style points to the formatter", "label": "related"}
+{"id": "p0228", "a": "The GraphQL server uses dataloaders", "b": "Query depth is limited to prevent expensive requests", "label": "related"}
+{"id": "p0229", "a": "Environment settings are read from .env files", "b": "There is a .env.example that lists every variable without values", "label": "related"}
+{"id": "p0230", "a": "The mobile app is built with Flutter", "b": "Store releases go through a two-day beta first", "label": "related"}
+{"id": "p0231", "a": "Passwords are never logged", "b": "Request bodies are redacted before they reach the log", "label": "related"}
+{"id": "p0232", "a": "The search page debounces typing", "b": "Search results are highlighted on the client", "label": "related"}
+{"id": "p0233", "a": "The worker processes invoices overnight", "b": "Generated invoices are saved as PDF files", "label": "related"}
+{"id": "p0234", "a": "Rust crates are organised in a cargo workspace", "b": "Clippy runs with pedantic lints in CI", "label": "related"}
+{"id": "p0235", "a": "The user likes to see a plan before large changes", "b": "The user wants a summary of changed files after each task", "label": "related"}
+{"id": "p0236", "a": "The websocket server keeps a heartbeat", "b": "Clients resubscribe to their channels after reconnecting", "label": "related"}
+{"id": "p0237", "a": "Terraform modules live in infra/modules", "b": "Each environment has its own Terraform workspace", "label": "related"}
+{"id": "p0238", "a": "The billing service owns the subscription tables", "b": "Other services read subscription status through the billing API", "label": "related"}
+{"id": "p0239", "a": "Accessibility matters for the public pages", "b": "Form inputs all need visible labels", "label": "related"}
+{"id": "p0240", "a": "The Makefile has a target for running the whole suite", "b": "The slow end-to-end tests are excluded from the default target", "label": "related"}
+{"id": "p0241", "a": "Time zones are handled with the Temporal polyfill", "b": "The server always runs with TZ set to UTC", "label": "related"}
+{"id": "p0242", "a": "The Python service uses FastAPI", "b": "Pydantic models validate every request body", "label": "related"}
+{"id": "p0243", "a": "The build uses esbuild for bundling", "b": "Source maps are uploaded to the error tracker after each build", "label": "related"}
+{"id": "p0244", "a": "The monitoring dashboard is in Grafana", "b": "Dashboards are committed to the repo as JSON", "label": "related"}
+{"id": "p0245", "a": "Authentication is handled by a separate service", "b": "The auth service rotates its signing keys monthly", "label": "related"}
+{"id": "p0246", "a": "The team writes an ADR for big decisions", "b": "Decision records are numbered and kept in docs/adr", "label": "related"}
+{"id": "p0247", "a": "The queue has a visibility timeout of five minutes", "b": "Consumers acknowledge a message only after the work is committed", "label": "related"}
+{"id": "p0248", "a": "The sandbox is a container without root", "b": "The sandbox mounts the project read-only except for the output folder", "label": "related"}
+{"id": "p0249", "a": "Branch protection is enabled on main", "b": "Force pushes are disabled for release branches", "label": "related"}
+{"id": "p0250", "a": "The admin can export users as CSV", "b": "Exports are limited to fifty thousand rows", "label": "related"}
+{"id": "p0251", "a": "The vector index uses cosine distance", "b": "Embeddings are normalised to unit length before storage", "label": "related"}
+{"id": "p0252", "a": "Uploads go straight to the bucket with a signed URL", "b": "Signed upload URLs are valid for a few minutes", "label": "related"}
+{"id": "p0253", "a": "The README explains how to set up the project", "b": "Contributing rules are described in CONTRIBUTING.md", "label": "related"}
+{"id": "p0254", "a": "The daemon writes a pid file on startup", "b": "The daemon rotates its log when it reaches ten megabytes", "label": "related"}
+{"id": "p0255", "a": "Translations are stored as one file per language", "b": "Missing translation keys fail the build", "label": "related"}
+{"id": "p0256", "a": "The E2E tests use Playwright", "b": "Playwright traces are kept as artifacts when a test fails", "label": "related"}
+{"id": "p0257", "a": "Redis runs in the local compose setup", "b": "Redis persistence is turned off for development", "label": "related"}
+{"id": "p0258", "a": "The payments provider sends webhooks", "b": "Webhook signatures are verified before anything else", "label": "related"}
+{"id": "p0259", "a": "The service mesh handles mutual TLS", "b": "Internal services do not implement their own certificate checks", "label": "related"}
+{"id": "p0260", "a": "Database indexes are reviewed during code review", "b": "Slow queries over one second are logged", "label": "related"}
+{"id": "p0261", "a": "The user keeps notes in Markdown", "b": "The user wants commit bodies to explain why, not what", "label": "related"}
+{"id": "p0262", "a": "The orders table is partitioned by month", "b": "Old order partitions are archived after two years", "label": "related"}
+{"id": "p0263", "a": "The deploy is a rolling update", "b": "Readiness probes keep traffic away from starting pods", "label": "related"}
+{"id": "p0264", "a": "The API accepts idempotency keys", "b": "Idempotency records are kept for a day", "label": "related"}
+{"id": "p0265", "a": "Secrets scanning runs in CI", "b": "A leaked credential has to be rotated, not just removed from history", "label": "related"}
+{"id": "p0266", "a": "The project has a devcontainer definition", "b": "The devcontainer installs the recommended editor extensions", "label": "related"}
+{"id": "p0267", "a": "Performance budgets apply to the landing page", "b": "The bundle size is checked on every pull request", "label": "related"}
+{"id": "p0268", "a": "The mailer templates use MJML", "b": "A preview server renders the email templates locally", "label": "related"}
+{"id": "p0269", "a": "The data warehouse is loaded every night", "b": "Analysts query the warehouse, never the production database", "label": "related"}
+{"id": "p0270", "a": "The git history uses signed tags", "b": "The release workflow verifies the tag signature", "label": "related"}
+{"id": "p0271", "a": "State on the client is managed with Zustand", "b": "Server data is fetched and cached with TanStack Query", "label": "related"}
+{"id": "p0272", "a": "The kernel of the parser is a hand-written recursive descent", "b": "Parser errors report line and column", "label": "related"}
+{"id": "p0273", "a": "The team holds a retrospective after each release", "b": "Action items from retrospectives become tickets", "label": "related"}
+{"id": "p0274", "a": "The import tool reads CSV files", "b": "The importer skips rows with a missing identifier and reports them", "label": "related"}
+{"id": "p0275", "a": "The server supports HTTP/2", "b": "Keep-alive connections are closed after two minutes of idling", "label": "related"}
+{"id": "p0276", "a": "Git LFS stores the large test assets", "b": "CI only downloads LFS objects for the jobs that need them", "label": "related"}
+{"id": "p0277", "a": "The permissions model is role based", "b": "New roles have to be approved by the security reviewer", "label": "related"}
+{"id": "p0278", "a": "The API server is stateless", "b": "Uploaded files are never written to the server's disk", "label": "related"}
+{"id": "p0279", "a": "The chart library is loaded lazily", "b": "The dashboard shows a skeleton while data is loading", "label": "related"}
+{"id": "p0280", "a": "The test suite is split into shards on CI", "b": "Flaky tests are quarantined and tracked in an issue", "label": "related"}
+{"id": "p0281", "a": "The project follows the twelve-factor approach for config", "b": "Configuration changes require a restart", "label": "related"}
+{"id": "p0282", "a": "Each microservice has its own database schema", "b": "Cross-schema joins are forbidden", "label": "related"}
+{"id": "p0283", "a": "The design review happens before implementation", "b": "Mockups are attached to the ticket", "label": "related"}
+{"id": "p0284", "a": "The agent may run tests without asking", "b": "The agent must ask before running anything that touches the network", "label": "related"}
+{"id": "p0285", "a": "The app has a maintenance mode", "b": "Maintenance mode returns status 503 with a retry header", "label": "related"}
+{"id": "p0286", "a": "The ingestion service batches events", "b": "Events older than a week are rejected", "label": "related"}
+{"id": "p0287", "a": "The schema registry holds event definitions", "b": "Breaking changes to events need a new topic", "label": "related"}
+{"id": "p0288", "a": "The local database is created with createdb", "b": "A script grants the app user its permissions", "label": "related"}
+{"id": "p0289", "a": "Dependencies are audited for known vulnerabilities", "b": "Major version upgrades get their own pull request", "label": "related"}
+{"id": "p0290", "a": "Ownership of folders is listed in CODEOWNERS", "b": "Changes to CI files need a review from the platform group", "label": "related"}
+{"id": "p0291", "a": "The progress bar is drawn only on a terminal", "b": "Colour output can be disabled with NO_COLOR", "label": "related"}
+{"id": "p0292", "a": "The thumbnails are generated by a background worker", "b": "Original uploads are kept alongside the thumbnails", "label": "related"}
+{"id": "p0293", "a": "The CSRF token is stored in a cookie", "b": "Cross-origin requests are restricted to a short allow list", "label": "related"}
+{"id": "p0294", "a": "The sync client keeps a local queue of changes", "b": "Conflicts are resolved by the newest write", "label": "related"}
+{"id": "p0295", "a": "The build is reproducible inside Nix", "b": "The flake lock file is updated monthly", "label": "related"}
+{"id": "p0296", "a": "The profiler can be attached in staging", "b": "Flame graphs are saved to the perf folder", "label": "related"}
+{"id": "p0297", "a": "Customer emails are unique in the database", "b": "Email addresses are lower-cased before saving", "label": "related"}
+{"id": "p0298", "a": "The kiosk screen refreshes itself every hour", "b": "The kiosk has no keyboard, so all actions are touch based", "label": "related"}
+{"id": "p0299", "a": "The vendored protocol files are generated from the spec", "b": "The generator runs as a separate make target", "label": "related"}
+{"id": "p0300", "a": "The notification service supports push and email", "b": "Users can mute notifications per project", "label": "related"}
+{"id": "p0301", "a": "Storybook documents the shared components", "b": "Visual regression runs against the Storybook build", "label": "related"}
+{"id": "p0302", "a": "The reporting queries run on a read replica", "b": "Replica lag is shown on the operations dashboard", "label": "related"}
+{"id": "p0303", "a": "The hook script has a one second budget", "b": "If the hook fails the editor carries on as usual", "label": "related"}
+{"id": "p0304", "a": "The token bucket refills continuously", "b": "Clients over the limit receive a Retry-After header", "label": "related"}
+{"id": "p0305", "a": "The changelog follows Keep a Changelog", "b": "Unreleased entries are grouped under a heading at the top", "label": "related"}
+{"id": "p0306", "a": "The staging cluster is smaller than production", "b": "Load tests are run only against a dedicated environment", "label": "related"}
+{"id": "p0307", "a": "The team reviews dependencies' licences", "b": "Copyleft libraries are not allowed in the client bundle", "label": "related"}
+{"id": "p0308", "a": "The ticket template asks for acceptance criteria", "b": "Issues without a reproduction are closed after two weeks", "label": "related"}
+{"id": "p0309", "a": "The encryption keys are kept in a KMS", "b": "Key rotation does not require re-encrypting old records", "label": "related"}
+{"id": "p0310", "a": "The repo switched to pnpm last spring", "b": "Invoice PDFs use the A4 page size", "label": "unrelated"}
+{"id": "p0311", "a": "The relay listens on port 9443", "b": "The user likes concise bullet lists", "label": "unrelated"}
+{"id": "p0312", "a": "Run migrations with the migrate script", "b": "The logo must keep a clear margin around it", "label": "unrelated"}
+{"id": "p0313", "a": "Tests are written with pytest", "b": "The office printer is configured over the network", "label": "unrelated"}
+{"id": "p0314", "a": "Deploys are frozen in the last week of December", "b": "Button labels use sentence case", "label": "unrelated"}
+{"id": "p0315", "a": "Redis is used for rate limiting", "b": "Contributors sign the licence agreement once", "label": "unrelated"}
+{"id": "p0316", "a": "The CI cache is keyed on the lockfile hash", "b": "Phone numbers are stored in E.164 format", "label": "unrelated"}
+{"id": "p0317", "a": "Branches are named after the issue", "b": "The PDF export embeds its fonts", "label": "unrelated"}
+{"id": "p0318", "a": "The user prefers functional React components", "b": "Disk usage alerts fire at ninety percent", "label": "unrelated"}
+{"id": "p0319", "a": "Logs are shipped to the central store", "b": "The map tiles come from an open data source", "label": "unrelated"}
+{"id": "p0320", "a": "The API has a /v3 prefix", "b": "Retrospectives are held on Friday afternoons", "label": "unrelated"}
+{"id": "p0321", "a": "Secrets come from the vault", "b": "Table headers stay visible while scrolling", "label": "unrelated"}
+{"id": "p0322", "a": "The build targets ES2023", "b": "Refunds need a second person to confirm", "label": "unrelated"}
+{"id": "p0323", "a": "Docker images are pruned weekly", "b": "The onboarding checklist has seven steps", "label": "unrelated"}
+{"id": "p0324", "a": "Use zod to validate request bodies", "b": "The meeting notes go into the shared folder", "label": "unrelated"}
+{"id": "p0325", "a": "The primary key is a bigint sequence", "b": "Animations are disabled when the user asks for reduced motion", "label": "unrelated"}
+{"id": "p0326", "a": "The backup is copied to a second region", "b": "The CLI prints help when run without arguments", "label": "unrelated"}
+{"id": "p0327", "a": "Lint errors block the merge", "b": "Voice memos are transcribed on the device", "label": "unrelated"}
+{"id": "p0328", "a": "The web app runs on port 5050 locally", "b": "Holidays are listed in a calendar file", "label": "unrelated"}
+{"id": "p0329", "a": "The queue depth is shown in the status command", "b": "Headings in the docs use title case", "label": "unrelated"}
+{"id": "p0330", "a": "Pull requests need a description of how to test", "b": "The thermal camera reports readings twice a second", "label": "unrelated"}
+{"id": "p0331", "a": "The mobile build is signed in CI", "b": "Search ignores accents in names", "label": "unrelated"}
+{"id": "p0332", "a": "We pin GitHub Actions by commit hash", "b": "The invoice number restarts every January", "label": "unrelated"}
+{"id": "p0333", "a": "The health endpoint returns the git revision", "b": "Keyboard shortcuts are listed under the question mark key", "label": "unrelated"}
+{"id": "p0334", "a": "Coverage reports are uploaded as artifacts", "b": "The user wants file paths written in full", "label": "unrelated"}
+{"id": "p0335", "a": "Snapshots are stored in the backup bucket", "b": "Form validation messages appear below each field", "label": "unrelated"}
+{"id": "p0336", "a": "The ORM logs queries in development", "b": "The gallery lazy-loads its pictures", "label": "unrelated"}
+{"id": "p0337", "a": "Use worktrees for parallel branches", "b": "Tax rates are configured per country", "label": "unrelated"}
+{"id": "p0338", "a": "The config loader rejects unknown keys", "b": "The demo video is recorded at 1080p", "label": "unrelated"}
+{"id": "p0339", "a": "Node is installed through the version file", "b": "Deleted comments leave a placeholder in the thread", "label": "unrelated"}
+{"id": "p0340", "a": "The relay stores only encrypted blobs", "b": "The footer links to the privacy page", "label": "unrelated"}
+{"id": "p0341", "a": "The gateway adds a request identifier", "b": "Recipes can be scaled by number of servings", "label": "unrelated"}
+{"id": "p0342", "a": "Feature flags default to off", "b": "The shopping cart keeps items for two weeks", "label": "unrelated"}
+{"id": "p0343", "a": "The sitemap is generated at build time", "b": "Stack traces are hidden from end users", "label": "unrelated"}
+{"id": "p0344", "a": "Terraform plans are posted on the pull request", "b": "The avatar falls back to the user's initials", "label": "unrelated"}
+{"id": "p0345", "a": "Jobs are retried with backoff", "b": "Column widths in the report are fixed", "label": "unrelated"}
+{"id": "p0346", "a": "The agent should not edit lockfiles by hand", "b": "Sunset times are computed from the latitude", "label": "unrelated"}
+{"id": "p0347", "a": "TypeScript project references speed up builds", "b": "Newsletter sign-ups require a double opt-in", "label": "unrelated"}
+{"id": "p0348", "a": "The websocket path is /realtime", "b": "The barcode scanner beeps on a successful read", "label": "unrelated"}
+{"id": "p0349", "a": "CSS is purged of unused classes", "b": "Audit records cannot be edited", "label": "unrelated"}
+{"id": "p0350", "a": "The daemon listens on a unix socket", "b": "Chart colours must be distinguishable for colour-blind readers", "label": "unrelated"}
+{"id": "p0351", "a": "Integration tests take about eight minutes", "b": "The changelog uses past tense", "label": "unrelated"}
+{"id": "p0352", "a": "The staging database is small", "b": "Menu items are ordered alphabetically", "label": "unrelated"}
+{"id": "p0353", "a": "Go modules are tidied before each commit", "b": "The video player remembers the volume", "label": "unrelated"}
+{"id": "p0354", "a": "Prefer composite indexes for tenant queries", "b": "Error dialogs must offer a way to retry", "label": "unrelated"}
+{"id": "p0355", "a": "The helm chart lives in deploy/chart", "b": "A student can pause a course and resume later", "label": "unrelated"}
+{"id": "p0356", "a": "The session cookie is marked HttpOnly", "b": "The weather widget updates every half hour", "label": "unrelated"}
+{"id": "p0357", "a": "Use make for common tasks", "b": "Long names are truncated with an ellipsis", "label": "unrelated"}
+{"id": "p0358", "a": "The profiler output is ignored by git", "b": "Guests can check out without an account", "label": "unrelated"}
+{"id": "p0359", "a": "We use feature branches and short-lived PRs", "b": "The sensor calibration offset is applied in firmware", "label": "unrelated"}
+{"id": "p0360", "a": "SQL files are formatted by a plugin", "b": "The landing page has three pricing tiers", "label": "unrelated"}
+{"id": "p0361", "a": "The mail domain has DKIM configured", "b": "Game saves are written every five minutes", "label": "unrelated"}
+{"id": "p0362", "a": "The service restarts itself after a crash", "b": "Room bookings cannot overlap", "label": "unrelated"}
+{"id": "p0363", "a": "The package is published under a scoped name", "b": "The breadcrumb shows at most four levels", "label": "unrelated"}
+{"id": "p0364", "a": "Pre-commit hooks run the formatter", "b": "Coupons cannot be combined", "label": "unrelated"}
+{"id": "p0365", "a": "Heap dumps are written to the tmp volume", "b": "The library closes at eight on weekdays", "label": "unrelated"}
+{"id": "p0366", "a": "The query planner statistics are refreshed nightly", "b": "Code blocks in docs have a copy button", "label": "unrelated"}
+{"id": "p0367", "a": "Requests are traced with OpenTelemetry", "b": "The seating chart is drawn as SVG", "label": "unrelated"}
+{"id": "p0368", "a": "The repository ignores editor folders", "b": "Delivery windows are two hours long", "label": "unrelated"}
+{"id": "p0369", "a": "Keep the README quickstart under ten lines", "b": "The music queue supports drag and drop", "label": "unrelated"}
+{"id": "p0370", "a": "The linter forbids circular imports", "b": "Parents approve the trip through a signed form", "label": "unrelated"}
+{"id": "p0371", "a": "Prometheus retains two weeks of data", "b": "The signup page asks only for an email", "label": "unrelated"}
+{"id": "p0372", "a": "The CDN is purged after each release", "b": "The robot returns to its dock when idle", "label": "unrelated"}
+{"id": "p0373", "a": "Schema changes are backwards compatible for one release", "b": "Tooltips disappear after a few seconds", "label": "unrelated"}
+{"id": "p0374", "a": "The container runs with a read-only filesystem", "b": "Survey answers are anonymous", "label": "unrelated"}
+{"id": "p0375", "a": "The test clock is frozen in unit tests", "b": "Product photos need a white background", "label": "unrelated"}
+{"id": "p0376", "a": "We use Conventional Commits", "b": "Fuel consumption is shown in litres per hundred kilometres", "label": "unrelated"}
+{"id": "p0377", "a": "The staging certificate renews automatically", "b": "The quiz shuffles its questions", "label": "unrelated"}
+{"id": "p0378", "a": "Use the shared date helper for formatting", "b": "Parking permits expire at the end of the month", "label": "unrelated"}
+{"id": "p0379", "a": "The bundle is analysed on demand", "b": "The chat shows when the other person is typing", "label": "unrelated"}
+{"id": "p0380", "a": "Kubernetes resource limits are set on every pod", "b": "The receipt shows the tax separately", "label": "unrelated"}
+{"id": "p0381", "a": "The CLI caches its token in the keychain", "b": "Plant watering reminders are sent in the morning", "label": "unrelated"}
+{"id": "p0382", "a": "Read replicas serve the dashboards", "b": "The wizard can go back without losing input", "label": "unrelated"}
+{"id": "p0383", "a": "The app is compiled ahead of time", "b": "The waiting list is first come, first served", "label": "unrelated"}
+{"id": "p0384", "a": "The monorepo uses a single version number", "b": "Subtitles can be resized by the viewer", "label": "unrelated"}
+{"id": "p0385", "a": "Dead code is removed rather than commented out", "b": "The elevator controller logs door faults", "label": "unrelated"}
+{"id": "p0386", "a": "An index was added on the created_at column", "b": "The newsletter goes out once a month", "label": "unrelated"}
+{"id": "p0387", "a": "The service reads its port from PORT", "b": "Exported spreadsheets freeze the first row", "label": "unrelated"}
+{"id": "p0388", "a": "The pipeline fails fast on a type error", "b": "The museum audio guide works without a connection", "label": "unrelated"}
+{"id": "p0389", "a": "Nginx serves the static files", "b": "The timer keeps running when the screen is locked", "label": "unrelated"}
+{"id": "p0390", "a": "Workers report progress every few seconds", "b": "The dictionary suggests spellings for unknown words", "label": "unrelated"}
+{"id": "p0391", "a": "The auth token is refreshed silently", "b": "The bike rental charges by the minute", "label": "unrelated"}
+{"id": "p0392", "a": "The fixtures are regenerated with a script", "b": "Volunteers can swap shifts among themselves", "label": "unrelated"}
+{"id": "p0393", "a": "The API client is generated, not handwritten", "b": "The photo frame cycles through albums at night", "label": "unrelated"}
+{"id": "p0394", "a": "Tracing is sampled at ten percent", "b": "The form saves a draft automatically", "label": "unrelated"}
+{"id": "p0395", "a": "The editor uses format on save", "b": "The lottery draw is seeded and recorded", "label": "unrelated"}
+{"id": "p0396", "a": "The dependency graph is checked in CI", "b": "Allergens are marked in bold on the menu", "label": "unrelated"}
+{"id": "p0397", "a": "Local TLS uses a self-signed certificate", "b": "The step counter resets at midnight", "label": "unrelated"}
+{"id": "p0398", "a": "The job runs inside a transaction", "b": "The dashboard can be printed in landscape", "label": "unrelated"}
+{"id": "p0399", "a": "The team uses a squash-only policy", "b": "The garden plan is drawn to a scale of one to fifty", "label": "unrelated"}
+{"id": "p0400", "a": "Compression is handled by the reverse proxy", "b": "Each exam has a time limit of ninety minutes", "label": "unrelated"}
+{"id": "p0401", "a": "The seed script creates three demo accounts", "b": "The fridge alarm sounds after the door is open for a minute", "label": "unrelated"}
+{"id": "p0402", "a": "The repo has no vendored binaries", "b": "Ticket holders may bring one small bag", "label": "unrelated"}
+{"id": "p0403", "a": "The scheduler uses an advisory lock", "b": "Maps default to metric units", "label": "unrelated"}
+{"id": "p0404", "a": "The user runs the tests with watch mode", "b": "Signatures on the contract are collected electronically", "label": "unrelated"}
+{"id": "p0405", "a": "Alert thresholds are stored as code", "b": "The playlist skips tracks that fail to load", "label": "unrelated"}
+{"id": "p0406", "a": "Binary artefacts are uploaded to the release page", "b": "The knitting pattern lists the yarn weight", "label": "unrelated"}
+{"id": "p0407", "a": "We avoid global mutable state", "b": "The museum is closed on Mondays", "label": "unrelated"}
+{"id": "p0408", "a": "The proxy forwards the original client address", "b": "Lesson plans are shared as read-only copies", "label": "unrelated"}
+{"id": "p0409", "a": "The build number is injected at compile time", "b": "The inbox groups messages by conversation", "label": "unrelated"}
+{"id": "p0410", "a": "Python code is type checked with mypy", "b": "The vending machine accepts contactless cards", "label": "unrelated"}
+{"id": "p0411", "a": "The retry queue is drained on shutdown", "b": "The poster is designed for A2 printing", "label": "unrelated"}
