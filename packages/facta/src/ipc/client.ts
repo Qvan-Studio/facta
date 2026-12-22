@@ -38,6 +38,14 @@ export class DaemonConnectionError extends Error {
   }
 }
 
+/** The peer closed the connection with no socket error first, as a stopping daemon does. */
+export class DaemonConnectionClosedError extends DaemonConnectionError {
+  constructor() {
+    super("The connection to the Facta daemon closed");
+    this.name = "DaemonConnectionClosedError";
+  }
+}
+
 export interface ConnectOptions {
   /** Unix socket path or Windows pipe name (`FactaPaths.socket`). */
   socketPath: string;
@@ -82,7 +90,7 @@ class Transport {
     this.socket = socket;
     socket.on("data", (chunk) => this.onData(typeof chunk === "string" ? Buffer.from(chunk) : chunk));
     socket.on("error", (error) => this.fail(new DaemonConnectionError(`Connection error (${(error as NodeJS.ErrnoException).code ?? error.name})`)));
-    socket.on("close", () => this.fail(new DaemonConnectionError("The connection to the Facta daemon closed")));
+    socket.on("close", () => this.fail(new DaemonConnectionClosedError()));
   }
 
   request(method: string, params: unknown): Promise<unknown> {

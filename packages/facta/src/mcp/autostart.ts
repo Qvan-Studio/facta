@@ -3,7 +3,7 @@ import { closeSync, openSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import type { FactaPaths } from "../home/paths.ts";
 import { readToken } from "../home/token.ts";
-import { connectDaemon, DaemonCallError, type DaemonClient } from "../ipc/client.ts";
+import { connectDaemon, DaemonCallError, DaemonConnectionClosedError, type DaemonClient } from "../ipc/client.ts";
 import { FACTA_VERSION } from "../ipc/version.ts";
 
 /*
@@ -147,6 +147,34 @@ async function pause(ms: number, sleep: (ms: number) => Promise<void>, signal: A
   }
 }
 
+interface FirstPhase {
+  connect: () => Promise<DaemonClient>;
+  deadline: number;
+  pollMs: number;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+  logPath: string;
+  signal: AbortSignal | undefined;
+}
+
+/**
+ * The client, or null when nothing is listening. A connection that closes during the handshake means
+ * the daemon is stopping and may still hold its lock, so this waits instead of starting a second one.
+ */
+async function connectOrFindNothing({ connect, deadline, pollMs, sleep, now, logPath, signal }: FirstPhase): Promise<DaemonClient | null> {
+  for (;;) {
+    try {
+      return await connect();
+    } catch (error) {
+      if (isUnreachable(error)) return null;
+      // A protocol mismatch, a missing token or any other failure: a second daemon would not help.
+      if (!(error instanceof DaemonConnectionClosedError)) throw error;
+    }
+    if (now() >= deadline) throw new DaemonUnavailableError(logPath);
+    await pause(pollMs, sleep, signal);
+  }
+}
+
 /** Connects, starting the daemon first when nothing is listening. */
 export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<DaemonClient> {
   const { paths, connect } = opts;
@@ -155,12 +183,8 @@ export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<DaemonCli
   const sleep = opts.sleep ?? realSleep;
   const now = opts.now ?? Date.now;
   const deadline = now() + timeoutMs;
-  try {
-    return await connect();
-  } catch (error) {
-    // A protocol mismatch, a missing token or any other failure: a second daemon would not help.
-    if (!isUnreachable(error)) throw error;
-  }
+  const client = await connectOrFindNothing({ connect, deadline, pollMs, sleep, now, logPath: paths.daemonLog, signal: opts.signal });
+  if (client !== null) return client;
 
   const lockPath = join(paths.home, SPAWN_LOCK_FILE);
   let releaseLock: (() => void) | null = null;
