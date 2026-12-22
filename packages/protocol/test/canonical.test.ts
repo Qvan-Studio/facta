@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { canonicalBytes, canonicalize, CanonicalizationError } from "../src/canonical.ts";
 import { fromHex, toHex } from "../src/encoding.ts";
+import { loadGolden } from "../src/testing/index.ts";
 
 /*
  * Every expected value in this file is copied from RFC 8785 (sections 3.2.2 to 3.2.4, Appendix B),
@@ -154,5 +155,51 @@ describe("canonicalize errors", () => {
 
   it.each(cases)("throws CanonicalizationError for %s", (_name, value, code) => {
     expect(codeOf(() => canonicalize(value))).toBe(code);
+  });
+});
+
+interface GoldenCanonical {
+  readonly cases: { name: string; input: unknown; expected: string }[];
+  readonly numbers: { name: string; ieeeHex: string; expected: string }[];
+  readonly invalid: { name: string; kind: string }[];
+}
+const golden = loadGolden("canonical") as GoldenCanonical;
+
+const INVALID_VALUES: Readonly<Record<string, () => unknown>> = {
+  "lone-high-surrogate": () => "\ud800",
+  "lone-low-surrogate": () => "\udc00",
+  nan: () => Number.NaN,
+  infinity: () => Number.POSITIVE_INFINITY,
+  "negative-infinity": () => Number.NEGATIVE_INFINITY,
+  undefined: () => undefined,
+  function: () => () => 1,
+  bigint: () => 1n,
+  symbol: () => Symbol("s"),
+  date: () => new Date(0),
+  map: () => new Map(),
+  "class-instance": () => new (class Foo {})(),
+};
+
+describe("golden canonical.json", () => {
+  it.each(golden.cases)("case $name", ({ input, expected }) => {
+    expect(canonicalize(input)).toBe(expected);
+  });
+
+  it("holds the RFC 8785 section 3.2.2 sample with the section 3.2.3 text", () => {
+    expect(golden.cases.find((c) => c.name === "rfc8785-3.2.2-sample")?.expected).toBe(RFC_SAMPLE_CANONICAL);
+  });
+
+  it.each(golden.numbers)("number $name", ({ ieeeHex, expected }) => {
+    expect(canonicalize(doubleFromBits(ieeeHex))).toBe(expected);
+  });
+
+  it("covers every Appendix B row this test file checks inline", () => {
+    expect(golden.numbers.map((n) => [n.ieeeHex, n.expected])).toEqual(APPENDIX_B.map(([bits, text]) => [bits, text]));
+  });
+
+  it.each(golden.invalid)("invalid $kind throws CanonicalizationError", ({ kind }) => {
+    const build = INVALID_VALUES[kind];
+    expect(build, `no builder for ${kind}`).toBeDefined();
+    expect(() => canonicalize(build?.())).toThrow(CanonicalizationError);
   });
 });

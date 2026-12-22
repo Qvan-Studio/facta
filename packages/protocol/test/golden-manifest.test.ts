@@ -1,4 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2.js";
+import { goldenSeed, loadGolden as loadViaPackage } from "@qvan-studio/facta-protocol/testing";
 import { describe, expect, it } from "vitest";
 import { toHex } from "../src/encoding.ts";
 import { listGoldenFiles, loadGolden, readGoldenFile } from "../src/testing/index.ts";
@@ -35,5 +36,11 @@ describe("golden manifest", () => {
 
   it("exposes every golden file through loadGolden", () => {
     for (const name of GOLDEN_JSON) expect(loadGolden(name)).toBeTypeOf("object");
+  });
+
+  it("resolves through the package's ./testing export", () => {
+    expect(loadViaPackage("keys")).toEqual(loadGolden("keys"));
+    expect(goldenSeed("deviceA")).toEqual(new Uint8Array(32).fill(1));
+    expect(goldenSeed("recovery2")).toEqual(new Uint8Array(32).fill(0x10));
   });
 });
