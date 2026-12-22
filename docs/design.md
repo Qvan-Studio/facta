@@ -600,18 +600,30 @@ and "forget means forget".
 ## Recall
 
 - **Hybrid retrieval.** sqlite-vec nearest neighbours plus FTS5 BM25, fused with weighted RRF
-  (weights tuned on the eval, not 50/50). The fused score then takes boosts:
+  (weights 0.2 for the vector list and 0.8 for the keyword list, tuned on the eval). The fused score
+  then takes boosts:
   - scope: memories in the current repository's scope rank above global ones;
   - pinned memories rank above unpinned ones;
   - recency: a decay on `lastActiveAt`, which is `lastUsedAt` if the memory was ever explicitly
-    recalled, otherwise `createdAt`.
+    recalled, otherwise `createdAt`. The half-life is 365 days and a memory never loses more than
+    half its score, so recency barely separates memories a few weeks apart.
 - **Dedup and similarity thresholds.** On remember, a new memory with cosine similarity of at
-  least 0.95 to an existing one in the same scope revises it instead of creating a duplicate.
-  Similarity of at least 0.80 marks memories as related. Recall discards vector matches below
-  0.55. Per-prompt recall (the hook that injects memories for each prompt) additionally requires
-  a margin over the next-best candidate, because a single absolute threshold is not expected to
-  separate true matches from coincidental ones. These numbers are starting values. They are recalibrated on the
-  local embedder against the eval before any release.
+  least 0.97 to an existing one in the same scope revises it instead of creating a duplicate.
+  Similarity of at least 0.53 marks memories as related. Recall discards vector matches below
+  0.46. Per-prompt recall (the hook that injects memories for each prompt) requires at least 0.68
+  and additionally a margin of 0.065 over the next-best candidate, because a single absolute
+  threshold does not separate true matches from coincidental ones.
+- **Calibration.** These numbers, the fusion weights and the recency decay were calibrated on
+  2026-12-22 on `bge-base-en-v1.5|cls|q8|768|4d6cd88e18e51a5e020c2c305726d76ada9c03cf`
+  ([calibration file](../packages/eval/calibration/bge-base-en-v1.5-q8-4d6cd88.json)). The eval's
+  queries are split into dev and test, and everything is tuned on dev only. The dedup and related
+  thresholds come from a labelled set of made-up memory pairs. The per-prompt floor and margin give
+  the most correct injections with at most 5% false ones.
+- **What the numbers cannot do.** On this model similarity does not separate a reworded fact from a
+  conflicting one: conflicting pairs score higher than duplicates. At 0.97 dedup therefore catches
+  only near-identical text (none of the reworded duplicates in the pair set), and a few conflicting
+  pairs still score above it. Per-prompt recall under the false-fire cap fires correctly for about
+  one query in nine of the eval.
 - **Per-prompt hook.** Selection uses vector similarity only: no keyword fallback. A memory the
   session was already shown (at its start or by an earlier prompt) is dropped after selection, so
   no weaker one takes its place. An answer that misses the daemon's deadline is dropped, and
@@ -687,6 +699,9 @@ None at the moment.
   local viewer and the CLI, where the keys already are. The Facta Cloud console shows metadata,
   routes approvals and sends notifications, and never holds keys. A browser UI that decrypts on
   the client comes later, if users ask for it.
+- **Query instruction.** None. Prefixing queries with the model card's "Represent this sentence
+  for searching relevant passages: " left dev recall@5 unchanged and lowered MRR (0.657 to 0.653)
+  in the calibration of 2026-12-22, so the `Embedder` port gets no query mode.
 - **Model size.** bge-base (768 dimensions) over bge-small, for recall quality. Revisit only if
   step 0 or the embed-latency budget fails.
 - **Relay pull protocol.** Frontier-based pull, as described in [Sync](#sync). Merkle range sync
