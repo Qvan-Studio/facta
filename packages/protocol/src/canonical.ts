@@ -73,3 +73,9 @@ export function canonicalize(value: unknown): string {
 export function canonicalBytes(value: unknown): Uint8Array {
   return utf8(canonicalize(value));
 }
+
+/** A copy of `obj` without its `signature` field: the object a signature covers. */
+export function withoutSignature<T extends { readonly signature: string }>(obj: T): Omit<T, "signature"> {
+  const { signature: _signature, ...rest } = obj;
+  return rest;
+}
