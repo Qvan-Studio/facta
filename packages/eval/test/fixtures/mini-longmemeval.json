@@ -1,0 +1,264 @@
+[
+ {
+  "question_id": "q1",
+  "question_type": "single-session-user",
+  "question": "Which package manager did I move the widgets repo to?",
+  "answer": "pnpm",
+  "question_date": "2023/04/10 (Mon) 23:07",
+  "haystack_session_ids": [
+   "d1",
+   "sA",
+   "d4"
+  ],
+  "haystack_dates": [
+   "2023/02/01 (Wed) 08:00",
+   "2023/03/01 (Wed) 09:00",
+   "2023/02/04 (Sat) 08:15"
+  ],
+  "haystack_sessions": [
+   [
+    {
+     "role": "user",
+     "content": "ok"
+    },
+    {
+     "role": "user",
+     "content": "What is a good name for a hamster?"
+    },
+    {
+     "role": "assistant",
+     "content": "Many people like names such as Pebble or Nutmeg."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "I moved the widgets repo to pnpm",
+     "has_answer": true
+    },
+    {
+     "role": "assistant",
+     "content": "Nice, pnpm is faster for installs."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "Can you suggest a vegetarian dinner for four?"
+    },
+    {
+     "role": "assistant",
+     "content": "A chickpea curry with rice works well for four people."
+    },
+    {
+     "role": "user",
+     "content": "Great, what about dessert afterwards?"
+    },
+    {
+     "role": "assistant",
+     "content": "Fresh fruit with yogurt keeps it light."
+    }
+   ]
+  ],
+  "answer_session_ids": [
+   "sA"
+  ]
+ },
+ {
+  "question_id": "q2",
+  "question_type": "multi-session",
+  "question": "On which day does the deploy job run?",
+  "answer": "Mondays",
+  "question_date": "2023/04/11 (Tue) 10:00",
+  "haystack_session_ids": [
+   "d2",
+   "sB",
+   "d1"
+  ],
+  "haystack_dates": [
+   "2023/02/02 (Thu) 08:05",
+   "2023/03/05 (Sun) 18:30",
+   "2023/02/01 (Wed) 08:00"
+  ],
+  "haystack_sessions": [
+   [
+    {
+     "role": "user",
+     "content": "What is a good name for a hamster?"
+    },
+    {
+     "role": "user",
+     "content": "How do I descale a kettle at home?"
+    },
+    {
+     "role": "assistant",
+     "content": "Boil a mix of water and white vinegar, then rinse well."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "The deploy job runs on Fridays",
+     "has_answer": true
+    },
+    {
+     "role": "assistant",
+     "content": "Noted, I will remember the Friday schedule."
+    },
+    {
+     "role": "user",
+     "content": "Actually the deploy job now runs on Mondays",
+     "has_answer": true
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "ok"
+    },
+    {
+     "role": "user",
+     "content": "What is a good name for a hamster?"
+    },
+    {
+     "role": "assistant",
+     "content": "Many people like names such as Pebble or Nutmeg."
+    }
+   ]
+  ],
+  "answer_session_ids": [
+   "sB"
+  ]
+ },
+ {
+  "question_id": "q3",
+  "question_type": "knowledge-update",
+  "question": "When does the deploy job run now?",
+  "answer": 2,
+  "question_date": "2023/04/12 (Wed) 07:45",
+  "haystack_session_ids": [
+   "sB",
+   "d3",
+   "d4"
+  ],
+  "haystack_dates": [
+   "2023/03/05 (Sun) 18:30",
+   "2023/02/03 (Fri) 08:10",
+   "2023/02/04 (Sat) 08:15"
+  ],
+  "haystack_sessions": [
+   [
+    {
+     "role": "user",
+     "content": "The deploy job runs on Fridays",
+     "has_answer": true
+    },
+    {
+     "role": "assistant",
+     "content": "Noted, I will remember the Friday schedule."
+    },
+    {
+     "role": "user",
+     "content": "Actually the deploy job now runs on Mondays",
+     "has_answer": true
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "Please summarize this very long pasted log: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+     "role": "assistant",
+     "content": "That log is mostly repeated characters, nothing to summarize."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "Can you suggest a vegetarian dinner for four?"
+    },
+    {
+     "role": "assistant",
+     "content": "A chickpea curry with rice works well for four people."
+    },
+    {
+     "role": "user",
+     "content": "Great, what about dessert afterwards?"
+    },
+    {
+     "role": "assistant",
+     "content": "Fresh fruit with yogurt keeps it light."
+    }
+   ]
+  ],
+  "answer_session_ids": [
+   "sB"
+  ]
+ },
+ {
+  "question_id": "q4_abs",
+  "question_type": "single-session-user",
+  "question": "What colour is my bicycle?",
+  "answer": "unknown",
+  "question_date": "2023/04/13 (Thu) 21:30",
+  "haystack_session_ids": [
+   "sD",
+   "d2",
+   "d4"
+  ],
+  "haystack_dates": [
+   "2023/03/09 (Thu) 12:15",
+   "2023/02/02 (Thu) 08:05",
+   "2023/02/04 (Sat) 08:15"
+  ],
+  "haystack_sessions": [
+   [
+    {
+     "role": "user",
+     "content": "The quarterly planning offsite is in Lisbon this year",
+     "has_answer": true
+    },
+    {
+     "role": "assistant",
+     "content": "Lisbon sounds lovely for an offsite."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "What is a good name for a hamster?"
+    },
+    {
+     "role": "user",
+     "content": "How do I descale a kettle at home?"
+    },
+    {
+     "role": "assistant",
+     "content": "Boil a mix of water and white vinegar, then rinse well."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "Can you suggest a vegetarian dinner for four?"
+    },
+    {
+     "role": "assistant",
+     "content": "A chickpea curry with rice works well for four people."
+    },
+    {
+     "role": "user",
+     "content": "Great, what about dessert afterwards?"
+    },
+    {
+     "role": "assistant",
+     "content": "Fresh fruit with yogurt keeps it light."
+    }
+   ]
+  ],
+  "answer_session_ids": [
+   "sD"
+  ]
+ }
+]
