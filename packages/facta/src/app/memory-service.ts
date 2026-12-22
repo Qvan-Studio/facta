@@ -1,13 +1,17 @@
+import type { MemoryId } from "../core/op/ids.ts";
 import type { AppDeps, CallContext } from "./deps.ts";
 import { context, type ContextInput, type ContextResult } from "./context.ts";
 import { embedPending, type EmbedPendingInput, type EmbedPendingResult } from "./embed-pending.ts";
+import type { AppWarning } from "./errors.ts";
 import { exportJsonl, type ExportInput } from "./export.ts";
 import { forget, type ForgetInput, type ForgetResult } from "./forget.ts";
 import { history, type HistoryInput, type HistoryResult } from "./history.ts";
 import { pin, type PinInput, type PinResult } from "./pin.ts";
+import { promptRecall, type PromptRecallInput, type PromptRecallResult } from "./prompt-recall.ts";
 import { recall, type RecallInput, type RecallResult } from "./recall.ts";
 import { prune, type PruneResult } from "./prune.ts";
 import { remember, type RememberInput, type RememberResult } from "./remember.ts";
+import { surfaceMemories } from "./touch.ts";
 import { update, type UpdateInput, type UpdateResult } from "./update.ts";
 
 export interface MemoryService {
@@ -21,9 +25,12 @@ export interface MemoryService {
   recall(ctx: CallContext, input: RecallInput): Promise<RecallResult>;
   context(ctx: CallContext, input: ContextInput): Promise<ContextResult>;
   prune(ctx: CallContext): Promise<PruneResult>;
+  promptRecall(input: PromptRecallInput): Promise<PromptRecallResult>;
+  /** Records that a hook showed these memories. */
+  surface(ids: readonly MemoryId[]): Promise<readonly AppWarning[]>;
 }
 
-/** Binds `deps`; no logic. Every method takes `ctx` so adapters call them uniformly. */
+/** Binds `deps`; no logic. Methods that write under a caller's name take `ctx`, so adapters call them uniformly. */
 export function createMemoryService(deps: AppDeps): MemoryService {
   return {
     remember: (ctx, input) => remember(deps, ctx, input),
@@ -36,5 +43,7 @@ export function createMemoryService(deps: AppDeps): MemoryService {
     recall: (ctx, input) => recall(deps, ctx, input),
     context: (ctx, input) => context(deps, ctx, input),
     prune: (ctx) => prune(deps, ctx),
+    promptRecall: (input) => promptRecall(deps, input),
+    surface: (ids) => surfaceMemories(deps, ids, deps.clock.wallMs()),
   };
 }

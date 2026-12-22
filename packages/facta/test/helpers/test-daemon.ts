@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFakeEmbedder } from "../../src/adapters/embedder-fake/fake-embedder.ts";
 import { createMemoryStore } from "../../src/adapters/memory/index.ts";
-import type { MemoryService } from "../../src/app/index.ts";
+import type { AppDeps, MemoryService } from "../../src/app/index.ts";
 import { startDaemon, type RunningDaemon } from "../../src/daemon/daemon.ts";
+import type { TranscriptHandoff } from "../../src/daemon/extraction-handoff.ts";
 import { createHttpListener } from "../../src/daemon/http/server.ts";
 import type { Logger } from "../../src/daemon/log.ts";
 import { acquireDaemonLock, wireDaemon, type ProcessLock } from "../../src/daemon/wire.ts";
@@ -22,6 +23,8 @@ export interface TestDaemon {
   socketPath: string;
   httpPort: number | null;
   services: MemoryService;
+  /** The in-memory store and fakes behind the services, for assertions on what was written. */
+  deps: AppDeps;
   /** The running daemon, for tests that need `closed` or `stop(reason)` directly. */
   daemon: RunningDaemon;
   stop(): Promise<void>;
@@ -32,6 +35,7 @@ export interface StartTestDaemonOptions {
   protocolVersion?: string;
   services?: Partial<MemoryService>; // override single services (slow or failing fakes)
   config?: Partial<FactaConfig>;
+  handoff?: TranscriptHandoff; // default: the disabled one wire.ts sets
   log?: Logger; // capture what the daemon logs; default is silent
   /** Replaces process.exit for the hard shutdown deadline. */
   exit?: (code: number) => void;
@@ -73,7 +77,11 @@ export async function startTestDaemon(opts: StartTestDaemonOptions = {}): Promis
       log: opts.log ?? silent,
       overrides: { store: createMemoryStore(), embedder: createFakeEmbedder(), clock: new FakeClock(START_WALL_MS) },
     });
-    const runtime = { ...wired, services: { ...wired.services, ...opts.services } };
+    const runtime = {
+      ...wired,
+      services: { ...wired.services, ...opts.services },
+      handoff: opts.handoff ?? wired.handoff,
+    };
     const daemon = await startDaemon(
       {
         paths,
@@ -95,6 +103,7 @@ export async function startTestDaemon(opts: StartTestDaemonOptions = {}): Promis
       socketPath: daemon.socketPath,
       httpPort: daemon.httpPort,
       services: runtime.services,
+      deps: wired.deps,
       daemon,
       stop: async () => {
         await daemon.stop("test");

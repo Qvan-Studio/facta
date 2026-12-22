@@ -16,5 +16,7 @@ export const RECALL_MAX_LIMIT = 50;
 export const RECALL_CANDIDATE_POOL = 50; // hits per list (text, vector) asked of hybridSearch
 export const RECALL_MAX_SCOPES = 32; // bound on an explicit `scopes` list; not a design limit
 export const CONTEXT_CANDIDATE_LIMIT = 40;
+export const MAX_PROMPT_UNITS = 8_000; // UTF-16 units of a prompt given to per-prompt recall
+export const PROMPT_CONTEXT_MAX_CHARS = 3_000;
 export const PRUNE_MAX_OPS_PER_RUN = 500;
 export const PRUNE_PAGE = 200; // the store's page size for pruneCandidates / trimCandidates (max 500)

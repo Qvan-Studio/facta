@@ -1,13 +1,14 @@
 /*
  * The `facta` command dispatcher. Each command loads with a dynamic import(), so `facta hook` and
  * `facta mcp` never load SQLite or ONNX (dependency-cruiser enforces it). Exit codes: 0 clean,
- * 1 fatal, 2 usage, 75 daemon already running.
+ * 1 fatal, 2 usage, 75 daemon already running. `hook` always exits 0.
  */
 
 type CommandModule = { run(args: readonly string[]): Promise<number> };
 
 const COMMANDS: Readonly<Record<string, () => Promise<CommandModule>>> = {
   daemon: () => import("./commands/daemon.ts"),
+  hook: () => import("./commands/hook.ts"),
   mcp: () => import("./commands/mcp.ts"),
 };
 

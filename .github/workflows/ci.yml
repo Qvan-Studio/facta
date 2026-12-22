@@ -131,6 +131,7 @@ jobs:
           packages/facta/test/home
           packages/facta/test/cli
           packages/facta/test/mcp
+          packages/facta/test/hook
           packages/facta/test/helpers
           packages/facta/test/adapters/sqlite/process-lock.test.ts
           packages/facta/test/adapters/clock-system
