@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 import { factaPaths } from "../../src/home/paths.ts";
 import { ensurePrivateDir } from "../../src/home/secure-fs.ts";
 import { ensureToken } from "../../src/home/token.ts";
-import { isAlive } from "./process.ts";
+import { isAlive, removeSpawnedHome } from "./process.ts";
 import { stopSpawnedDaemon } from "./stop-spawned-daemon.ts";
 
 const MAIN = join(dirname(fileURLToPath(import.meta.url)), "../../src/cli/main.ts");
@@ -25,6 +25,6 @@ it("stops a daemon that is still starting when the cleanup begins", async () => 
   } finally {
     child.kill("SIGKILL");
     await exited;
-    await rm(home, { recursive: true, force: true });
+    await removeSpawnedHome(home);
   }
 }, 40_000);

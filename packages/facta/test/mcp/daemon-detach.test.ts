@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { factaPaths } from "../../src/home/paths.ts";
+import { removeSpawnedHome } from "../helpers/process.ts";
 import { STOP_SPAWNED_DAEMON_TIMEOUT_MS, stopSpawnedDaemon } from "../helpers/stop-spawned-daemon.ts";
 
 const MAIN = join(dirname(fileURLToPath(import.meta.url)), "../../src/cli/main.ts");
@@ -14,7 +15,7 @@ describe("facta daemon --detach", () => {
   const children: ChildProcess[] = [];
   afterEach(async () => {
     for (const child of children.splice(0)) child.kill("SIGKILL");
-    await Promise.all(homes.splice(0).map((home) => rm(home, { recursive: true, force: true })));
+    await Promise.all(homes.splice(0).map(removeSpawnedHome));
   });
 
   function run(home: string): { child: ChildProcess; exited: Promise<number | null>; stderr: () => string } {
