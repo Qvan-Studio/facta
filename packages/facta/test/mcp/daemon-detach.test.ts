@@ -5,11 +5,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { factaPaths } from "../../src/home/paths.ts";
-import { readToken } from "../../src/home/token.ts";
-import { connectDaemon } from "../../src/ipc/client.ts";
+import { STOP_SPAWNED_DAEMON_TIMEOUT_MS, stopSpawnedDaemon } from "../helpers/stop-spawned-daemon.ts";
 
 const MAIN = join(dirname(fileURLToPath(import.meta.url)), "../../src/cli/main.ts");
-const WAIT_MS = 15_000;
 
 describe("facta daemon --detach", () => {
   const homes: string[] = [];
@@ -42,23 +40,10 @@ describe("facta daemon --detach", () => {
     const home = await mkdtemp(join(tmpdir(), "f-"));
     homes.push(home);
     const paths = factaPaths({ FACTA_HOME: home });
-    const { exited } = run(home);
+    const { child, exited } = run(home);
     expect(await exited).toBe(0);
-
-    const deadline = Date.now() + WAIT_MS;
-    let status: { pid: number } | null = null;
-    while (status === null && Date.now() < deadline) {
-      try {
-        const token = await readToken(paths);
-        const client = await connectDaemon({ socketPath: paths.socket, token: token ?? "" });
-        status = await client.call("daemon.status", {});
-        await client.call("daemon.shutdown", {});
-        client.close();
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    }
-    expect(status).not.toBeNull();
-    expect(status?.pid).not.toBe(process.pid);
-  });
+    // The daemon answers after the command that started it is gone; stopping it also cleans up.
+    const daemonPid = await stopSpawnedDaemon(paths);
+    expect([process.pid, child.pid]).not.toContain(daemonPid);
+  }, STOP_SPAWNED_DAEMON_TIMEOUT_MS);
 });

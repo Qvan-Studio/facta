@@ -120,12 +120,14 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
-      - name: Daemon, ipc, home, lock and clock tests
+      - name: Daemon, ipc, home, cli, MCP shim, lock and clock tests
         run: >-
           bun run test
           packages/facta/test/daemon
           packages/facta/test/ipc
           packages/facta/test/home
           packages/facta/test/cli
+          packages/facta/test/mcp
+          packages/facta/test/helpers
           packages/facta/test/adapters/sqlite/process-lock.test.ts
           packages/facta/test/adapters/clock-system
