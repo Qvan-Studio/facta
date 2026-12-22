@@ -1,7 +1,7 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { canonicalBytes, withoutSignature } from "./canonical.ts";
 import { b64uDecode } from "./encoding.ts";
-import { headerSignerKey, headerSigningInput, type OpHeader } from "./header.ts";
+import { headerSignerKey, headerSigningInput, OpHeaderSchema, type OpHeader } from "./header.ts";
 
 /*
  * Strict Ed25519 (RFC 8032) verification: `zip215: false` rejects non-canonical point encodings
@@ -23,7 +23,12 @@ export function verifyEd25519(signature: string, message: Uint8Array, publicKey:
   }
 }
 
+/**
+ * True only for a well-formed header signed by its signer. The shape is checked here, not left to
+ * callers: otherwise a plain op carrying its own `signerKey` would verify under that key.
+ */
 export function verifyHeaderSignature(header: OpHeader): boolean {
+  if (!OpHeaderSchema.safeParse(header).success) return false;
   try {
     return verifyEd25519(header.signature, headerSigningInput(header), headerSignerKey(header));
   } catch {

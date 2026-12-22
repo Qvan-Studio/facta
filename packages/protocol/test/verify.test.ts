@@ -2,8 +2,9 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { describe, expect, it } from "vitest";
 import { canonicalBytes } from "../src/canonical.ts";
 import { b64uDecode, b64uEncode, fromHex, utf8 } from "../src/encoding.ts";
-import { headerSignerKey } from "../src/header.ts";
+import { headerSignerKey, headerSigningInput } from "../src/header.ts";
 import { verifyEd25519, verifyHeaderSignature, verifyObjectSignature } from "../src/verify.ts";
+import { goldenSeed } from "../src/testing/golden.ts";
 import { goldenHeaders, goldenKeys } from "./golden.ts";
 
 const L = 2n ** 252n + 27742317777372353535851937790883648493n; // Ed25519 group order (RFC 8032)
@@ -34,6 +35,20 @@ describe("verifyHeaderSignature", () => {
     it("is rejected when an extra field is added", () => {
       expect(verifyHeaderSignature({ ...header, trustType: "key-epoch", extra: "x" } as never)).toBe(false);
     });
+  });
+
+  it("rejects a plain op that carries signerKey, even when that key signed it", () => {
+    // Without the shape check, an attacker could add their own signerKey to a plain op and sign it.
+    const plain = goldenHeaders().find((h) => h.header["trustType"] === undefined);
+    if (plain === undefined) throw new Error("no plain golden header");
+    const seed = goldenSeed("deviceC");
+    const attackerKey = b64uEncode(ed25519.getPublicKey(seed));
+    const { signature: _drop, ...rest } = plain.header as Record<string, unknown>;
+    const unsigned = { ...rest, signerKey: attackerKey };
+    const signature = b64uEncode(ed25519.sign(headerSigningInput(unsigned as never), seed));
+    const forged = { ...unsigned, signature };
+    expect(verifyEd25519(signature, headerSigningInput(unsigned as never), attackerKey)).toBe(true);
+    expect(verifyHeaderSignature(forged as never)).toBe(false);
   });
 
   it("verifies a trust op under signerKey, not under the author", () => {
