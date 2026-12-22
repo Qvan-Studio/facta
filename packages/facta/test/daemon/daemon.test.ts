@@ -1,4 +1,5 @@
-import { access, readFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MemoryService } from "../../src/app/index.ts";
 import { connectDaemon, type DaemonClient } from "../../src/ipc/client.ts";
@@ -51,6 +52,22 @@ describe("startDaemon", () => {
     const remembered = await client.call("memory.remember", { ctx, text: "Use pnpm in this repo", scope: "global" });
     const recalled = await client.call("memory.recall", { ctx, query: "pnpm" });
     expect(recalled.memories.map((m) => m.id)).toContain(remembered.id);
+  });
+
+  it("stores and recalls a memory in a nested-group repository scope", async () => {
+    const daemon = await start();
+    const client = await connect(daemon);
+    // A made-up GitLab subgroup checkout, inside the daemon's temp home so stop() removes it.
+    const cwd = join(daemon.home, "checkout");
+    await mkdir(join(cwd, ".git"), { recursive: true });
+    await writeFile(join(cwd, ".git", "config"), '[remote "origin"]\n\turl = https://gitlab.example.com/acme/platform/widgets.git\n');
+    const ctx = { agent: "cli", cwd };
+
+    const remembered = await client.call("memory.remember", { ctx, text: "Use pnpm in this repo", scope: "repo" });
+    const recalled = await client.call("memory.recall", { ctx, query: "pnpm", scope: "repo" });
+
+    expect(remembered.scope).toBe("repo:acme/platform/widgets");
+    expect(recalled.memories.map((m) => [m.id, m.scope])).toContainEqual([remembered.id, "repo:acme/platform/widgets"]);
   });
 
   it("reports its state in daemon.status", async () => {

@@ -8,6 +8,7 @@ import type { DeviceId, MemoryId, OpId } from "./ids.ts";
  * test/core/op/schemas.test.ts keeps them equal to the zod schemas in schemas.ts.
  */
 
+/** `global`, or `repo:` and 2..20 path segments (`repo:acme/widgets`, `repo:acme/platform/widgets`). */
 export type MemoryScope = "global" | `repo:${string}/${string}`;
 export type MemoryKind = "fact" | "preference" | "convention" | "decision" | "gotcha";
 /** manual: the user explicitly asked (CLI, viewer, MCP `remember` with userRequested: true).

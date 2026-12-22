@@ -3,6 +3,8 @@
  * input: it can hold credentials.
  */
 
+import { memoryScopeSchema } from "./op/schemas.ts";
+
 const SEGMENT_PATTERN = /^[a-z0-9._-]{1,100}$/;
 const SCHEME_PATTERN = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/i;
 const SCP_PATTERN = /^(?:[^@/:\s]+@)?[^/:\s@]+:(.+)$/;
@@ -36,5 +38,7 @@ export function normalizeRemoteUrl(url: string): string | null {
     .split("/")
     .filter((segment) => segment !== "_git");
   if (segments.length < MIN_SEGMENTS || !segments.every(isSegment)) return null;
-  return `repo:${segments.join("/")}`;
+  const scope = `repo:${segments.join("/")}`;
+  // Only scopes a memory op accepts (segment count and length caps live in the op schema).
+  return memoryScopeSchema.safeParse(scope).success ? scope : null;
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { memoryScopeSchema } from "../../src/core/op/schemas.ts";
 import { normalizeRemoteUrl } from "../../src/core/repo-scope.ts";
 
 describe("normalizeRemoteUrl", () => {
@@ -33,5 +34,21 @@ describe("normalizeRemoteUrl", () => {
     "ssh://",
   ])("returns null for %j", (url) => {
     expect(normalizeRemoteUrl(url)).toBeNull();
+  });
+});
+
+describe("normalizeRemoteUrl and the op scope schema", () => {
+  const remote = (segments: number, length = 3) =>
+    `https://gitlab.example.com/${Array.from({ length: segments }, (_, i) => `${"g".repeat(length)}${i}`).join("/")}.git`;
+
+  it("returns only scopes a memory op accepts", () => {
+    const scope = normalizeRemoteUrl(remote(20));
+    expect(scope).not.toBeNull();
+    expect(memoryScopeSchema.safeParse(scope).success).toBe(true);
+  });
+
+  it("returns null past 20 segments or 300 characters of path", () => {
+    expect(normalizeRemoteUrl(remote(21))).toBeNull();
+    expect(normalizeRemoteUrl(remote(4, 98))).toBeNull(); // 4 x 99 + 3 slashes > 300
   });
 });

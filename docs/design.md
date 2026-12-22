@@ -204,8 +204,9 @@ never holds keys.
   SQLite adapter implements `transact` with a database transaction.
 - **Store, Crypto and Transport are separate ports.** Transport moves opaque blobs. It never sees
   plaintext or domain types.
-- **Two kinds of grouping, named differently.** A *memory scope* (`global` or `repo:<org>/<name>`)
-  is part of the memory and lives inside the encrypted op body. A *sync group* (a user's devices,
+- **Two kinds of grouping, named differently.** A *memory scope* (`global` or `repo:<org>/<name>`,
+  with nested groups kept, as in `repo:acme/platform/widgets`: 2 to 20 path segments, at most 300
+  characters) is part of the memory and lives inside the encrypted op body. A *sync group* (a user's devices,
   or after v1 a shared group) is what the relay sees, as a random 128-bit id. Op headers
   carry the sync group id, never the memory scope.
 - **The relay is a separate program** that imports no domain code. It stores and forwards
