@@ -24,6 +24,7 @@
     "@modelcontextprotocol/server": "2.5.0",
     "@noble/curves": "2.5.0",
     "@qvan-studio/facta-protocol": "workspace:*",
+    "smol-toml": "1.9.1",
     "sqlite-vec": "0.1.9",
     "zod": "4.6.7"
   },
