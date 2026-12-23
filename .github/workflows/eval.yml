@@ -15,7 +15,7 @@ jobs:
   eval:
     name: eval
     runs-on: ubuntu-latest
-    timeout-minutes: 90 # embeds 10,000 memories: 12 to 43 minutes, depending on the runner's CPU
+    timeout-minutes: 90 # embeds 10,000 memories: 12 to 43 minutes, depending on the runner
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,6 +35,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/facta-eval-cache
           key: longmemeval-${{ hashFiles('packages/eval/src/longmemeval/source.ts') }}
+      # Probably why scores differ between runners with the same CPU name (packages/eval/README.md, "Baseline").
+      - name: CPU features
+        run: lscpu | grep -E '^Model name' && { grep -m1 '^flags' /proc/cpuinfo | grep -oE '\b(avx2|avx_vnni|avx512[a-z0-9_]*|amx[a-z0-9_]*)\b' || echo 'no AVX2, AVX-512 or AMX'; }
       # The report is written before the check can fail. The path is resolved from packages/eval.
       - name: Recall eval (test split, against the baseline)
         # Step-level env: the `runner` context is not available in a job's `env`.
