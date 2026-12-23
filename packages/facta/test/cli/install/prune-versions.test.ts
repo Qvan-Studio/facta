@@ -2,7 +2,7 @@ import { mkdir, readdir, rename, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { installLayout } from "../../../src/cli/install/layout.ts";
-import { pruneVersions } from "../../../src/cli/install/prune-versions.ts";
+import { pruneVersions, type PruneDeps } from "../../../src/cli/install/prune-versions.ts";
 import { useTempDirs } from "../../support/temp-dir.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -43,8 +43,8 @@ describe("pruneVersions", () => {
 
   it("leaves a version whole when it cannot be moved aside", async () => {
     const layout = await withDirs("0.1.0", "0.2.0");
-    const busy = async (from: string, to: string): Promise<void> => {
-      if (from.endsWith("0.1.0")) throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+    const busy: PruneDeps["rename"] = async (from, to) => {
+      if (String(from).endsWith("0.1.0")) throw Object.assign(new Error("EPERM"), { code: "EPERM" });
       await rename(from, to);
     };
     expect(await pruneVersions(layout, [], { rename: busy })).toEqual({ removed: ["0.2.0"], skipped: ["0.1.0"] });
