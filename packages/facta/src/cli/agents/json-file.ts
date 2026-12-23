@@ -1,4 +1,4 @@
-import { chmod, lstat, mkdir, readFile, readlink, stat, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readFile, readlink, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { z } from "zod";
 import { writeFileAtomic } from "../../home/secure-fs.ts";
@@ -70,19 +70,23 @@ export async function readUserFile(path: string): Promise<UserFile> {
   return { path, target, text, mode, eol: text.includes("\r\n") ? "\r\n" : "\n", bom };
 }
 
-/** `writeFile` and `open` apply the umask to a new file's mode, so it is set again afterwards. */
+/** `open` applies the umask to a new file's mode, so it is set again afterwards. */
 async function setMode(path: string, mode: number): Promise<void> {
   if (process.platform !== "win32") await chmod(path, mode);
 }
 
+/** Written atomically: a backup cut short by a full disk would be kept for good. */
 async function backUp(file: UserFile): Promise<void> {
   const backup = `${file.path}.facta-backup`;
-  try {
-    await writeFile(backup, await readFile(file.target), { flag: "wx", mode: file.mode });
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "EEXIST") return;
-    throw error;
-  }
+  const exists = await lstat(backup).then(
+    () => true,
+    (error: unknown) => {
+      if (isMissing(error)) return false;
+      throw error;
+    },
+  );
+  if (exists) return;
+  await writeFileAtomic(backup, await readFile(file.target), file.mode);
   await setMode(backup, file.mode);
 }
 
