@@ -50,7 +50,22 @@ CPU. On the same commit and dataset, dev split, with the pre-calibration constan
 | macOS (Apple silicon, arm64) | 0.6104 | 0.5774 |
 
 The gap (0.0085 and 0.0132) is two to three times the tolerance, so a baseline recorded on a Mac
-fails in CI. While `baseline.json` is missing, `--check-baseline` fails and writes the baseline of
+fails in CI.
+
+**Record it on the slowest runner type.** `ubuntu-latest` is not one machine, and the scores depend
+on its CPU too. On the same commit, test split, with the calibrated constants:
+
+| runner CPU | recall@5 | MRR | `eval` job |
+|---|---|---|---|
+| Intel Xeon 6975P-C, Intel Xeon 8573C, AMD EPYC 9V45 | 0.6238 | 0.6085 | 12 to 27 min |
+| AMD EPYC 9V74 | 0.6196 | 0.6083 | about 43 min |
+
+The gap in recall@5 is one question, which is the whole tolerance. A baseline from a faster type
+would leave the EPYC 9V74 no room, so an unrelated change could fail there. With the lower one, a
+change that loses two questions can pass on a faster type. The CPU is in the report's
+`environment.cpuModel`; rerun the job until it lands on the EPYC 9V74.
+
+While `baseline.json` is missing, `--check-baseline` fails and writes the baseline of
 that run to `out/eval-facta-sqlite-onnx-baseline.json`, which the job uploads in its `eval-report`
 artifact: commit that file as `packages/eval/baseline.json`. To record a new one while a baseline
 exists, delete the file in the same pull request, take the artifact of the failing run, and explain
