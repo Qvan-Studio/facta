@@ -60,7 +60,7 @@ function collect(stream: NodeJS.ReadableStream | null): () => string {
   const chunks: Buffer[] = [];
   let size = 0;
   stream?.on("data", (chunk: Buffer) => {
-    if (size >= MAX_OUTPUT_BYTES) return; // keep reading, so the child never blocks on a full pipe
+    // Past the limit this keeps nothing, but still reads: the child must not block on a full pipe.
     const kept = chunk.subarray(0, MAX_OUTPUT_BYTES - size);
     chunks.push(kept);
     size += kept.length;
