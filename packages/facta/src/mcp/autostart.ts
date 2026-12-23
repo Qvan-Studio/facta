@@ -242,7 +242,8 @@ export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<DaemonCli
 /**
  * The daemon's environment. It runs with its home as working directory, so a relative FACTA_HOME
  * must be resolved here: `.facta` would otherwise become `.facta/.facta`. An unset FACTA_HOME stays
- * unset, because the Windows pipe name depends on whether it is set.
+ * unset: the daemon then resolves its home itself, from the same environment or, when it runs from the
+ * installed copy, from that copy's install.json.
  */
 export function daemonEnv(paths: FactaPaths, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env.FACTA_HOME === undefined || env.FACTA_HOME === "" ? env : { ...env, FACTA_HOME: paths.home };

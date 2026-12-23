@@ -35,16 +35,21 @@ function currentUser(env: NodeJS.ProcessEnv): string {
   }
 }
 
-function pipeName(home: string, usesFactaHome: boolean, env: NodeJS.ProcessEnv): string {
+/**
+ * The default home has no suffix, whether or not FACTA_HOME names it; any other home adds a hash.
+ * Windows paths ignore case, so both the comparison and the hash do.
+ */
+function pipeName(home: string, defaultHome: string, env: NodeJS.ProcessEnv): string {
   const base = `${PIPE_PREFIX}${sanitizePipeUser(currentUser(env))}`;
-  if (!usesFactaHome) return base;
-  return `${base}-${createHash("sha256").update(home).digest("hex").slice(0, PIPE_HASH_CHARS)}`;
+  const key = home.toLowerCase();
+  if (key === defaultHome.toLowerCase()) return base;
+  return `${base}-${createHash("sha256").update(key).digest("hex").slice(0, PIPE_HASH_CHARS)}`;
 }
 
 /**
- * The one place that resolves the home: FACTA_HOME if set, else ~/.facta. (#26 later inserts the
- * `factaHome` of the installed version's install.json between the two.) `platform` picks the path
- * flavour, so Windows naming is testable on any machine.
+ * The one place that resolves the home: FACTA_HOME if set, else ~/.facta. An installed copy sets
+ * FACTA_HOME from its install.json first (cli/main.ts). `platform` picks the path flavour, so Windows
+ * naming is testable on any machine.
  */
 export function factaPaths(
   env: NodeJS.ProcessEnv = process.env,
@@ -52,12 +57,12 @@ export function factaPaths(
 ): FactaPaths {
   const p = platform === "win32" ? path.win32 : path.posix;
   const factaHome = env.FACTA_HOME;
-  const usesFactaHome = factaHome !== undefined && factaHome !== "";
   const userHome = (platform === "win32" ? env.USERPROFILE : env.HOME) ?? homedir();
-  const home = p.resolve(usesFactaHome ? factaHome : p.join(userHome, ".facta"));
+  const defaultHome = p.resolve(p.join(userHome, ".facta"));
+  const home = factaHome === undefined || factaHome === "" ? defaultHome : p.resolve(factaHome);
   const keysDir = p.join(home, "keys");
   const logsDir = p.join(home, "logs");
-  const socket = platform === "win32" ? pipeName(home, usesFactaHome, env) : p.join(home, "daemon.sock");
+  const socket = platform === "win32" ? pipeName(home, defaultHome, env) : p.join(home, "daemon.sock");
   const socketBytes = Buffer.byteLength(socket);
   if (platform !== "win32" && socketBytes > MAX_SOCKET_PATH_BYTES) {
     throw new Error(

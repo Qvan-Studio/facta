@@ -53,10 +53,26 @@ describe("factaPaths on Windows", () => {
     expect(paths.deviceKeys).toBe("C:\\Users\\dev\\.facta\\keys\\device.json");
   });
 
-  it("appends 12 hex characters of the home's SHA-256 when FACTA_HOME is set", () => {
-    const home = "C:\\Temp\\f-1";
-    const hash = createHash("sha256").update(home).digest("hex").slice(0, 12);
-    expect(factaPaths({ FACTA_HOME: home }, "win32").socket).toBe(`\\\\.\\pipe\\facta-${safeUser}-${hash}`);
+  const hashed = (home: string): string => {
+    const hash = createHash("sha256").update(home.toLowerCase()).digest("hex").slice(0, 12);
+    return `\\\\.\\pipe\\facta-${safeUser}-${hash}`;
+  };
+
+  it("appends 12 hex characters of the SHA-256 of the lower-cased home for another home", () => {
+    const home = "C:\\Temp\\F-1";
+    const env = { USERPROFILE: "C:\\Users\\dev", FACTA_HOME: home };
+    expect(factaPaths(env, "win32").socket).toBe(hashed(home));
+    expect(factaPaths({ ...env, FACTA_HOME: home.toLowerCase() }, "win32").socket).toBe(hashed(home));
+  });
+
+  // The installed entry always sets FACTA_HOME, `npx … init` does not: both must reach the same daemon.
+  it.each([
+    "C:\\Users\\dev\\.facta",
+    "c:\\users\\DEV\\.FACTA",
+    "C:/Users/dev/.facta/",
+  ])("has no suffix when FACTA_HOME is the default home, written as %s", (factaHome) => {
+    const paths = factaPaths({ USERPROFILE: "C:\\Users\\dev", FACTA_HOME: factaHome }, "win32");
+    expect(paths.socket).toBe(`\\\\.\\pipe\\facta-${safeUser}`);
   });
 
   it("gives different homes different pipes", () => {
