@@ -53,6 +53,16 @@ describe("wireDaemon", () => {
     expect(await runtime.embedBacklog()).toBe(0);
   });
 
+  it("reports the memory counts of the SQLite store, without scopes that have nothing live", async () => {
+    const { runtime } = await wire();
+    const cli = { agent: "cli" };
+    const kept = { text: "Use pnpm in this repo", scope: "repo:acme/widgets", source: "manual" } as const;
+    await runtime.services.remember(cli, kept);
+    const gone = await runtime.services.remember(cli, { text: "A fact", scope: "global", source: "manual" });
+    await runtime.services.forget(cli, { id: gone.id });
+    expect(await runtime.memoryCounts()).toEqual({ total: 1, byScope: [{ scope: "repo:acme/widgets", count: 1 }] });
+  });
+
   it("keeps the same device id across restarts and seeds the clock from the op log", async () => {
     const first = await wire();
     const id = first.runtime.deps.device.deviceId;

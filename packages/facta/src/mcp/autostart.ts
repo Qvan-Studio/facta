@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
+import { installedEntry } from "../home/install-paths.ts";
 import type { FactaPaths } from "../home/paths.ts";
 import { readToken } from "../home/token.ts";
 import { connectDaemon, DaemonCallError, DaemonConnectionClosedError, type DaemonClient } from "../ipc/client.ts";
@@ -240,12 +241,12 @@ export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<DaemonCli
 }
 
 /**
- * The daemon's environment. It runs with its home as working directory, so a relative FACTA_HOME
- * must be resolved here: `.facta` would otherwise become `.facta/.facta`. An unset FACTA_HOME stays
- * unset, because the Windows pipe name depends on whether it is set.
+ * The daemon's environment, which always names the shim's home. It runs with that home as working
+ * directory, so a relative FACTA_HOME must be resolved (`.facta` would become `.facta/.facta`), and
+ * an unset one would let the installed copy take another home from its install.json.
  */
 export function daemonEnv(paths: FactaPaths, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return env.FACTA_HOME === undefined || env.FACTA_HOME === "" ? env : { ...env, FACTA_HOME: paths.home };
+  return { ...env, FACTA_HOME: paths.home };
 }
 
 /**
@@ -254,7 +255,8 @@ export function daemonEnv(paths: FactaPaths, env: NodeJS.ProcessEnv): NodeJS.Pro
  * second spawn and exits, leaving the daemon outside that tree.
  */
 export function spawnDetachedDaemon(paths: FactaPaths): void {
-  const entry = process.argv[1];
+  // The installed copy outlives the npx cache this shim may be running from.
+  const entry = installedEntry(paths.home) ?? process.argv[1];
   if (entry === undefined) throw new Error("Cannot find the facta entry point to start the daemon");
   const windows = process.platform === "win32";
   const child = spawn(process.execPath, windows ? [entry, "daemon", "--detach"] : [entry, "daemon"], {

@@ -1,0 +1,3 @@
+#!/bin/sh
+# The fake `claude` of the install E2E on macOS and Linux.
+exec node "$(dirname "$0")/fake-claude.mjs" "$@"

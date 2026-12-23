@@ -62,6 +62,12 @@ export const HistoryEventSchema = z.strictObject({
   hlc: z.string(),
 });
 
+export const MemoryCountsSchema = z.strictObject({
+  total: z.number().int().nonnegative(),
+  byScope: z.array(z.strictObject({ scope: memoryScopeSchema, count: z.number().int().positive() })),
+});
+export type MemoryCounts = z.infer<typeof MemoryCountsSchema>;
+
 export const METHODS = {
   "memory.remember": {
     params: z.strictObject({
@@ -128,6 +134,8 @@ export const METHODS = {
       startedAt: z.iso.datetime(),
       embedBacklog: z.number().int().nonnegative(),
       deviceId: z.string(),
+      /** Live memories; a scope with none is left out. */
+      memories: MemoryCountsSchema,
     }),
   },
   "daemon.shutdown": { params: NoParamsSchema, result: z.strictObject({ ok: z.literal(true) }) },

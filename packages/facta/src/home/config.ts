@@ -9,6 +9,12 @@ export const FactaConfigSchema = z.looseObject({
 });
 export type FactaConfig = z.infer<typeof FactaConfigSchema>;
 
+/** `extraction` is #24's and not in the schema yet, so only an explicit `enabled: true` counts. */
+export function extractionEnabled(config: FactaConfig): boolean {
+  const { extraction } = config;
+  return typeof extraction === "object" && extraction !== null && "enabled" in extraction && extraction.enabled === true;
+}
+
 /** Missing file gives the defaults. An invalid known key fails and names the key's path, never its value. */
 export async function loadConfig(paths: FactaPaths): Promise<FactaConfig> {
   let text: string;

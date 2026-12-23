@@ -4,6 +4,53 @@ The Facta client: local-first memory for coding agents. It holds the domain core
 services, the storage and embedding adapters, the daemon, the MCP shim and the CLI. The design is
 in [docs/design.md](../../docs/design.md).
 
+## Install
+
+The package is not published yet, so the commands below do not work from the npm registry today.
+
+```
+npx @qvan-studio/facta init
+```
+
+It needs Node 24.12.0 or newer, and runs on macOS on Apple silicon, Linux x64 and arm64, and
+Windows x64. It lists what it will change and asks once. `--yes` skips the question, and is
+required when there is no terminal. `--no-service` is accepted; no system service is installed
+yet, so the MCP server starts the daemon when it needs it.
+
+`init` downloads the embedding model (about 111 MB). After that, Facta works with no network.
+
+What it changes:
+
+| Where | What |
+|---|---|
+| `~/.facta/` (or `$FACTA_HOME`) | The token, the device key, `config.json`, the model, and a copy of the package with its dependencies (about 155 MB on macOS; not measured elsewhere) in `versions/<version>/`; `current` points at it |
+| `~/.claude/settings.json` | Three hooks: `SessionStart`, `UserPromptSubmit`, `SessionEnd`. Your other settings and hooks stay. Needs Claude Code 2.1.139 or newer |
+| Claude Code's MCP servers | The server `facta` in user scope, added with `claude mcp add` |
+| `~/.codex/config.toml` | The `[mcp_servers.facta]` table |
+
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` are respected. An agent that is not installed is skipped,
+and `init` prints what to run or paste for it. Before its first change to `settings.json` or
+`config.toml`, `init` saves a copy beside it as `<file>.facta-backup`, and never overwrites that
+copy. Running `init` again changes only what is out of date. There is no uninstall command yet.
+
+To see what is set up and whether the daemon runs:
+
+```
+npx @qvan-studio/facta status
+```
+
+`--json` prints the same as one JSON object. `status` never starts the daemon.
+
+### Cursor and opencode
+
+`init` does not register these. Add Facta yourself as a local (stdio) MCP server, following the
+tool's MCP documentation, with this command and these arguments. Use full paths: `~` is not
+expanded.
+
+- Command: the Node binary that `facta status` shows under `node`.
+- Arguments: `<home>/current/node_modules/@qvan-studio/facta/bin/facta.js`, `mcp`, `--agent`,
+  and `cursor` or `opencode`. `<home>` is the full path of `~/.facta` (or of `$FACTA_HOME`).
+
 ## `@qvan-studio/facta/eval` (unstable)
 
 This subpath exists for the recall eval and the latency bench. It builds the SQLite store and the

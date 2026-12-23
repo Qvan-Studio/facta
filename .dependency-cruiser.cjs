@@ -174,6 +174,37 @@ module.exports = {
       to: { path: "^packages/facta/src/cli/commands/", dependencyTypesNot: ["dynamic-import"] },
     },
     {
+      name: "cli-install-steps-and-agents-imports", // #26
+      severity: "error",
+      comment:
+        "cli/init-steps, cli/install and cli/agents import only Node built-ins, zod, smol-toml, home/**, the hook settings template and other cli helpers.",
+      from: { path: "^packages/facta/src/cli/(init-steps|install|agents)/" },
+      to: {
+        pathNot: [
+          "^packages/facta/src/cli/(?!commands/|wire\\.ts$)",
+          "^packages/facta/src/home/",
+          "^packages/facta/src/hook/settings-template\\.ts$",
+          ZOD,
+          "(^|/)node_modules/smol-toml/",
+        ],
+        dependencyTypesNot: ["core"],
+      },
+    },
+    {
+      name: "cli-wire-only-from-commands", // #26
+      severity: "error",
+      comment: "cli/wire.ts builds adapters: only a command loads it, and everything else gets what it needs passed in.",
+      from: { path: "^packages/", pathNot: ["^packages/facta/src/cli/commands/", "^packages/facta/test/"] },
+      to: { path: "^packages/facta/src/cli/wire\\.ts$" },
+    },
+    {
+      name: "cli-wire-dynamic-only", // #26
+      severity: "error",
+      comment: "A command loads cli/wire.ts with import(), after it has checked that this platform can load adapters.",
+      from: { path: "^packages/facta/src/cli/commands/" },
+      to: { path: "^packages/facta/src/cli/wire\\.ts$", dependencyTypesNot: ["dynamic-import"] },
+    },
+    {
       name: "relay-imports-only-protocol", // rule 4
       severity: "error",
       from: { path: "^packages/relay/" },
@@ -202,7 +233,8 @@ module.exports = {
     {
       name: "not-to-unresolvable", // guard: an unresolved import would silently skip rules 1-5
       severity: "error",
-      from: {},
+      // bin/facta.js imports the build output, which does not exist before the first build.
+      from: { pathNot: "^packages/facta/bin/facta\\.js$" },
       to: { couldNotResolve: true },
     },
   ],

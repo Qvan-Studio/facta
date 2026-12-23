@@ -245,6 +245,17 @@ however many agent tools are open.
     `~/.facta/current/bin/facta daemon`: a LaunchAgent on macOS, a `systemd --user` unit on
     Linux, a logon Scheduled Task on Windows. The service never runs from the npx cache, which
     can be evicted.
+  - `init` copies the running package and its dependencies, not the whole `node_modules` around
+    it. It leaves out `onnxruntime-web` and the other platforms' ONNX binaries, which never load.
+    A linked install (pnpm, bun) is refused. An `init` older than `current` refuses before it
+    changes anything.
+  - The installed entry finds its home in the `install.json` of its own version when `FACTA_HOME`
+    is not set: a hook run without a shell cannot set variables on Windows.
+  - On Windows the pipe name has no suffix for the default home, and a hash of the path for any
+    other, whether or not `FACTA_HOME` is set.
+  - `init` changes Claude Code's MCP servers only through `claude mcp`. To see what is registered
+    it reads Claude Code's state file (`~/.claude.json`, or under `CLAUDE_CONFIG_DIR`), because
+    `claude mcp get` can start the server, and with it the daemon, before the user confirmed.
   - Upgrades (`facta upgrade`, or `init` from a newer version) install the new version, switch
     `current`, and restart the daemon through the service manager (`launchctl kickstart`,
     `systemctl --user restart`, `schtasks`). Nothing spawns a competing daemon.

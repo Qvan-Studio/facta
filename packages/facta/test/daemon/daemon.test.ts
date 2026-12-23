@@ -86,6 +86,18 @@ describe("startDaemon", () => {
     expect(status.deviceId).toHaveLength(43);
   });
 
+  it("counts live memories per scope in daemon.status and leaves out a scope with none", async () => {
+    const daemon = await start();
+    const client = await connect(daemon);
+    const ctx = { agent: "cli" };
+    expect((await client.call("daemon.status", {})).memories).toEqual({ total: 0, byScope: [] });
+    await client.call("memory.remember", { ctx, text: "Use pnpm in this repo", scope: "global" });
+    const forgotten = await client.call("memory.remember", { ctx, text: "Deploys run on Fridays", scope: "global" });
+    expect((await client.call("daemon.status", {})).memories).toEqual({ total: 2, byScope: [{ scope: "global", count: 2 }] });
+    await client.call("memory.forget", { ctx, id: forgotten.id });
+    expect((await client.call("daemon.status", {})).memories).toEqual({ total: 1, byScope: [{ scope: "global", count: 1 }] });
+  });
+
   it("lets an in-flight request finish on stop(), then removes daemon.json and the socket", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));

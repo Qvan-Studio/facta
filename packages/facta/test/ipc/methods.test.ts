@@ -71,6 +71,7 @@ const EXAMPLES: Record<MethodName, { params: unknown; result: unknown }> = {
       startedAt: "2026-12-15T10:00:00.000Z",
       embedBacklog: 3,
       deviceId: "d".repeat(43),
+      memories: { total: 3, byScope: [{ scope: "global", count: 1 }, { scope: "repo:acme/widgets", count: 2 }] },
     },
   },
   "daemon.shutdown": { params: {}, result: { ok: true } },
@@ -107,6 +108,16 @@ describe("METHODS table", () => {
     expect(recall.safeParse({ ctx, query: "q", limit: 21 }).success).toBe(false);
     expect(recall.safeParse({ ctx, query: "q", limit: 0 }).success).toBe(false);
     expect(recall.safeParse({ ctx, query: "q".repeat(2001) }).success).toBe(false);
+  });
+
+  it("needs the memory counts in daemon.status, with a scope and a positive count each", () => {
+    const { result } = EXAMPLES["daemon.status"];
+    const schema = METHODS["daemon.status"].result;
+    const { memories: _memories, ...older } = result as Record<string, unknown>;
+    expect(schema.safeParse(older).success).toBe(false);
+    for (const byScope of [[{ scope: "nope", count: 1 }], [{ scope: "global", count: 0 }]]) {
+      expect(schema.safeParse({ ...(result as object), memories: { total: 1, byScope } }).success).toBe(false);
+    }
   });
 
   it("requires a memory id that is a UUIDv7", () => {

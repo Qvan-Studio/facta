@@ -7,6 +7,7 @@ import type { Clock, Embedder, Store } from "../core/ports/index.ts";
 import type { FactaConfig } from "../home/config.ts";
 import { loadOrCreateDeviceIdentity } from "../home/identity.ts";
 import type { FactaPaths } from "../home/paths.ts";
+import type { MemoryCounts } from "../ipc/methods.ts";
 import { disabledHandoff, type TranscriptHandoff } from "./extraction-handoff.ts";
 import type { Logger } from "./log.ts";
 
@@ -24,6 +25,8 @@ export interface DaemonRuntime {
   handoff: TranscriptHandoff;
   /** Versions still waiting for a vector of the active embedder. */
   embedBacklog(): Promise<number>;
+  /** Live memories per scope, for `daemon.status`. */
+  memoryCounts(): Promise<MemoryCounts>;
   /** Loads the model. Never awaited before listening. */
   warmUp(): Promise<void>;
   /** Closes the store. */
@@ -51,6 +54,13 @@ function maxHlc(frontier: Readonly<Record<string, string>>): Hlc {
   }, HLC_ZERO);
 }
 
+async function countMemories(store: Store): Promise<MemoryCounts> {
+  const byScope = (await store.memories.scopeCounts())
+    .filter(({ live }) => live > 0)
+    .map(({ scope, live }) => ({ scope, count: live }));
+  return { total: byScope.reduce((sum, { count }) => sum + count, 0), byScope };
+}
+
 export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
   const { paths, overrides = {} } = opts;
   const device = await loadOrCreateDeviceIdentity(paths);
@@ -70,6 +80,7 @@ export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
     deps,
     handoff: disabledHandoff,
     embedBacklog: () => store.vectors.backlog(embedder.fingerprint),
+    memoryCounts: () => countMemories(store),
     warmUp: async () => {
       if ("warmUp" in embedder && typeof embedder.warmUp === "function") await embedder.warmUp();
     },

@@ -1,0 +1,46 @@
+import { z } from "zod";
+import { MemoryCountsSchema } from "../ipc/methods.ts";
+
+/* What `facta status --json` prints. */
+
+export const AgentStateSchema = z.enum(["registered", "outdated", "not registered", "not installed", "unknown"]);
+export type AgentState = z.infer<typeof AgentStateSchema>;
+
+const DaemonSchema = z.strictObject({
+  /** `other_version`: it answered in a shape this CLI does not know, so the fields come from daemon.json. */
+  state: z.enum(["running", "not_running", "other_version", "unresponsive"]),
+  pid: z.number().int().positive().nullable(),
+  httpPort: z.number().int().nullable(),
+  daemonVersion: z.string().nullable(),
+  protocolVersion: z.string().nullable(),
+  startedAt: z.string().nullable(),
+  embedBacklog: z.number().int().nonnegative().nullable(),
+  log: z.string(),
+  /** Why it is unresponsive. */
+  problem: z.string().optional(),
+});
+
+/** Filled in by later work: #27 (service), #24 (extraction), #33 (sync). */
+const LaterSectionSchema = z.record(z.string(), z.unknown()).optional();
+
+export const StatusReportJson = z.strictObject({
+  cliVersion: z.string(),
+  home: z.string(),
+  setUp: z.boolean(),
+  daemon: DaemonSchema,
+  install: z.strictObject({
+    current: z.string().nullable(),
+    versions: z.array(z.string()),
+    nodePath: z.string().nullable(),
+    nodePathExists: z.boolean().nullable(),
+  }),
+  memories: MemoryCountsSchema.nullable(),
+  agents: z.strictObject({
+    claudeCode: z.strictObject({ mcp: AgentStateSchema, hooks: AgentStateSchema }),
+    codex: z.strictObject({ mcp: AgentStateSchema }),
+  }),
+  service: LaterSectionSchema,
+  extraction: LaterSectionSchema,
+  sync: LaterSectionSchema,
+});
+export type StatusReport = z.infer<typeof StatusReportJson>;

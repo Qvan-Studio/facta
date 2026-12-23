@@ -46,6 +46,13 @@ export class DaemonConnectionClosedError extends DaemonConnectionError {
   }
 }
 
+/** The daemon answered, but not in the shape this version expects: it is another version. */
+export class DaemonResultError extends DaemonConnectionError {
+  constructor(method: string) {
+    super(`The daemon's ${method} result does not match this client's schema`);
+  }
+}
+
 export interface ConnectOptions {
   /** Unix socket path or Windows pipe name (`FactaPaths.socket`). */
   socketPath: string;
@@ -70,6 +77,8 @@ function parseReply<T>(schema: { safeParse(v: unknown): { success: true; data: T
 export interface DaemonClient {
   call<M extends MethodName>(method: M, params: MethodParams<M>): Promise<MethodResult<M>>;
   close(): void;
+  /** What the daemon said in `hello`: known even when its method results do not parse here. */
+  readonly daemonVersion: string;
   /** True once the socket has failed or closed; later calls reject. Callers reconnect instead of reusing it. */
   readonly closed: boolean;
 }
@@ -163,7 +172,8 @@ function openSocket(socketPath: string): Promise<Socket> {
   });
 }
 
-async function handshake(transport: Transport, options: ConnectOptions): Promise<void> {
+/** Returns the daemon's version. */
+async function handshake(transport: Transport, options: ConnectOptions): Promise<string> {
   const clientNonce = newNonce();
   const hello = parseReply(
     HelloResultSchema,
@@ -184,6 +194,7 @@ async function handshake(transport: Transport, options: ConnectOptions): Promise
     await transport.request("authenticate", { clientProof: clientProof(options.token, clientNonce, hello.serverNonce) }),
     "authenticate",
   );
+  return hello.daemonVersion;
 }
 
 /** Connects, verifies the daemon, authenticates. Rejects with DaemonCallError (-32001 on a protocol mismatch) or DaemonConnectionError. */
@@ -195,8 +206,9 @@ export async function connectDaemon(options: ConnectOptions): Promise<DaemonClie
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new DaemonConnectionError(`The Facta daemon did not complete the handshake within ${timeoutMs} ms`)), timeoutMs);
   });
+  let daemonVersion: string;
   try {
-    await Promise.race([handshake(transport, options), timeout]);
+    daemonVersion = await Promise.race([handshake(transport, options), timeout]);
   } catch (error) {
     transport.close();
     throw error;
@@ -204,10 +216,11 @@ export async function connectDaemon(options: ConnectOptions): Promise<DaemonClie
     clearTimeout(timer);
   }
   return {
+    daemonVersion,
     async call(method, params) {
       const raw = await transport.request(method, params);
       const parsed = METHODS[method].result.safeParse(raw);
-      if (!parsed.success) throw new DaemonConnectionError(`The daemon's ${method} result does not match this client's schema`);
+      if (!parsed.success) throw new DaemonResultError(method);
       return parsed.data as MethodResult<typeof method>;
     },
     close: () => transport.close(),

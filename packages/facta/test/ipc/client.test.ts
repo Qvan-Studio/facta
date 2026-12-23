@@ -1,9 +1,7 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { clientProof, newNonce, serverProof } from "../../src/ipc/auth.ts";
+import { FakeDaemon, TOKEN, type Received } from "../helpers/fake-daemon.ts";
 import {
   connectDaemon,
   DaemonCallError,
@@ -13,99 +11,6 @@ import {
 } from "../../src/ipc/client.ts";
 import { createFrameDecoder, encodeFrame } from "../../src/ipc/framing.ts";
 import { errorResponse, JsonRpcCode, resultResponse } from "../../src/ipc/jsonrpc.ts";
-
-const TOKEN = newNonce(); // any 43-char string will do; generated, never a real token
-
-interface Received {
-  id: number | string;
-  method: string;
-  params: Record<string, unknown>;
-}
-
-type Reply = (request: Received, socket: Socket, state: { serverNonce: string }) => void;
-
-interface FakeOptions { wrongProof?: boolean; mismatch?: boolean; silentHello?: boolean; badHello?: boolean; closeOnHello?: boolean; onMethod?: Reply }
-
-/** A scripted daemon: answers hello (optionally with a wrong proof), authenticate, then `onMethod`. */
-class FakeDaemon {
-  readonly received: Received[] = [];
-  private server: Server | undefined;
-  private dir = "";
-  socketPath = "";
-  private readonly options: FakeOptions;
-
-  constructor(options: FakeOptions = {}) {
-    this.options = options;
-  }
-
-  async start(): Promise<void> {
-    this.dir = await mkdtemp(join(tmpdir(), "f-"));
-    // Windows has no Unix sockets: a private pipe name per fake daemon.
-    this.socketPath =
-      process.platform === "win32" ? `\\\\.\\pipe\\facta-test-${newNonce().slice(0, 12)}` : join(this.dir, "s.sock");
-    this.server = createServer((socket) => this.accept(socket));
-    await new Promise<void>((resolve) => this.server?.listen(this.socketPath, resolve));
-  }
-
-  async stop(): Promise<void> {
-    const server = this.server;
-    if (server !== undefined) await new Promise<void>((resolve) => server.close(() => resolve()));
-    await rm(this.dir, { recursive: true, force: true });
-  }
-
-  private accept(socket: Socket): void {
-    const decoder = createFrameDecoder();
-    const state = { serverNonce: newNonce() };
-    socket.on("error", () => undefined);
-    socket.on("data", (data) => {
-      for (const line of decoder.push(typeof data === "string" ? Buffer.from(data) : data)) {
-        const request = JSON.parse(line) as Received;
-        this.received.push(request);
-        this.reply(request, socket, state);
-      }
-    });
-  }
-
-  private reply(request: Received, socket: Socket, state: { serverNonce: string }): void {
-    if (request.method === "hello") {
-      if (this.options.silentHello) return; // accepts the connection, never answers
-      if (this.options.closeOnHello) {
-        // Only once `hello` has arrived: closing with it unread can surface as ECONNRESET or EPIPE.
-        socket.end();
-        return;
-      }
-      if (this.options.badHello) {
-        socket.write(encodeFrame(resultResponse(request.id, { unexpected: true })));
-        return;
-      }
-      if (this.options.mismatch) {
-        socket.write(encodeFrame(errorResponse(request.id, JsonRpcCode.protocolMismatch, "Run `facta upgrade`.", { daemonProtocolVersion: "2.0" })));
-        return;
-      }
-      const clientNonce = request.params.clientNonce as string;
-      const proofToken = this.options.wrongProof ? newNonce() : TOKEN;
-      socket.write(
-        encodeFrame(
-          resultResponse(request.id, {
-            protocolVersion: "1.0",
-            daemonVersion: "0.1.0",
-            serverNonce: state.serverNonce,
-            serverProof: serverProof(proofToken, clientNonce, state.serverNonce),
-          }),
-        ),
-      );
-      return;
-    }
-    if (request.method === "authenticate") {
-      const helloNonce = this.received.find((r) => r.method === "hello")?.params.clientNonce as string;
-      const expected = clientProof(TOKEN, helloNonce, state.serverNonce);
-      const ok = request.params.clientProof === expected;
-      socket.write(encodeFrame(ok ? resultResponse(request.id, { ok: true }) : errorResponse(request.id, JsonRpcCode.unauthenticated, "bad proof")));
-      return;
-    }
-    this.options.onMethod?.(request, socket, state);
-  }
-}
 
 describe("connectDaemon", () => {
   const daemons: FakeDaemon[] = [];
@@ -136,12 +41,14 @@ describe("connectDaemon", () => {
     startedAt: "2026-12-15T10:00:00.000Z",
     embedBacklog: 0,
     deviceId: "d".repeat(43),
+    memories: { total: 0, byScope: [] },
   };
 
   it("runs hello then authenticate and then serves typed calls", async () => {
     const daemon = await fake({ onMethod: (request, socket) => socket.write(encodeFrame(resultResponse(request.id, status))) });
     const client = await connect(daemon);
     const result = await client.call("daemon.status", {});
+    expect(client.daemonVersion).toBe("0.1.0");
     expect(result.pid).toBe(4242);
     expect(daemon.received.map((r) => r.method)).toEqual(["hello", "authenticate", "daemon.status"]);
   });
