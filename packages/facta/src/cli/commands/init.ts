@@ -133,13 +133,21 @@ export async function runInit(args: readonly string[], io: InitIo): Promise<numb
   }
 }
 
-async function ask(question: string): Promise<boolean> {
-  const readline = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    return /^y(es)?$/i.test((await readline.question(question)).trim());
-  } finally {
-    readline.close();
-  }
+/** A no when the input closes without an answer (Ctrl-D): the question itself then never settles. */
+export function ask(question: string, input: NodeJS.ReadableStream, output: NodeJS.WritableStream): Promise<boolean> {
+  const readline = createInterface({ input, output });
+  return new Promise((resolve, reject) => {
+    const unanswered = (): void => {
+      output.write("\n"); // the prompt left the cursor on its line
+      resolve(false);
+    };
+    readline.once("close", unanswered);
+    readline.question(question).then((answer) => {
+      readline.off("close", unanswered);
+      readline.close();
+      resolve(/^y(es)?$/i.test(answer.trim()));
+    }, reject);
+  });
 }
 
 export function run(args: readonly string[]): Promise<number> {
@@ -149,7 +157,7 @@ export function run(args: readonly string[]): Promise<number> {
     isTTY: process.stdin.isTTY === true,
     out: (text) => void process.stdout.write(`${text}\n`),
     err: (text) => void process.stderr.write(`${text}\n`),
-    confirm: ask,
+    confirm: (question) => ask(question, process.stdin, process.stdout),
     createContext: async (output) => (await import("../wire.ts")).createInitContext(output),
   });
 }
