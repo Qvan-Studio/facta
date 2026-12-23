@@ -3,17 +3,29 @@
  * store computes similarities, this file only decides what they mean.
  */
 
-/** Starting value; recalibrated on the local embedder by #19. >= : remember revises the match. */
-export const DEDUP_SIMILARITY = 0.95;
-/** Starting value; recalibrated on the local embedder by #19. >= : reported as related (not persisted in v1). */
-export const RELATED_SIMILARITY = 0.8;
-/** Starting value; recalibrated on the local embedder by #19. < : a vector match is discarded in recall. */
-export const MIN_VECTOR_SIMILARITY = 0.55;
-/** Starting value; recalibrated on the local embedder by #19. Per-prompt recall floor. */
-export const PROMPT_MIN_SIMILARITY = 0.7;
-/** Starting value; recalibrated on the local embedder by #19. Per-prompt recall gap to the next candidate. */
-export const PROMPT_MARGIN = 0.05;
-/** Starting value; recalibrated on the local embedder by #19. Per-prompt recall injects at most this many. */
+/*
+ * Calibrated 2026-12-22 on bge-base-en-v1.5 q8 (rev 4d6cd88), on arm64; see
+ * packages/eval/calibration/bge-base-en-v1.5-q8-4d6cd88.json for every number below.
+ */
+
+/**
+ * >= : remember revises the match. Highest non-duplicate dev pair 0.966 (a conflict: same subject,
+ * other value), highest duplicate 0.949, so duplicate recall is 0.00 dev / 0.00 test: dedup only
+ * catches near-identical text. 3 test conflicts still score above it and would be merged.
+ */
+export const DEDUP_SIMILARITY = 0.97;
+/** >= : reported as related (not persisted in v1). Best F1 of the other labels against unrelated dev pairs. */
+export const RELATED_SIMILARITY = 0.53;
+/**
+ * < : a vector match is discarded in recall. The largest floor that leaves dev recall@5 and MRR
+ * unchanged. It removes little: coincidental matches score about as high as true ones.
+ */
+export const MIN_VECTOR_SIMILARITY = 0.46;
+/** Per-prompt recall floor. With the margin: 11% correct fires, 4.7% false ones on dev (0.66-0.68 tie). */
+export const PROMPT_MIN_SIMILARITY = 0.68;
+/** Per-prompt recall gap to the next candidate. The starting 0.70/0.05 fired falsely on 10% of dev. */
+export const PROMPT_MARGIN = 0.065;
+/** Not tuned (#19): per-prompt recall injects at most this many. */
 export const PROMPT_MAX_RESULTS = 3;
 
 /** Absorbs binary float noise in differences such as 0.85 - 0.80 (= 0.04999...) at the margin boundary. */

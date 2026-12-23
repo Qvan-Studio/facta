@@ -176,7 +176,7 @@ describe("migrations", () => {
 
 describe("applyConnectionPragmas", () => {
   const tempDir = useTempDirs();
-  it("sets WAL, FULL synchronous, foreign keys, a 5 s busy timeout and secure_delete", async () => {
+  it("sets WAL, FULL synchronous, foreign keys, a 5 s busy timeout, secure_delete and memory mapping", async () => {
     const db = openNodeDriver(join(await tempDir(), "t.db"));
     try {
       applyConnectionPragmas(db);
@@ -186,6 +186,7 @@ describe("applyConnectionPragmas", () => {
       expect(pragma("foreign_keys")).toBe(1);
       expect(pragma("busy_timeout")).toBe(5000);
       expect(pragma("secure_delete")).toBe(1);
+      expect(pragma("mmap_size")).toBe(256 * 1024 * 1024); // 0 when this SQLite was built without it
     } finally {
       db.close();
     }

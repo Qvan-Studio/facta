@@ -14,8 +14,8 @@ import {
 const m = (id: string, similarity: number): SimilarityMatch => ({ id, similarity });
 const sims = (matches: readonly SimilarityMatch[]): number[] => matches.map((x) => x.similarity);
 
-describe("starting values", () => {
-  it("pins today's starting values (recalibrated by #19: update this test with them)", () => {
+describe("calibrated values", () => {
+  it("pins the values of the calibration file (change them only with a new calibration)", () => {
     expect({
       DEDUP_SIMILARITY,
       RELATED_SIMILARITY,
@@ -24,11 +24,11 @@ describe("starting values", () => {
       PROMPT_MARGIN,
       PROMPT_MAX_RESULTS,
     }).toEqual({
-      DEDUP_SIMILARITY: 0.95,
-      RELATED_SIMILARITY: 0.8,
-      MIN_VECTOR_SIMILARITY: 0.55,
-      PROMPT_MIN_SIMILARITY: 0.7,
-      PROMPT_MARGIN: 0.05,
+      DEDUP_SIMILARITY: 0.97,
+      RELATED_SIMILARITY: 0.53,
+      MIN_VECTOR_SIMILARITY: 0.46,
+      PROMPT_MIN_SIMILARITY: 0.68,
+      PROMPT_MARGIN: 0.065,
       PROMPT_MAX_RESULTS: 3,
     });
   });
@@ -59,6 +59,9 @@ describe("classifySimilarity", () => {
 });
 
 describe("selectPromptRecall", () => {
+  // The rule's own cases, with their thresholds passed in: calibration must not move them.
+  const RULE = { minSimilarity: 0.7, margin: 0.05 };
+
   it.each([
     ["empty input", [], []],
     ["a single strong match", [0.82], [0.82]],
@@ -77,7 +80,16 @@ describe("selectPromptRecall", () => {
     ["unsorted input is sorted first", [0.6, 0.88, 0.9], [0.9, 0.88]],
   ] as const)("%s", (_name, input, expected) => {
     const matches = input.map((s, i) => m(`id-${i}`, s));
-    expect(sims(selectPromptRecall(matches))).toEqual(expected);
+    expect(sims(selectPromptRecall(matches, RULE))).toEqual(expected);
+  });
+
+  it("defaults to the calibrated floor and margin", () => {
+    expect(selectPromptRecall([m("a", PROMPT_MIN_SIMILARITY)])).toHaveLength(1);
+    expect(selectPromptRecall([m("a", PROMPT_MIN_SIMILARITY - 0.001)])).toEqual([]);
+    expect(selectPromptRecall([m("a", 0.9), m("b", 0.9 - PROMPT_MARGIN)])).toHaveLength(1);
+    // Too close to the next candidate, and so is each one after it: nothing.
+    const close = [0, 1, 2, 3].map((i) => m(`c${i}`, 0.9 - (i * PROMPT_MARGIN) / 2));
+    expect(selectPromptRecall(close)).toEqual([]);
   });
 
   it("breaks similarity ties by id ascending", () => {

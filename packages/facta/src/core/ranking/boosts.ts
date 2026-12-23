@@ -2,7 +2,7 @@ import type { MemoryScope } from "../op/types.ts";
 
 /*
  * Boosts are multiplicative factors on the RRF score. Scope and pin are fixed product choices;
- * the recency constants are starting values that #19 may retune.
+ * the recency constants are calibrated on the eval.
  */
 
 const DAY_MS = 86_400_000;
@@ -11,8 +11,13 @@ const DAY_MS = 86_400_000;
 export const SCOPE_BOOST = 1.5;
 /** Fixed (not tuned): pinned memories rank above unpinned ones. */
 export const PIN_BOOST = 1.3;
-/** Starting values; may be retuned by #19. */
-export const RECENCY_HALF_LIFE_DAYS = 30;
+/*
+ * Calibrated 2026-12-22 on bge-base-en-v1.5 q8 (rev 4d6cd88), see
+ * packages/eval/calibration/bge-base-en-v1.5-q8-4d6cd88.json. The half-life went from 30 to 365
+ * days (30 scores 0.066 lower on the dev objective), so recency is nearly flat over a few weeks.
+ * The minimum factor was kept: it is the starting value and within 0.002 of the best.
+ */
+export const RECENCY_HALF_LIFE_DAYS = 365;
 export const RECENCY_MIN_FACTOR = 0.5; // very old memories keep half their score, never 0
 
 export interface RecencyOptions {

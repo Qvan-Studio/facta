@@ -16,20 +16,81 @@ bun run eval                        # fetch if missing, run the bm25 backend, wr
 bun run eval -- --per-query         # also record the top ids per query
 bun run eval -- --backend bm25 --seed 20261215 --size 10000 --out out/eval-bm25.json
 bun run eval -- --backend facta-sqlite-onnx --split dev   # the real stack; embeds 10,000 memories
+bun run --cwd packages/eval calibrate                     # tune the ranking constants on dev
 ```
 
 Flags of `eval`: `--backend <name>` (default `bm25`), `--seed <n>`, `--size <n>`, `--out <path>`
 (default `packages/eval/out/eval-<backend>.json`), `--per-query`, `--split dev|test|all` (default `all`), `--summary-file <path>` (appends the Markdown
-summary, for `$GITHUB_STEP_SUMMARY`). Unknown flags fail. The script runs
-with `packages/eval` as its working directory, so a relative `--out` or `FACTA_EVAL_CACHE` is resolved
-from there, not from the repository root; keep reports under an `out/` directory (any `out/` or
+summary, for `$GITHUB_STEP_SUMMARY`), `--check-baseline <file>` and `--write-baseline <file>` (both need
+`--split test`; see [Baseline](#baseline)). Unknown flags fail. The script runs
+with `packages/eval` as its working directory, so a relative `--out`, `--check-baseline`,
+`--write-baseline` or `FACTA_EVAL_CACHE` is resolved from there, not from the repository root
+(write `--check-baseline baseline.json`, not `packages/eval/baseline.json`); keep reports under an `out/` directory (any `out/` or
 `.cache/` below `packages/eval` is gitignored) or use an absolute path outside the repository.
 
 The dataset is cached in `packages/eval/.cache/longmemeval/<revision>/` (override the root with
 `FACTA_EVAL_CACHE`). Both `.cache/` and `out/` are gitignored. Never commit dataset content, derived
 data or reports made from the real dataset. Unit tests use a small made-up fixture and never touch the
-network. The `eval` workflow runs the dev split with `facta-sqlite-onnx` and reports only: it does
-not compare with a baseline.
+network. The `eval` workflow runs the test split with `facta-sqlite-onnx` and compares it with the
+baseline.
+
+## Baseline
+
+`baseline.json` holds the test-split recall@5 and MRR that CI defends (plus the dev numbers for
+reference). The `eval` job fails when either drops by more than one test query (`1 / testQueries`),
+or when the dataset, the embedder fingerprint, the split version or the set of test questions differ. Raising it, or recording a
+new one after a deliberate change, is a reviewed commit; nothing rewrites it.
+
+**Record it on the CI runner, never on your own machine.** The q8 model's vectors differ slightly by
+CPU. On the same commit and dataset, dev split, with the pre-calibration constants:
+
+| machine | recall@5 | MRR |
+|---|---|---|
+| GitHub ubuntu-latest (x64) | 0.6019 | 0.5642 |
+| macOS (Apple silicon, arm64) | 0.6104 | 0.5774 |
+
+The gap (0.0085 and 0.0132) is two to three times the tolerance, so a baseline recorded on a Mac
+fails in CI.
+
+**Record it on a slow runner.** `ubuntu-latest` is not one machine, and the scores depend on which one
+runs the job. On the test split, with the calibrated constants:
+
+| runner | runs | recall@5 | MRR | time to load the memories |
+|---|---|---|---|---|
+| fast (Intel Xeon 6975P-C and 8573C, AMD EPYC 9V45 and 9V74) | 8, identical | 0.6238 | 0.6085 | 13 to 27 min |
+| slow (AMD EPYC 7763 and 9V74) | 2, the same to 4 decimals | 0.6196 | 0.6083 | 40 to 43 min |
+
+The gap in recall@5 is one question, which is the whole tolerance. A baseline from a fast runner
+would leave a slow one no room, so an unrelated change could fail there. With the lower one, a
+change that loses two questions can pass on a fast runner.
+
+The CPU name does not tell them apart: the EPYC 9V74 is in both rows. Go by the report's
+`timingMs.bulkLoad` (over 35 minutes is slow) and rerun the job until it lands on a slow one. The
+likely cause is the AVX-512 instructions, without which the q8 model is slower and rounds differently:
+the slow EPYC 7763 had none, and the two fast runners that were checked had them. The job's "CPU
+features" step prints what the runner has.
+
+While `baseline.json` is missing, `--check-baseline` fails and writes the baseline of
+that run to `out/eval-facta-sqlite-onnx-baseline.json`, which the job uploads in its `eval-report`
+artifact: commit that file as `packages/eval/baseline.json`. To record a new one while a baseline
+exists, delete the file in the same pull request, take the artifact of the failing run, and explain
+why in the description.
+
+## Calibration
+
+`bun run --cwd packages/eval calibrate` chooses the core's ranking constants on the dev split only
+(any other `--split` exits 2) and writes `calibration/bge-base-en-v1.5-q8-4d6cd88.json`, numbers and
+ids only. It loads the 10,000 memories once. Flags: `--step pairs|min-vector|ranking|prompt|
+query-instruction|all` (a single step also runs what it depends on), `--size <n>` (fewer memories,
+to try the CLI) and `--out <path>`. A single step or a smaller size writes under `out/` unless
+`--out` says otherwise, and a relative `--out` is resolved from `packages/eval`, so leave it out to
+write the committed file.
+
+The rules, in order: the dedup and related thresholds from `data/similarity-pairs.v1.jsonl` (labelled,
+made-up pairs, split dev/test like the queries); the vector floor, the largest that costs no dev
+recall@5 or MRR; the fusion weights and recency, the grid point closest to the starting values among
+those within 0.002 of the best; the per-prompt floor and margin, the most correct fires with at most
+5% false fires; and a comparison with and without a query instruction. `src/calibrate/` has each rule.
 
 ## Dataset
 

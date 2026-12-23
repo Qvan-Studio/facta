@@ -28,7 +28,7 @@ describe("decideRemember", () => {
   });
 
   it("picks the highest similarity above the threshold; only [related, dedup) ids are related", () => {
-    const d = decideRemember([m("a", 0.96), m("b", 0.99), m("c", 0.85), m("d", 0.5)]);
+    const d = decideRemember([m("a", 0.98), m("b", 0.99), m("c", 0.85), m("d", 0.5)]);
     expect(d).toEqual({ kind: "revise", prev: m("b", 0.99), related: ["c"] });
   });
 

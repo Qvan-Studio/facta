@@ -1,3 +1,4 @@
+import type { BenchReport } from "./bench/report.ts";
 import type { MetricSummary, QueryScores } from "./metrics.ts";
 import type { SplitMeta } from "./split.ts";
 
@@ -21,6 +22,7 @@ export interface EvalReport {
   backend: { name: string };
   params: { recallK: 5; searchK: 10 };
   split?: SplitMeta; // absent: every query ran
+  environment?: BenchReport["environment"]; // q8 results differ by CPU; no host name, user or path
   metrics: { overall: MetricSummary; byQuestionType: Record<string, MetricSummary> };
   timingMs: { derive: number; bulkLoad: number; searchTotal: number; searchP95: number };
   perQuery?: { queryId: string; questionType: string; scores: QueryScores; top: string[] }[];
