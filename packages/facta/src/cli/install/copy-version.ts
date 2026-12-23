@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { constants } from "node:fs";
 import { chmod, cp, lstat, mkdir, readlink, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { COMPLETE_FILE, INSTALL_JSON_FILE } from "../../home/install-paths.ts";
@@ -24,6 +25,7 @@ export interface InstallVersionOptions {
 
 export interface InstallDeps {
   readonly platform: NodeJS.Platform;
+  readonly arch: string;
   readonly copy: typeof cp;
   readonly rename: typeof rename;
   readonly sleep: (ms: number) => Promise<void>;
@@ -31,6 +33,7 @@ export interface InstallDeps {
 
 const REAL_DEPS: InstallDeps = {
   platform: process.platform,
+  arch: process.arch,
   copy: cp,
   rename,
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
@@ -50,9 +53,21 @@ export async function isComplete(dir: string): Promise<boolean> {
   }
 }
 
-/** Skips `node_modules/.bin`, and any link that would not resolve inside the copied package. */
-function packageFilter(root: string): (from: string) => Promise<boolean> {
+/** onnxruntime-node ships every platform's binary (about 200 MB) as `bin/napi-v6/<platform>/<arch>`. */
+const ORT_BINARY = /\/node_modules\/onnxruntime-node\/bin\/napi-v\d+\/([^/]+)(?:\/([^/]+))?$/;
+
+function isOtherPlatform(path: string, { platform, arch }: Pick<InstallDeps, "platform" | "arch">): boolean {
+  const match = ORT_BINARY.exec(path.replaceAll("\\", "/"));
+  return match !== null && (match[1] !== platform || (match[2] !== undefined && match[2] !== arch));
+}
+
+/**
+ * Skips `node_modules/.bin`, other platforms' binaries, and any link that would not resolve inside
+ * the copied package.
+ */
+function packageFilter(root: string, deps: InstallDeps): (from: string) => Promise<boolean> {
   return async (from) => {
+    if (isOtherPlatform(from, deps)) return false;
     if (basename(from) === ".bin" && basename(dirname(from)) === "node_modules") return false;
     if (!(await lstat(from)).isSymbolicLink()) return true;
     const target = await readlink(from);
@@ -64,7 +79,12 @@ async function fillVersion(dir: string, options: InstallVersionOptions, deps: In
   const { source, install, launchers } = options;
   for (const relative of source.directories) {
     const from = join(source.baseDir, relative);
-    await deps.copy(from, join(dir, relative), { recursive: true, verbatimSymlinks: true, filter: packageFilter(from) });
+    await deps.copy(from, join(dir, relative), {
+      recursive: true,
+      verbatimSymlinks: true,
+      mode: constants.COPYFILE_FICLONE, // a clone on APFS and btrfs, a plain copy elsewhere
+      filter: packageFilter(from, deps),
+    });
   }
   const info: InstallJson = { version: source.version, ...install, sourceKind: source.sourceKind };
   await writeFile(join(dir, INSTALL_JSON_FILE), `${JSON.stringify(info, null, 2)}\n`);

@@ -29,6 +29,9 @@ const PACKAGE_NAME = "@qvan-studio/facta";
 const NOT_PUBLISHED = `facta init must run from the published package: npx ${PACKAGE_NAME} init`;
 const LINKED = `Facta was installed by a package manager that links packages. Run npx ${PACKAGE_NAME} init.`;
 
+/** transformers.js depends on it for browsers; its Node build never loads it, and it is 140 MB. */
+const NEVER_LOADED: ReadonlySet<string> = new Set(["onnxruntime-web"]);
+
 const DependenciesSchema = z.record(z.string(), z.string()).optional();
 const ManifestSchema = z.looseObject({
   name: z.string().optional(),
@@ -105,10 +108,11 @@ async function resolveDependency(name: string, from: string, baseDir: string): P
 /** Name to "required"; a name that is also optional is optional, and so is every peer. */
 function dependenciesOf(manifest: Manifest): ReadonlyMap<string, boolean> {
   const optional = Object.keys({ ...manifest.peerDependencies, ...manifest.optionalDependencies });
-  return new Map([
+  const all = new Map([
     ...Object.keys(manifest.dependencies ?? {}).map((name) => [name, true] as const),
     ...optional.map((name) => [name, false] as const),
   ]);
+  return new Map([...all].filter(([name]) => !NEVER_LOADED.has(name)));
 }
 
 /** Every package directory the root needs, breadth first, and the root's own direct dependencies. */

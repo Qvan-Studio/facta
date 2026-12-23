@@ -81,6 +81,17 @@ describe("findPackageSource", () => {
     expect(await listed(root)).toEqual(["node_modules/@qvan-studio/facta", "node_modules/a", "node_modules/here", "node_modules/peer"]);
   });
 
+  it("leaves onnxruntime-web and what only it needs out: Node never loads it", async () => {
+    const root = await tree({
+      ...factaPkg({ dependencies: { transformers: "1" } }),
+      ...pkg("node_modules/transformers", { dependencies: { "onnxruntime-web": "1", a: "1" } }),
+      ...pkg("node_modules/onnxruntime-web", { dependencies: { "only-web": "1" } }),
+      ...pkg("node_modules/only-web"),
+      ...pkg("node_modules/a"),
+    });
+    expect(await listed(root)).toEqual(["node_modules/@qvan-studio/facta", "node_modules/a", "node_modules/transformers"]);
+  });
+
   it("names a missing required dependency and who needs it", async () => {
     const root = await tree({ ...factaPkg({ dependencies: { a: "1" } }), ...pkg("node_modules/a", { dependencies: { gone: "1" } }) });
     const failed = source(root);

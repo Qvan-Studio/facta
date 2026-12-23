@@ -1,5 +1,5 @@
 import { cp, mkdir, readdir, readFile, readlink, stat, symlink, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { constants, existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -57,6 +57,43 @@ describe("installVersion", () => {
     await installVersion(options);
     expect(existsSync(join(versionDir, FACTA_DIR, "node_modules/.bin"))).toBe(false);
     expect(existsSync(join(versionDir, FACTA_DIR, "node_modules"))).toBe(true);
+  });
+
+  const ORT = "node_modules/onnxruntime-node";
+  const BINDINGS = ["darwin/arm64", "darwin/x64", "linux/x64", "win32/arm64", "win32/x64"];
+
+  it.each([
+    ["darwin", "arm64"],
+    ["win32", "x64"],
+    ["linux", "x64"],
+  ] as const)("copies only the %s/%s onnxruntime binary", async (platform, arch) => {
+    const binaries = Object.fromEntries(
+      BINDINGS.map((dir) => [`${ORT}/bin/napi-v6/${dir}/onnxruntime_binding.node`, dir]),
+    );
+    const { options, versionDir } = await fixture({
+      ...factaPkg({ dependencies: { "onnxruntime-node": "1" } }),
+      ...pkg(ORT),
+      ...binaries,
+      [`${ORT}/dist/linux/keep.js`]: "// not a binary directory",
+    });
+    await installVersion(options, { platform, arch });
+    const napi = join(versionDir, ORT, "bin/napi-v6");
+    const copied = (await readdir(napi, { recursive: true })).map((path) => path.replaceAll("\\", "/"));
+    expect(copied.filter((path) => path.endsWith(".node"))).toEqual([`${platform}/${arch}/onnxruntime_binding.node`]);
+    expect((await readdir(napi)).sort()).toEqual([platform]);
+    expect(existsSync(join(versionDir, ORT, "dist/linux/keep.js"))).toBe(true);
+    expect(existsSync(join(versionDir, ORT, "index.js"))).toBe(true);
+  });
+
+  it("asks for a clone where the file system can make one", async () => {
+    const { options } = await fixture();
+    const modes: unknown[] = [];
+    const copy: InstallDeps["copy"] = async (from, to, opts) => {
+      modes.push(opts?.mode);
+      await cp(from, to, opts);
+    };
+    await installVersion(options, { copy });
+    expect(modes).toEqual([constants.COPYFILE_FICLONE, constants.COPYFILE_FICLONE]);
   });
 
   it.runIf(posix)("keeps a relative link inside a package and drops one that leaves it", async () => {
