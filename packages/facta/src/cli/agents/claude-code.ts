@@ -209,6 +209,13 @@ export async function planHooks(options: HooksOptions): Promise<"present" | "cha
   return (await pendingHooks(options)) === null ? "present" : "change";
 }
 
+/** Whether settings.json holds any hook of Facta's, wanted or not. */
+export async function hasFactaHooks(options: HooksOptions): Promise<boolean> {
+  const { hooks } = readJsonObject(await readUserFile(options.settingsFile));
+  if (typeof hooks !== "object" || hooks === null) return false;
+  return Object.values(hooks).some((groups) => factaHandlers(groups, options).length > 0);
+}
+
 export async function applyHooks(options: HooksOptions): Promise<void> {
   const pending = await pendingHooks(options);
   if (pending !== null) await writeUserFile(pending.file, pending.text);

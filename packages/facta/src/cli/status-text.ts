@@ -1,0 +1,59 @@
+import type { StatusReport } from "./status-schema.ts";
+
+/* `facta status` for a person: one line per section, aligned, without colour. */
+
+const LABEL_WIDTH = 13;
+
+const row = (label: string, value: string): string => `${label.padEnd(LABEL_WIDTH)}${value}`;
+
+function daemonText({ daemon }: StatusReport): string {
+  const details = [
+    daemon.pid === null ? "" : `pid ${daemon.pid}`,
+    daemon.httpPort === null ? "" : `HTTP port ${daemon.httpPort}`,
+    daemon.daemonVersion === null ? "" : `version ${daemon.daemonVersion}`,
+    daemon.protocolVersion === null ? "" : `protocol ${daemon.protocolVersion}`,
+    daemon.startedAt === null ? "" : `since ${daemon.startedAt}`,
+  ].filter((detail) => detail !== "");
+  const listed = details.length === 0 ? "" : `, ${details.join(", ")}`;
+  if (daemon.state === "not_running") return `not running; log: ${daemon.log}`;
+  if (daemon.state === "running") return `running${listed}`;
+  if (daemon.state === "other_version") return `runs another version${listed}; log: ${daemon.log}`;
+  return `not answering${listed}; ${daemon.problem ?? "unknown reason"}; log: ${daemon.log}`;
+}
+
+function installText({ install }: StatusReport): string {
+  if (install.current === null) return "none";
+  return `current ${install.current}; installed ${install.versions.join(", ")}`;
+}
+
+function nodeText({ install }: StatusReport): string {
+  if (install.nodePath === null) return "n/a";
+  if (install.nodePathExists === true) return install.nodePath;
+  return `${install.nodePath} (node path missing: run npx @qvan-studio/facta init again)`;
+}
+
+function memoriesText({ memories }: StatusReport): string {
+  if (memories === null) return "n/a (needs a running daemon)";
+  const scopes = memories.byScope.map(({ scope, count }) => `${scope} ${count}`).join(", ");
+  return scopes === "" ? String(memories.total) : `${memories.total} (${scopes})`;
+}
+
+export function renderStatus(report: StatusReport): string {
+  const { agents, daemon } = report;
+  const backlog = daemon.embedBacklog === null ? "n/a" : `${daemon.embedBacklog} to embed`;
+  return [
+    ...(report.setUp ? [] : ["not set up: run npx @qvan-studio/facta init"]),
+    row("facta", report.cliVersion),
+    row("home", report.home),
+    row("daemon", daemonText(report)),
+    row("backlog", backlog),
+    row("install", installText(report)),
+    row("node", nodeText(report)),
+    row("memories", memoriesText(report)),
+    row("claude code", `MCP ${agents.claudeCode.mcp}; hooks ${agents.claudeCode.hooks}`),
+    row("codex", `MCP ${agents.codex.mcp}`),
+    row("service", "n/a"),
+    row("held ops", "n/a"),
+    row("sync", "n/a"),
+  ].join("\n");
+}

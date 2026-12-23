@@ -46,6 +46,13 @@ export class DaemonConnectionClosedError extends DaemonConnectionError {
   }
 }
 
+/** The daemon answered, but not in the shape this version expects: it is another version. */
+export class DaemonResultError extends DaemonConnectionError {
+  constructor(method: string) {
+    super(`The daemon's ${method} result does not match this client's schema`);
+  }
+}
+
 export interface ConnectOptions {
   /** Unix socket path or Windows pipe name (`FactaPaths.socket`). */
   socketPath: string;
@@ -213,7 +220,7 @@ export async function connectDaemon(options: ConnectOptions): Promise<DaemonClie
     async call(method, params) {
       const raw = await transport.request(method, params);
       const parsed = METHODS[method].result.safeParse(raw);
-      if (!parsed.success) throw new DaemonConnectionError(`The daemon's ${method} result does not match this client's schema`);
+      if (!parsed.success) throw new DaemonResultError(method);
       return parsed.data as MethodResult<typeof method>;
     },
     close: () => transport.close(),

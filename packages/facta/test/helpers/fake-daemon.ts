@@ -92,7 +92,7 @@ export class FakeDaemon {
       return;
     }
     if (request.method === "authenticate") {
-      const helloNonce = this.received.find((r) => r.method === "hello")?.params.clientNonce as string;
+      const helloNonce = this.received.findLast((r) => r.method === "hello")?.params.clientNonce as string;
       const expected = clientProof(this.token, helloNonce, state.serverNonce);
       const ok = request.params.clientProof === expected;
       socket.write(encodeFrame(ok ? resultResponse(request.id, { ok: true }) : errorResponse(request.id, JsonRpcCode.unauthenticated, "bad proof")));
