@@ -1,0 +1,100 @@
+name: e2e
+
+on:
+  pull_request:
+    paths:
+      - "packages/**"
+      - "package.json"
+      - "bun.lock"
+      - ".nvmrc"
+      - "tsconfig.json"
+      - "tsconfig.base.json"
+      - ".github/workflows/e2e.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/**"
+      - "package.json"
+      - "bun.lock"
+      - ".nvmrc"
+      - "tsconfig.json"
+      - "tsconfig.base.json"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Packs the package, installs it with npx into a temporary home and shares a memory between two
+  # agent tools with the network blocked (packages/facta/test/e2e/install.mjs). GitHub-hosted
+  # runners only: this repository is public.
+  e2e-install:
+    name: e2e-install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        # reads the version from package.json "packageManager"
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: bun run build
+
+      # `bun pm pack`, not `npm pack`: it rewrites the `workspace:` ranges npm cannot install. Every
+      # workspace package @qvan-studio/facta depends on must be packed too.
+      - name: Pack
+        shell: bash
+        env:
+          PACKAGES_DIR: ${{ runner.temp }}/pkgs
+        run: |
+          for package in protocol facta; do
+            (cd "packages/$package" && bun pm pack --destination "$PACKAGES_DIR")
+          done
+
+      # `init` finds the model already in the home it installs into.
+      - name: Restore model cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/home/.facta/models
+          key: facta-model-${{ hashFiles('packages/facta/src/adapters/embedder-onnx/manifest.ts') }}
+
+      - name: Install, init and share a memory offline
+        shell: bash
+        env:
+          PACKAGES_DIR: ${{ runner.temp }}/pkgs
+          E2E_HOME: ${{ runner.temp }}/home
+        run: node packages/facta/test/e2e/install.mjs --packages "$PACKAGES_DIR" --home "$E2E_HOME"
+
+      # Daemon logs and blocked destinations; the only memory is the test's made-up one. `.facta` is hidden.
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-logs-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/home/.facta/logs
+            ${{ runner.temp }}/home/netguard.log*
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
