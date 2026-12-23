@@ -10,7 +10,7 @@ import {
   type InstallVersionOptions,
 } from "../../../src/cli/install/copy-version.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
-import { renderLaunchers } from "../../../src/cli/install/launchers.ts";
+import { renderLauncher } from "../../../src/cli/install/launchers.ts";
 import { findPackageSource } from "../../../src/cli/install/package-source.ts";
 import { resolveInstalledHome } from "../../../src/home/installed-home.ts";
 import { useTempDirs } from "../../support/temp-dir.ts";
@@ -34,18 +34,19 @@ describe("installVersion", () => {
     const home = await makeDir();
     const layout = installLayout(home);
     const install = { factaHome: home, nodePath: process.execPath, installedAt: "2026-01-02T03:04:05.000Z" };
-    const options: InstallVersionOptions = { source, layout, install, launchers: renderLaunchers(install) };
+    const options: InstallVersionOptions = { source, layout, install, launcher: renderLauncher({ platform: process.platform, ...install }) };
     return { tree, home, layout, options, versionDir: layout.versionDir("0.1.0") };
   }
 
-  it("writes the closure, install.json, both launchers and .complete", async () => {
+  it("writes the closure, install.json, this platform's launcher and .complete", async () => {
     const { home, options, versionDir } = await fixture();
     await installVersion(options);
     expect((await readdir(join(versionDir, "node_modules"))).sort()).toEqual(["@qvan-studio", "a"]);
     expect(await readFile(join(versionDir, "node_modules/a/index.js"), "utf8")).toBe("// node_modules/a");
     expect(await readInstallJson(versionDir)).toEqual({ version: "0.1.0", sourceKind: "hoisted", ...options.install });
-    expect(await readFile(join(versionDir, "bin/facta"), "utf8")).toBe(options.launchers.posix);
-    expect(await readFile(join(versionDir, "bin/facta.cmd"), "utf8")).toBe(options.launchers.cmd);
+    const name = posix ? "facta" : "facta.cmd";
+    expect(await readdir(join(versionDir, "bin"))).toEqual([name]);
+    expect(await readFile(join(versionDir, "bin", name), "utf8")).toBe(options.launcher.content);
     if (posix) expect((await stat(join(versionDir, "bin/facta"))).mode & 0o777).toBe(0o755);
     expect(await isComplete(versionDir)).toBe(true);
     expect(await readdir(join(home, "versions"))).toEqual(["0.1.0"]);

@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { COMPLETE_FILE, INSTALL_JSON_FILE } from "../../home/install-paths.ts";
 import type { InstallJson } from "../../home/installed-home.ts";
 import type { InstallLayout } from "./layout.ts";
-import type { Launchers } from "./launchers.ts";
+import type { Launcher } from "./launchers.ts";
 import type { PackageSource } from "./package-source.ts";
 
 export { readInstallJson, type InstallJson } from "../../home/installed-home.ts";
@@ -20,7 +20,7 @@ export interface InstallVersionOptions {
   readonly layout: InstallLayout;
   /** install.json without the fields the source already knows. */
   readonly install: Pick<InstallJson, "factaHome" | "nodePath" | "installedAt">;
-  readonly launchers: Launchers;
+  readonly launcher: Launcher;
 }
 
 export interface InstallDeps {
@@ -75,8 +75,14 @@ function packageFilter(root: string, deps: InstallDeps): (from: string) => Promi
   };
 }
 
+export async function writeLauncher(dir: string, { name, content }: Launcher): Promise<void> {
+  await mkdir(join(dir, "bin"), { recursive: true });
+  await writeFile(join(dir, "bin", name), content);
+  await chmod(join(dir, "bin", name), 0o755);
+}
+
 async function fillVersion(dir: string, options: InstallVersionOptions, deps: InstallDeps): Promise<void> {
-  const { source, install, launchers } = options;
+  const { source, install, launcher } = options;
   for (const relative of source.directories) {
     const from = join(source.baseDir, relative);
     await deps.copy(from, join(dir, relative), {
@@ -88,10 +94,7 @@ async function fillVersion(dir: string, options: InstallVersionOptions, deps: In
   }
   const info: InstallJson = { version: source.version, ...install, sourceKind: source.sourceKind };
   await writeFile(join(dir, INSTALL_JSON_FILE), `${JSON.stringify(info, null, 2)}\n`);
-  await mkdir(join(dir, "bin"));
-  await writeFile(join(dir, "bin", "facta"), launchers.posix);
-  await chmod(join(dir, "bin", "facta"), 0o755);
-  await writeFile(join(dir, "bin", "facta.cmd"), launchers.cmd);
+  await writeLauncher(dir, launcher);
   await writeFile(join(dir, COMPLETE_FILE), "");
 }
 
