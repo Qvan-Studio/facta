@@ -35,7 +35,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/facta-eval-cache
           key: longmemeval-${{ hashFiles('packages/eval/src/longmemeval/source.ts') }}
-      # Probably why scores differ between runners with the same CPU name (packages/eval/README.md, "Baseline").
+      # Scores probably differ between runners because some have no AVX-512 (packages/eval/README.md, "Baseline").
       - name: CPU features
         run: lscpu | grep -E '^Model name' && { grep -m1 '^flags' /proc/cpuinfo | grep -oE '\b(avx2|avx_vnni|avx512[a-z0-9_]*|amx[a-z0-9_]*)\b' || echo 'no AVX2, AVX-512 or AMX'; }
       # The report is written before the check can fail. The path is resolved from packages/eval.

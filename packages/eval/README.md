@@ -57,8 +57,8 @@ runs the job. On the test split, with the calibrated constants:
 
 | runner | runs | recall@5 | MRR | time to load the memories |
 |---|---|---|---|---|
-| fast (Intel Xeon 6975P-C and 8573C, AMD EPYC 9V45 and 9V74) | 6, identical | 0.6238 | 0.6085 | 13 to 27 min |
-| slow (AMD EPYC 9V74) | 1 | 0.6196 | 0.6083 | 43 min |
+| fast (Intel Xeon 6975P-C and 8573C, AMD EPYC 9V45 and 9V74) | 8, identical | 0.6238 | 0.6085 | 13 to 27 min |
+| slow (AMD EPYC 7763 and 9V74) | 2, the same to 4 decimals | 0.6196 | 0.6083 | 40 to 43 min |
 
 The gap in recall@5 is one question, which is the whole tolerance. A baseline from a fast runner
 would leave a slow one no room, so an unrelated change could fail there. With the lower one, a
@@ -66,8 +66,9 @@ change that loses two questions can pass on a fast runner.
 
 The CPU name does not tell them apart: the EPYC 9V74 is in both rows. Go by the report's
 `timingMs.bulkLoad` (over 35 minutes is slow) and rerun the job until it lands on a slow one. The
-likely cause is that some virtual machines hide the AVX-512 instructions, so the q8 model rounds
-differently; the job's "CPU features" step prints what the runner has.
+likely cause is the AVX-512 instructions, without which the q8 model is slower and rounds differently:
+the slow EPYC 7763 had none, and the two fast runners that were checked had them. The job's "CPU
+features" step prints what the runner has.
 
 While `baseline.json` is missing, `--check-baseline` fails and writes the baseline of
 that run to `out/eval-facta-sqlite-onnx-baseline.json`, which the job uploads in its `eval-report`
