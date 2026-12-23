@@ -107,7 +107,8 @@ function others(document: Table): Table {
 function rewrite({ file, document }: Config, server: CodexMcpServer): string | null {
   const old = serversOf(document).facta ?? {};
   if (!isTable(old)) return null;
-  const table = newTable(old, server);
+  // Codex refuses the keys of an HTTP server (`url`, its headers and token) next to a command.
+  const table = newTable("url" in old ? {} : old, server);
   const rest = removeTables(file.text ?? "", ["mcp_servers", "facta"]).replace(/[\r\n]+$/, "");
   const text = `${rest === "" ? "" : `${rest}${file.eol}${file.eol}`}${render(table, file.eol)}`;
   let result: Table;

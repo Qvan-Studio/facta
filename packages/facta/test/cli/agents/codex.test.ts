@@ -142,6 +142,10 @@ FACTA_DEBUG = "1"
     await expectSecondRunToChangeNothing();
   });
 
+  it("starts over from an HTTP server, whose keys Codex refuses next to a command", async () => {
+    expect(await apply('[mcp_servers.facta]\nurl = "https://mcp.example.com"\nbearer_token_env_var = "TOKEN"\n')).toBe(SNIPPET);
+  });
+
   it("keeps a startup timeout the user set", async () => {
     const result = await apply('[mcp_servers.facta]\ncommand = "/old/node"\nstartup_timeout_sec = 60\n');
     expect(result).toContain("startup_timeout_sec = 60\n");
