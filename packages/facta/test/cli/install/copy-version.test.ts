@@ -195,6 +195,19 @@ describe("installVersion", () => {
     expect(calls).toBe(attempts);
   });
 
+  it("does not remove a version another init published while this one was copying", async () => {
+    const { home, options, versionDir } = await fixture();
+    const copy: InstallDeps["copy"] = async (from, to, opts) => {
+      await cp(from, to, opts);
+      await mkdir(versionDir, { recursive: true });
+      await writeFile(join(versionDir, "theirs"), "");
+      await writeFile(join(versionDir, ".complete"), "");
+    };
+    await installVersion(options, { copy });
+    expect((await readdir(versionDir)).sort()).toEqual([".complete", "theirs"]);
+    expect(await readdir(join(home, "versions"))).toEqual(["0.1.0"]);
+  });
+
   it("accepts a complete version that another init published meanwhile", async () => {
     const { home, options, versionDir } = await fixture();
     const rename = async (): Promise<void> => {

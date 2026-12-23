@@ -123,6 +123,8 @@ export async function installVersion(options: InstallVersionOptions, overrides: 
   try {
     await mkdir(temp);
     await fillVersion(temp, options, deps);
+    // Another init may have published it while this one was copying: that one must not be removed.
+    if (await isComplete(final)) return;
     await rm(final, { recursive: true, force: true });
     await publish(temp, final, deps);
   } catch (error) {
