@@ -315,11 +315,13 @@ describe("socket server", () => {
       expect(response.error.data.paths).toEqual(["query"]);
     });
 
-    it("refuses new connections beyond the cap by closing them", async () => {
+    it("answers hello beyond the connection cap with -32005 and closes", async () => {
       const daemon = await start();
       const open64: RawConnection[] = [];
       for (let n = 0; n < 64; n++) open64.push(await open(daemon));
       const extra = await open(daemon);
+      extra.send({ jsonrpc: "2.0", id: 1, method: "hello", params: { protocolVersion: "1.0", client: { name: "raw", version: "0.0.0" }, clientNonce: newNonce() } });
+      expect(await extra.response(1)).toMatchObject({ error: { code: JsonRpcCode.unavailable } });
       await extra.waitClosed();
       expect(open64[0]?.socket.destroyed).toBe(false);
     });

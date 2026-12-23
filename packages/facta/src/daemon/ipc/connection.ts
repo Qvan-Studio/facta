@@ -12,8 +12,11 @@ import type { MethodHandlers } from "./handlers.ts";
 /*
  * One client connection: awaiting-hello -> awaiting-auth -> ready -> closing. One method per
  * transition. Nothing is written before `hello` arrives except in answer to a request. Every
- * request that was accepted is counted, so a stop can wait for them.
+ * request that was accepted is counted, so a stop can wait for them. A connection over the daemon's
+ * limit is answered with an error at `hello`.
  */
+
+const TOO_MANY_CONNECTIONS = "The Facta daemon has too many open connections. Close an agent session and try again.";
 
 export interface ConnectionDeps {
   readonly token: string;
@@ -21,6 +24,8 @@ export interface ConnectionDeps {
   readonly protocolVersion: string;
   readonly handlers: MethodHandlers;
   readonly log: Logger;
+  /** The daemon had no room when it accepted this connection, so `hello` is refused. */
+  readonly isFull: boolean;
   isShuttingDown(): boolean;
 }
 
@@ -157,6 +162,7 @@ class ClientConnection implements Connection {
         { daemonProtocolVersion: protocolVersion, daemonVersion },
       );
     }
+    if (this.deps.isFull) return this.rejectAndClose(request.id, JsonRpcCode.unavailable, TOO_MANY_CONNECTIONS);
     this.clientNonce = params.data.clientNonce;
     this.serverNonce = newNonce();
     this.state = "awaiting-auth";

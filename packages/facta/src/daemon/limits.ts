@@ -2,6 +2,8 @@ export { MAX_FRAME_BYTES } from "../ipc/framing.ts"; // 1_048_576; defined next 
 
 export const HANDSHAKE_TIMEOUT_MS = 5_000;
 export const MAX_CONNECTIONS = 64;
+/** Connections over the limit that may wait for their `hello`, to be told why they are refused. */
+export const MAX_REFUSED_CONNECTIONS = 16;
 export const MAX_INFLIGHT_PER_CONNECTION = 16;
 export const SHUTDOWN_GRACE_MS = 5_000;
 export const SHUTDOWN_HARD_MS = 15_000;
