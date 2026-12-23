@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
+import { installedEntry } from "../home/install-paths.ts";
 import type { FactaPaths } from "../home/paths.ts";
 import { readToken } from "../home/token.ts";
 import { connectDaemon, DaemonCallError, DaemonConnectionClosedError, type DaemonClient } from "../ipc/client.ts";
@@ -255,7 +256,8 @@ export function daemonEnv(paths: FactaPaths, env: NodeJS.ProcessEnv): NodeJS.Pro
  * second spawn and exits, leaving the daemon outside that tree.
  */
 export function spawnDetachedDaemon(paths: FactaPaths): void {
-  const entry = process.argv[1];
+  // The installed copy outlives the npx cache this shim may be running from.
+  const entry = installedEntry(paths.home) ?? process.argv[1];
   if (entry === undefined) throw new Error("Cannot find the facta entry point to start the daemon");
   const windows = process.platform === "win32";
   const child = spawn(process.execPath, windows ? [entry, "daemon", "--detach"] : [entry, "daemon"], {
