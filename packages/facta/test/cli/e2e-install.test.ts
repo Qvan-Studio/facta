@@ -126,3 +126,24 @@ describe("the environment of the install E2E's processes", () => {
     expect(() => nodeOptionsRequire('/a"b')).toThrow(/quote/);
   });
 });
+
+interface Run {
+  cmdCommandLine(words: string[]): string;
+  run(program: string, args: string[], opts?: { input?: string; timeoutMs?: number; quiet?: boolean }): Promise<{ code: number | null; pid: number; stdout: string }>;
+}
+
+describe("running a program in the install E2E", () => {
+  it("quotes every word of a .cmd call, and refuses what cmd.exe would read", async () => {
+    const { cmdCommandLine } = await load<Run>("run.mjs");
+    expect(cmdCommandLine(["C:\\Program Files\\nodejs\\npx.cmd", "--yes"])).toBe('""C:\\Program Files\\nodejs\\npx.cmd" "--yes""');
+    for (const word of ['a"b', "a%PATH%", "a^b", "a!b", "a\nb"]) expect(() => cmdCommandLine([word])).toThrow(/cmd/);
+  });
+
+  it("passes the input, returns the output and the pid, and ends a program that takes too long", async () => {
+    const { run } = await load<Run>("run.mjs");
+    const echo = await run(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"], { input: "hello", quiet: true });
+    expect(echo).toMatchObject({ code: 0, stdout: "hello" });
+    expect(echo.pid).toBeGreaterThan(0);
+    await expect(run(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { timeoutMs: 200, quiet: true })).rejects.toThrow(/timed out/);
+  });
+});
