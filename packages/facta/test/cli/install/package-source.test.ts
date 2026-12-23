@@ -114,6 +114,11 @@ describe("findPackageSource", () => {
     await expect(source(root)).rejects.toThrow(NOT_PUBLISHED);
   });
 
+  it("refuses a package directory that is not inside node_modules", async () => {
+    const root = await tree(factaPkg({ version: "0.1.0", name: "@qvan-studio/facta" }, "vendor/@qvan-studio/facta"));
+    await expect(findPackageSource(join(root, "vendor/@qvan-studio/facta/bin/facta.js"))).rejects.toThrow(NOT_PUBLISHED);
+  });
+
   it("refuses an entry that is missing or belongs to no Facta package", async () => {
     const root = await tree({ ...pkg("node_modules/a") });
     await expect(findPackageSource(join(root, "node_modules/a/index.js"))).rejects.toThrow(NOT_PUBLISHED);
