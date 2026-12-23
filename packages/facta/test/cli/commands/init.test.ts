@@ -1,0 +1,237 @@
+import { existsSync } from "node:fs";
+import { mkdir, readFile, readlink, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parse } from "smol-toml";
+import { describe, expect, it, vi } from "vitest";
+import { runInit, type InitIo } from "../../../src/cli/commands/init.ts";
+import { installLayout } from "../../../src/cli/install/layout.ts";
+import { FACTA_VERSION } from "../../../src/ipc/version.ts";
+import { snapshot, useWorlds, type FakeWorld } from "../init-steps/context.ts";
+
+interface Run {
+  readonly code: number;
+  readonly out: string;
+  readonly err: string;
+}
+
+async function init(world: FakeWorld, args: readonly string[] = ["--yes"], io: Partial<InitIo> = {}): Promise<Run> {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runInit(args, {
+    platform: world.ctx.platform,
+    arch: world.ctx.arch,
+    isTTY: false,
+    out: (line) => out.push(line),
+    err: (line) => err.push(line),
+    confirm: () => Promise.reject(new Error("no prompt expected")),
+    createContext: ({ print, progress }) => Promise.resolve({ ...world.ctx, print, progress }),
+    ...io,
+  });
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
+
+const settingsOf = (world: FakeWorld): string => join(world.userHome, ".claude", "settings.json");
+const codexOf = (world: FakeWorld): string => join(world.userHome, ".codex", "config.toml");
+const adds = (world: FakeWorld): string[][] => world.claudeCalls.filter((args) => args[1] === "add");
+
+describe("facta init, before any work", () => {
+  const makeWorld = useWorlds();
+
+  it.each([
+    ["darwin", "x64", "does not support Intel Macs"],
+    ["win32", "arm64", "does not support win32/arm64"],
+  ] as const)("on %s/%s exits 1 without building a context or creating anything", async (platform, arch, message) => {
+    const world = await makeWorld();
+    const before = await snapshot(world.root);
+    const createContext = vi.fn();
+    const run = await init(world, ["--yes"], { platform, arch, createContext });
+    expect(run).toMatchObject({ code: 1, out: "" });
+    expect(run.err).toContain(message);
+    expect(createContext).not.toHaveBeenCalled();
+    expect(await snapshot(world.root)).toEqual(before);
+  });
+
+  it("exits 2 without a terminal and without --yes, before anything else", async () => {
+    const world = await makeWorld();
+    const createContext = vi.fn();
+    const run = await init(world, [], { createContext });
+    expect(run.code).toBe(2);
+    expect(run.err).toContain("run again with --yes to continue non-interactively");
+    expect(createContext).not.toHaveBeenCalled();
+  });
+
+  it("exits 2 on an unknown flag", async () => {
+    const world = await makeWorld();
+    expect((await init(world, ["--relay"])).code).toBe(2);
+  });
+});
+
+describe("facta init", () => {
+  const makeWorld = useWorlds();
+
+  it("sets up the home, the install and both agents", async () => {
+    const world = await makeWorld();
+    const run = await init(world, ["--yes", "--no-service"]);
+    expect(run).toMatchObject({ code: 0, err: "" });
+    const { paths, factaEntry, nodePath } = world.ctx;
+    if (process.platform !== "win32") {
+      expect((await stat(paths.home)).mode & 0o777).toBe(0o700);
+      expect((await stat(paths.token)).mode & 0o777).toBe(0o600);
+    }
+    expect(existsSync(paths.deviceKeys)).toBe(true);
+    expect(JSON.parse(await readFile(paths.config, "utf8"))).toEqual({ daemon: { httpPort: 0 }, logLevel: "info" });
+    expect(await readlink(installLayout(paths.home).current)).toContain(FACTA_VERSION);
+    expect(existsSync(factaEntry)).toBe(true);
+    expect(adds(world)).toEqual([
+      ["mcp", "add", "--transport", "stdio", "--scope", "user", "facta", "--", nodePath, factaEntry, "mcp", "--agent", "claude-code"],
+    ]);
+    const settings = JSON.parse(await readFile(settingsOf(world), "utf8")) as { hooks: object };
+    expect(Object.keys(settings.hooks).sort()).toEqual(["SessionEnd", "SessionStart", "UserPromptSubmit"]);
+    expect(parse(await readFile(codexOf(world), "utf8"))).toMatchObject({
+      mcp_servers: { facta: { command: nodePath, args: [factaEntry, "mcp", "--agent", "codex"] } },
+    });
+    for (const name of ["preflight", "home", "token", "identity", "config", "model", "version", "launchers", "current"]) {
+      expect(run.out).toMatch(new RegExp(`^[✓→] ${name} `, "m"));
+    }
+    expect(run.out).toMatch(/^→ claude-code /m);
+    expect(run.out).toMatch(/^→ codex /m);
+  });
+
+  it("prints neither the token, the key seed nor what is in the user's files", async () => {
+    const world = await makeWorld();
+    await writeFile(settingsOf(world), '{"env":{"ACME":"made-up-secret-1"}}');
+    await writeFile(codexOf(world), 'api_key = "made-up-secret-2"\n');
+    const run = await init(world);
+    const token = await readFile(world.ctx.paths.token, "utf8");
+    const keys = JSON.parse(await readFile(world.ctx.paths.deviceKeys, "utf8")) as { device: { signSeed: string } };
+    const printed = `${run.out}\n${run.err}\n${world.printed.join("\n")}`;
+    for (const secret of [token, keys.device.signSeed, "made-up-secret-1", "made-up-secret-2"]) {
+      expect(printed).not.toContain(secret);
+    }
+  });
+
+  it("changes nothing the second time", async () => {
+    const world = await makeWorld();
+    await init(world);
+    const before = await snapshot(world.root, { directories: false });
+    const added = adds(world).length;
+    const run = await init(world);
+    expect(run.code).toBe(0);
+    expect(await snapshot(world.root, { directories: false })).toEqual(before);
+    expect(adds(world)).toHaveLength(added);
+    expect(run.out).not.toMatch(/^→/m);
+  });
+
+  it("asks once when it has changes, and changes nothing when refused", async () => {
+    const world = await makeWorld();
+    const before = await snapshot(world.root);
+    const confirm = vi.fn(() => Promise.resolve(false));
+    const run = await init(world, [], { isTTY: true, confirm });
+    expect(run.code).toBe(2);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(run.out).toContain(world.ctx.paths.home);
+    expect(await snapshot(world.root)).toEqual(before);
+  });
+
+  it("goes on after a yes, and does not ask when there is nothing to change", async () => {
+    const world = await makeWorld();
+    const confirm = vi.fn(() => Promise.resolve(true));
+    expect((await init(world, [], { isTTY: true, confirm })).code).toBe(0);
+    expect((await init(world, [], { isTTY: true, confirm })).code).toBe(0);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops on a failed model download, with the URL and how to retry", async () => {
+    const world = await makeWorld();
+    const url = "https://models.example/resolve/model.onnx";
+    world.fake.modelError = Object.assign(new Error(`Could not download ${url}: HTTP 503.`), { url });
+    const run = await init(world);
+    expect(run.code).toBe(1);
+    expect(run.err).toContain(url);
+    expect(run.err).toContain("run facta init again to retry");
+    expect(run.err).not.toContain("    at ");
+    expect(existsSync(installLayout(world.ctx.paths.home).versionsDir)).toBe(false);
+    expect(existsSync(settingsOf(world))).toBe(false);
+  });
+
+  it("refuses an older package than the installed one, and changes nothing", async () => {
+    const world = await makeWorld();
+    await init(world);
+    const before = await snapshot(world.root);
+    const older = { ...world, ctx: { ...world.ctx, version: "0.0.9" } };
+    const run = await init(older);
+    expect(run.code).toBe(1);
+    expect(run.err).toContain(`Facta ${FACTA_VERSION} is installed, which is newer than this package (0.0.9)`);
+    expect(await snapshot(world.root)).toEqual(before);
+  });
+
+  it("switches current to a newer package and stops the running daemon", async () => {
+    const world = await makeWorld();
+    await init(world);
+    world.fake.daemonVersion = FACTA_VERSION;
+    const manifest = join(world.root, "pkg", "node_modules", "@qvan-studio", "facta", "package.json");
+    await writeFile(manifest, JSON.stringify({ name: "@qvan-studio/facta", version: "9.0.0", dependencies: { a: "1" } }));
+    const run = await init({ ...world, ctx: { ...world.ctx, version: "9.0.0" } });
+    expect(run.code).toBe(0);
+    expect(await readlink(installLayout(world.ctx.paths.home).current)).toContain("9.0.0");
+    expect(world.fake.shutdowns).toBe(1);
+  });
+
+  it("leaves an invalid config.json alone and changes nothing", async () => {
+    const world = await makeWorld();
+    await mkdir(world.ctx.paths.home, { mode: 0o700 });
+    await writeFile(world.ctx.paths.config, '{"logLevel":"loud"}');
+    const before = await snapshot(world.root);
+    const run = await init(world);
+    expect(run.code).toBe(1);
+    expect(run.err).toContain("config.json is invalid at: logLevel");
+    expect(await snapshot(world.root)).toEqual(before);
+  });
+});
+
+describe("facta init, when an agent cannot be set up", () => {
+  const makeWorld = useWorlds();
+
+  it("finishes the other steps when settings.json is not JSON, and exits 1", async () => {
+    const world = await makeWorld();
+    await writeFile(settingsOf(world), "{ not json");
+    const run = await init(world);
+    expect(run.code).toBe(1);
+    expect(run.out).toMatch(/^✗ claude-code .*not valid JSON/m);
+    expect(run.out).toContain("claude mcp add");
+    expect(run.out).toMatch(/^→ codex /m);
+    expect(await readFile(settingsOf(world), "utf8")).toBe("{ not json");
+    expect(existsSync(codexOf(world))).toBe(true);
+  });
+
+  it("still writes the hooks and registers Codex when claude mcp add fails", async () => {
+    const world = await makeWorld();
+    world.fake.addFails = true;
+    const run = await init(world);
+    expect(run.code).toBe(1);
+    expect(run.out).toMatch(/^✗ claude-code .*could not add/m);
+    expect(existsSync(settingsOf(world))).toBe(true);
+    expect(existsSync(codexOf(world))).toBe(true);
+  });
+
+  it("shows the snippet when Codex's config cannot be edited safely, and exits 1", async () => {
+    const world = await makeWorld();
+    const inline = 'mcp_servers = { facta = { command = "old" } }\n';
+    await writeFile(codexOf(world), inline);
+    const run = await init(world);
+    expect(run.code).toBe(1);
+    expect(run.out).toContain("[mcp_servers.facta]");
+    expect(await readFile(codexOf(world), "utf8")).toBe(inline);
+  });
+
+  it("reports absent agents with what to do by hand, and exits 0", async () => {
+    const world = await makeWorld({ claude: "absent", codex: false });
+    const run = await init(world);
+    expect(run.code).toBe(0);
+    expect(run.out).toMatch(/^- claude-code .*not installed/m);
+    expect(run.out).toContain("claude mcp add");
+    expect(run.out).toContain("[mcp_servers.facta]");
+    expect(existsSync(join(world.userHome, ".claude"))).toBe(false);
+    expect(existsSync(join(world.userHome, ".codex"))).toBe(false);
+  });
+});

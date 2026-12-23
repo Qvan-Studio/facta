@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { chmod, cp, lstat, mkdir, readlink, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { COMPLETE_FILE, INSTALL_JSON_FILE } from "../../home/install-paths.ts";
+import { writeFileAtomic } from "../../home/secure-fs.ts";
 import type { InstallJson } from "../../home/installed-home.ts";
 import type { InstallLayout } from "./layout.ts";
 import type { Launcher } from "./launchers.ts";
@@ -76,9 +77,10 @@ function packageFilter(root: string, deps: InstallDeps): (from: string) => Promi
 }
 
 export async function writeLauncher(dir: string, { name, content }: Launcher): Promise<void> {
+  const path = join(dir, "bin", name);
   await mkdir(join(dir, "bin"), { recursive: true });
-  await writeFile(join(dir, "bin", name), content);
-  await chmod(join(dir, "bin", name), 0o755);
+  await writeFileAtomic(path, content, 0o755);
+  await chmod(path, 0o755); // the umask applies to a new file's mode
 }
 
 async function fillVersion(dir: string, options: InstallVersionOptions, deps: InstallDeps): Promise<void> {

@@ -1,0 +1,72 @@
+import type { FactaPaths } from "../../home/paths.ts";
+import type { Exec } from "../exec.ts";
+
+/*
+ * What an init step is, and everything it may touch. All plans run first, then one prompt, then the
+ * applies in step order. #27, #29 and #33 add steps against this.
+ */
+
+export type StepPlan =
+  | { readonly state: "present"; readonly detail: string; readonly notes?: readonly string[] }
+  | { readonly state: "change"; readonly detail: string; readonly notes?: readonly string[] }
+  | { readonly state: "skipped"; readonly detail: string; readonly manual: string; readonly notes?: readonly string[] };
+
+export interface InitStep {
+  readonly name: string;
+  /** Read-only, and works before the earlier steps have run: there may be no home yet. */
+  plan(ctx: InitContext): Promise<StepPlan>;
+  /** Called only when `plan` said "change". */
+  apply(ctx: InitContext): Promise<void>;
+}
+
+export interface InitContext {
+  readonly paths: FactaPaths;
+  readonly env: NodeJS.ProcessEnv;
+  readonly userHome: string;
+  readonly platform: NodeJS.Platform;
+  readonly arch: string;
+  readonly nodeVersion: string;
+  /** The Node that launchers and agent settings run. */
+  readonly nodePath: string;
+  /** The script that is running `init` (argv[1]). */
+  readonly entryPath: string;
+  /** The entry of the installed copy, through `current`. */
+  readonly factaEntry: string;
+  /** The version of the running package. */
+  readonly version: string;
+  readonly exec: Exec;
+  readonly model: {
+    check(): Promise<"ok" | "missing">;
+    ensure(onProgress?: (event: { file: string; receivedBytes: number; totalBytes: number }) => void): Promise<void>;
+  };
+  readonly daemon: {
+    /** Null when none is listening. Never starts one. Throws `DaemonRefusedError`. */
+    version(): Promise<string | null>;
+    shutdown(): Promise<void>;
+  };
+  /** A line of output about the step that is running. */
+  readonly print: (line: string) => void;
+  /** Overwrites a progress line; null without a terminal. */
+  readonly progress: ((text: string) => void) | null;
+}
+
+/** An agent's step could not do its work: the other steps still run, and `init` exits 1. */
+export class StepFailure extends Error {
+  /** What the user can do by hand. */
+  readonly manual: string;
+  constructor(message: string, manual: string) {
+    super(message);
+    this.name = "StepFailure";
+    this.manual = manual;
+  }
+}
+
+/** A daemon is listening but will not talk to this version. It is never killed by pid. */
+export class DaemonRefusedError extends Error {
+  readonly pid: number | null;
+  constructor(pid: number | null) {
+    super("The running Facta daemon did not answer");
+    this.name = "DaemonRefusedError";
+    this.pid = pid;
+  }
+}

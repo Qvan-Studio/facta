@@ -21,7 +21,7 @@ import { removeSpawnedHome } from "../helpers/process.ts";
 import { STOP_SPAWNED_DAEMON_TIMEOUT_MS, stopSpawnedDaemon } from "../helpers/stop-spawned-daemon.ts";
 
 const MAIN = join(dirname(fileURLToPath(import.meta.url)), "../../src/cli/main.ts");
-const FAKE_CLIENT: DaemonClient = { call: () => Promise.reject(new Error("unused")), close: () => undefined, closed: false };
+const FAKE_CLIENT: DaemonClient = { call: () => Promise.reject(new Error("unused")), close: () => undefined, closed: false, daemonVersion: "0.1.0" };
 const refused = (): DaemonConnectionError => new DaemonConnectionError("Cannot connect to the Facta daemon (ECONNREFUSED)");
 
 let home = "";

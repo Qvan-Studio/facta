@@ -143,6 +143,7 @@ describe("connectDaemon", () => {
     const daemon = await fake({ onMethod: (request, socket) => socket.write(encodeFrame(resultResponse(request.id, status))) });
     const client = await connect(daemon);
     const result = await client.call("daemon.status", {});
+    expect(client.daemonVersion).toBe("0.1.0");
     expect(result.pid).toBe(4242);
     expect(daemon.received.map((r) => r.method)).toEqual(["hello", "authenticate", "daemon.status"]);
   });
