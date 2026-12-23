@@ -19,6 +19,12 @@ function parseInteger(name: string, value: string | undefined, fallback: number)
   return n;
 }
 
+function parseRetries(value: string): number {
+  const n = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isInteger(n)) throw new BenchHarnessError("--retries must be a non-negative integer");
+  return n;
+}
+
 function pick<T>(kind: string, registry: Readonly<Record<string, T>>, name: string): T {
   const found = Object.hasOwn(registry, name) ? registry[name] : undefined;
   if (found === undefined) {
@@ -37,6 +43,7 @@ async function main(): Promise<number> {
       out: { type: "string" },
       "summary-file": { type: "string" },
       enforce: { type: "boolean", default: false },
+      retries: { type: "string", default: "0" },
     },
     strict: true,
   });
@@ -46,12 +53,13 @@ async function main(): Promise<number> {
     dims: BENCH_DIMS,
     now: BENCH_NOW,
   };
+  const retries = parseRetries(values.retries);
   const createBackend = pick("backend", BENCH_BACKENDS, values.backend);
   const createEmbedder = pick("embedder", BENCH_EMBEDDERS, values.embedder);
 
   const corpus = generateCorpus(options);
   // Sequential on purpose: never run the two benches concurrently.
-  const { search, embed } = await runBenches(createBackend, createEmbedder, corpus);
+  const { search, embed } = await runBenches(createBackend, createEmbedder, corpus, undefined, retries);
   const report = buildReport({
     createdAt: new Date().toISOString(),
     gitSha: readGitSha(process.env),

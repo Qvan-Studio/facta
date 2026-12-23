@@ -75,6 +75,14 @@ describe("the facta eval backend", () => {
     expect(first.paths.every(tempDirGone)).toBe(true);
   });
 
+  it("knows its embedder fingerprint once loaded, which a baseline is tied to", async () => {
+    const backend = createFactaBackend({}, spy().open);
+    expect(backend.fingerprint).toBeUndefined();
+    await backend.bulkLoad(memories);
+    expect(backend.fingerprint).toBe("test-hashing|768");
+    await backend.close();
+  });
+
   it("loads the given text, scope and date, and searches as of the question's date", async () => {
     const seen = spy();
     await runEval(createFactaBackend({}, seen.open), dataset, meta);

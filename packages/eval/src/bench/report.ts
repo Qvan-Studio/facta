@@ -20,6 +20,7 @@ export interface BenchReport {
   };
   corpus: { size: number; seed: number; dims: number; searchQueries: number; embedTexts: number; sha256: string };
   search: LatencySummary & {
+    attempts: readonly LatencySummary[];
     backend: string;
     k: number;
     warmup: number;
@@ -27,7 +28,7 @@ export interface BenchReport {
     budgetP95Ms: number;
     withinBudget: boolean;
   };
-  embed: LatencySummary & { embedder: string; warmup: number; budgetP95Ms: number; withinBudget: boolean };
+  embed: LatencySummary & { attempts: readonly LatencySummary[]; embedder: string; warmup: number; budgetP95Ms: number; withinBudget: boolean };
 }
 
 export interface ReportInput {
@@ -80,6 +81,11 @@ function row(path: string, s: LatencySummary & { budgetP95Ms: number }): string 
   return `| ${path} | ${p50} | ${p95} | ${p99} | ${max} | ${s.budgetP95Ms} | ${ok} |`;
 }
 
+function retried(path: string, attempts: readonly LatencySummary[]): string[] {
+  if (attempts.length < 2) return [];
+  return [`${path} re-measured, p95 of each attempt in ms: ${attempts.map((a) => a.p95Ms.toFixed(2)).join(", ")}`, ""];
+}
+
 /** One table: path, p50, p95, p99, max (all ms), p95 budget, within budget. */
 export function renderMarkdown(report: BenchReport): string {
   const { search, embed, corpus } = report;
@@ -91,5 +97,7 @@ export function renderMarkdown(report: BenchReport): string {
     row("search+rank", search),
     row("query embed", embed),
     "",
+    ...retried("search+rank", search.attempts),
+    ...retried("query embed", embed.attempts),
   ].join("\n");
 }

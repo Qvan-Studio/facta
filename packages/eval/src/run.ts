@@ -11,6 +11,8 @@ export interface RunOptions {
   deriveMs?: number;
   /** Set when `dataset.queries` is one half of the split; `meta` still describes the whole dataset. */
   split?: SplitMeta;
+  /** The machine, read by the CLI. */
+  environment?: NonNullable<EvalReport["environment"]>;
 }
 
 /** A backend broke the contract. Never turned into a zero score. */
@@ -99,6 +101,7 @@ export async function runEval(
       backend: { name: backend.name },
       params: { recallK: RECALL_K, searchK: SEARCH_K },
       ...(options.split === undefined ? {} : { split: options.split }),
+      ...(options.environment === undefined ? {} : { environment: options.environment }),
       metrics: {
         overall: summarize(results.map((r) => r.scores)),
         byQuestionType: summarizeByType(results.map((r) => ({ questionType: r.query.questionType, scores: r.scores }))),
