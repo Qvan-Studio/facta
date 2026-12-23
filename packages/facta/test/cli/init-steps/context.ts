@@ -29,6 +29,7 @@ export interface FakeWorld {
     daemonVersion: string | null;
     daemonError: Error | null;
     shutdowns: number;
+    shutdownError: Error | null;
   };
 }
 
@@ -106,6 +107,7 @@ async function makeWorld(options: WorldOptions = {}): Promise<FakeWorld> {
     daemonVersion: null,
     daemonError: null,
     shutdowns: 0,
+    shutdownError: null,
   };
   const ctx: InitContext = {
     paths,
@@ -131,6 +133,7 @@ async function makeWorld(options: WorldOptions = {}): Promise<FakeWorld> {
       version: () => (fake.daemonError === null ? Promise.resolve(fake.daemonVersion) : Promise.reject(fake.daemonError)),
       shutdown: () => {
         fake.shutdowns += 1;
+        if (fake.shutdownError !== null) return Promise.reject(fake.shutdownError);
         fake.daemonVersion = null;
         return Promise.resolve();
       },

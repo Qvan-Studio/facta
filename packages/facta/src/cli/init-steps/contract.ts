@@ -50,7 +50,10 @@ export interface InitContext {
   readonly progress: ((text: string) => void) | null;
 }
 
-/** An agent's step could not do its work: the other steps still run, and `init` exits 1. */
+/**
+ * A step could not do its work but the others can: an agent tool that cannot be set up, or an old
+ * daemon that does not stop. The other steps still run, and `init` exits 1.
+ */
 export class StepFailure extends Error {
   /** What the user can do by hand. */
   readonly manual: string;

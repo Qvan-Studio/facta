@@ -1,12 +1,20 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readlink, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readlink, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "smol-toml";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInit, type InitIo } from "../../../src/cli/commands/init.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { snapshot, useWorlds, type FakeWorld } from "../init-steps/context.ts";
+
+const DAEMON_INFO = {
+  httpPort: 4000,
+  protocolVersion: "1.0",
+  daemonVersion: "0.0.9",
+  socketPath: "/tmp/made-up.sock",
+  startedAt: "2026-12-15T10:00:00.000Z",
+};
 
 interface Run {
   readonly code: number;
@@ -33,6 +41,20 @@ async function init(world: FakeWorld, args: readonly string[] = ["--yes"], io: P
 const settingsOf = (world: FakeWorld): string => join(world.userHome, ".claude", "settings.json");
 const codexOf = (world: FakeWorld): string => join(world.userHome, ".codex", "config.toml");
 const adds = (world: FakeWorld): string[][] => world.claudeCalls.filter((args) => args[1] === "add");
+const HOOKS_HEADING = "Add these hooks to ";
+/** chmod denies nothing on Windows, or to root. */
+const canDeny = process.platform !== "win32" && process.getuid?.() !== 0;
+
+/** The JSON `init` printed for the user to paste into settings.json. */
+function printedHooks(out: string): string {
+  const after = out.slice(out.indexOf(HOOKS_HEADING));
+  return after.slice(after.indexOf("{"), after.indexOf("\n}") + 2);
+}
+
+function expectInstalled({ ctx }: FakeWorld): void {
+  expect(existsSync(ctx.paths.token)).toBe(true);
+  expect(existsSync(ctx.factaEntry)).toBe(true);
+}
 
 describe("facta init, before any work", () => {
   const makeWorld = useWorlds();
@@ -189,6 +211,96 @@ describe("facta init", () => {
   });
 });
 
+describe.runIf(canDeny)("facta init, when the system refuses an agent's file", () => {
+  const locked: string[] = [];
+  const makeWorld = useWorlds();
+  // Registered after the worlds' own cleanup, so that it runs before it (hooks run last first).
+  afterEach(async () => {
+    await Promise.all(locked.splice(0).map((path) => chmod(path, 0o700)));
+  });
+
+  async function deny(path: string, mode: number): Promise<void> {
+    await chmod(path, mode);
+    locked.push(path);
+  }
+
+  /** settings.json as a dotfile manager leaves it: a link to a file in a read-only directory. */
+  async function linkedSettings(world: FakeWorld): Promise<{ dir: string; target: string }> {
+    const dir = join(world.root, "store");
+    const target = join(dir, "settings.json");
+    await mkdir(dir);
+    await writeFile(target, "{}");
+    await symlink(target, settingsOf(world));
+    await deny(dir, 0o555);
+    return { dir, target };
+  }
+
+  it("goes on when settings.json links into a read-only directory, and accepts the pasted hooks", async () => {
+    const world = await makeWorld();
+    const { dir, target } = await linkedSettings(world);
+    const run = await init(world);
+    expect(run.code).toBe(1);
+    expect(run.err).toBe("");
+    expect(run.out).toMatch(/^✗ claude-code .*settings\.json.*EACCES/m);
+    expect(run.out).not.toContain("claude mcp add");
+    expect(adds(world)).toHaveLength(1);
+    expect(run.out).toMatch(/^→ codex /m);
+    expect(await readFile(target, "utf8")).toBe("{}");
+
+    await chmod(dir, 0o700);
+    await writeFile(target, printedHooks(run.out));
+    await chmod(dir, 0o555);
+    const again = await init(world);
+    expect(again.code).toBe(0);
+    expect(again.out).toMatch(/^✓ claude-code /m);
+  });
+
+  // The plan can read this one, so the failure comes from the apply.
+  it("shows the snippet when config.toml cannot be written", async () => {
+    const world = await makeWorld();
+    const dir = join(world.root, "store");
+    await mkdir(dir);
+    await writeFile(join(dir, "config.toml"), "");
+    await symlink(join(dir, "config.toml"), codexOf(world));
+    await deny(dir, 0o555);
+    const run = await init(world);
+    expect(run.code).toBe(1);
+    expect(run.err).toBe("");
+    expect(run.out).toMatch(/^✗ codex .*config\.toml.*EACCES/m);
+    expect(run.out).toContain("[mcp_servers.facta]");
+  });
+
+  it("installs and registers Claude Code when config.toml cannot be read", async () => {
+    const world = await makeWorld();
+    await writeFile(codexOf(world), 'api_key = "made-up-secret"\n');
+    await deny(codexOf(world), 0o000);
+    const run = await init(world);
+    expect(run.code).toBe(1);
+    expect(run.err).toBe("");
+    expectInstalled(world);
+    expect(run.out).toMatch(/^→ claude-code /m);
+    expect(adds(world)).toHaveLength(1);
+    expect(run.out).toMatch(/^✗ codex .*config\.toml.*EACCES/m);
+    expect(run.out).toContain("[mcp_servers.facta]");
+    expect(run.out).not.toContain("made-up-secret");
+  });
+
+  it("installs, registers the MCP server and Codex when settings.json cannot be read", async () => {
+    const world = await makeWorld();
+    await writeFile(settingsOf(world), '{"env":{"ACME":"made-up-secret"}}');
+    await deny(settingsOf(world), 0o000);
+    const run = await init(world);
+    expect(run.code).toBe(1);
+    expect(run.err).toBe("");
+    expectInstalled(world);
+    expect(adds(world)).toHaveLength(1);
+    expect(run.out).toMatch(/^✗ claude-code .*settings\.json.*EACCES/m);
+    expect(run.out).toContain(HOOKS_HEADING);
+    expect(run.out).toMatch(/^→ codex /m);
+    expect(run.out).not.toContain("made-up-secret");
+  });
+});
+
 describe("facta init, when an agent cannot be set up", () => {
   const makeWorld = useWorlds();
 
@@ -198,10 +310,59 @@ describe("facta init, when an agent cannot be set up", () => {
     const run = await init(world);
     expect(run.code).toBe(1);
     expect(run.out).toMatch(/^✗ claude-code .*not valid JSON/m);
-    expect(run.out).toContain("claude mcp add");
+    expect(run.out).toContain(`${HOOKS_HEADING}${settingsOf(world)}`);
+    expect(run.out).not.toContain("claude mcp add");
+    expect(adds(world)).toHaveLength(1);
     expect(run.out).toMatch(/^→ codex /m);
     expect(await readFile(settingsOf(world), "utf8")).toBe("{ not json");
     expect(existsSync(codexOf(world))).toBe(true);
+  });
+
+  it("says present once the printed hooks are pasted", async () => {
+    const world = await makeWorld();
+    await writeFile(settingsOf(world), "{ not json");
+    const hooks = printedHooks((await init(world)).out);
+    await writeFile(settingsOf(world), hooks);
+    const run = await init(world);
+    expect(run.code).toBe(0);
+    expect(run.out).toMatch(/^✓ claude-code /m);
+    expect(await readFile(settingsOf(world), "utf8")).toBe(hooks);
+  });
+
+  it("gives both the command and the hooks when both fail", async () => {
+    const world = await makeWorld();
+    world.fake.addFails = true;
+    await writeFile(settingsOf(world), "{ not json");
+    const run = await init(world);
+    expect(run.code).toBe(1);
+    expect(run.out).toContain("could not add");
+    expect(run.out).toContain("not valid JSON");
+    expect(run.out).toContain("claude mcp add");
+    expect(run.out).toContain(HOOKS_HEADING);
+  });
+
+  it("without the claude command, gives the command and the hooks, and the reason once", async () => {
+    const world = await makeWorld({ claude: "no-cli" });
+    await writeFile(settingsOf(world), "{ not json");
+    const run = await init(world);
+    expect(run.code).toBe(1);
+    expect(run.out.match(/not valid JSON/g)).toHaveLength(1);
+    expect(run.out).toContain("claude mcp add");
+    expect(run.out).toContain(HOOKS_HEADING);
+  });
+
+  it("finishes the other steps when the old daemon cannot be shut down", async () => {
+    const world = await makeWorld();
+    await init(world);
+    world.fake.daemonVersion = "0.0.9";
+    world.fake.shutdownError = new Error("The Facta daemon did not answer within 5000 ms");
+    await writeFile(world.ctx.paths.daemonInfo, JSON.stringify({ ...DAEMON_INFO, pid: 4242 }));
+    await writeFile(codexOf(world), "");
+    const run = await init(world);
+    expect(run.code).toBe(1);
+    expect(run.out).toMatch(/^✗ daemon-refresh .*did not answer within 5000 ms/m);
+    expect(run.out).toContain("Stop the running Facta daemon (pid 4242), then start a new agent session.");
+    expect(run.out).toMatch(/^→ codex /m);
   });
 
   it("still writes the hooks and registers Codex when claude mcp add fails", async () => {
@@ -210,6 +371,8 @@ describe("facta init, when an agent cannot be set up", () => {
     const run = await init(world);
     expect(run.code).toBe(1);
     expect(run.out).toMatch(/^✗ claude-code .*could not add/m);
+    expect(run.out).toContain("claude mcp add");
+    expect(run.out).not.toContain(HOOKS_HEADING);
     expect(existsSync(settingsOf(world))).toBe(true);
     expect(existsSync(codexOf(world))).toBe(true);
   });
