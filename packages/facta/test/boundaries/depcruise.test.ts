@@ -78,6 +78,11 @@ describe("dependency boundaries", () => {
     ["hook-to-identity", ["hook-allowed-imports"]],
     ["daemon-to-adapter", ["adapters-only-from-composition-roots", "daemon-no-adapters-except-wire"]],
     ["cli-main-static-command", ["cli-main-dynamic-commands-only"]],
+    ["cli-steps-to-daemon", ["cli-install-steps-and-agents-imports"]],
+    ["cli-install-to-ipc", ["cli-install-steps-and-agents-imports"]],
+    ["cli-agents-to-other-npm", ["cli-install-steps-and-agents-imports"]],
+    ["cli-helper-to-wire", ["cli-wire-only-from-commands"]],
+    ["cli-command-static-wire", ["cli-wire-dynamic-only"]],
     ["cycle", ["no-circular"]],
     // Each layer's own allow-list rejects the import too, where it has one.
     ["core-to-eval", ["core-imports-only-core", "eval-root-is-private"]],
