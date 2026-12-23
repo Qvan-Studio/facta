@@ -202,7 +202,8 @@ module.exports = {
     {
       name: "not-to-unresolvable", // guard: an unresolved import would silently skip rules 1-5
       severity: "error",
-      from: {},
+      // bin/facta.js imports the build output, which does not exist before the first build.
+      from: { pathNot: "^packages/facta/bin/facta\\.js$" },
       to: { couldNotResolve: true },
     },
   ],
