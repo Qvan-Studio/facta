@@ -40,6 +40,14 @@ describe("the home, config and model steps", () => {
     expect(await readFile(ctx.paths.config, "utf8")).toBe('{"logLevel":"debug"}');
   });
 
+  // The claude-code plan reads the config too, so the command test alone would not notice this one missing.
+  it("plan fails on an invalid config.json", async () => {
+    const { ctx } = await makeWorld();
+    await runStep("home", ctx);
+    await writeFile(ctx.paths.config, '{"logLevel":"loud"}');
+    await expect(step("config").plan(ctx)).rejects.toThrow("config.json is invalid at: logLevel");
+  });
+
   it("reports download progress only when there is a terminal", async () => {
     const { ctx, fake } = await makeWorld();
     const shown: string[] = [];
