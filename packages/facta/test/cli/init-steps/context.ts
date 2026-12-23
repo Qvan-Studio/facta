@@ -93,7 +93,8 @@ async function makeWorld(options: WorldOptions = {}): Promise<FakeWorld> {
     ...factaPkg({ version: FACTA_VERSION, dependencies: { a: "1" } }),
     ...pkg("node_modules/a"),
   });
-  const env = { HOME: userHome, USERPROFILE: userHome, PATH: join(root, "bin") };
+  // Not the default ~/.facta: on Windows that home's pipe name has no suffix, so every test would share it.
+  const env = { HOME: userHome, USERPROFILE: userHome, FACTA_HOME: join(userHome, "fh"), PATH: join(root, "bin") };
   const paths = factaPaths(env);
   const claudeCalls: string[][] = [];
   const printed: string[] = [];

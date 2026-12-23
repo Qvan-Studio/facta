@@ -48,11 +48,19 @@ describe("the home, config and model steps", () => {
     await expect(step("config").plan(ctx)).rejects.toThrow("config.json is invalid at: logLevel");
   });
 
+  it("clears the progress line when the download fails too", async () => {
+    const { ctx, fake } = await makeWorld();
+    fake.modelError = new Error("offline");
+    const shown: string[] = [];
+    await expect(step("model").apply({ ...ctx, progress: (text) => shown.push(text) })).rejects.toThrow("offline");
+    expect(shown).toEqual([""]);
+  });
+
   it("reports download progress only when there is a terminal", async () => {
     const { ctx, fake } = await makeWorld();
     const shown: string[] = [];
     await step("model").apply({ ...ctx, progress: (text) => shown.push(text) });
-    expect(shown).toEqual(["model.onnx 50% of 0.0 MB"]);
+    expect(shown).toEqual(["model.onnx 50% of 0.0 MB", ""]); // the last call clears the line
     fake.modelPresent = false;
     let passed: unknown = "not called";
     await step("model").apply({ ...ctx, model: { ...ctx.model, ensure: async (onProgress) => void (passed = onProgress) } });

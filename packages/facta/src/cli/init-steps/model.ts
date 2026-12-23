@@ -30,6 +30,8 @@ async function apply({ model, progress }: InitContext): Promise<void> {
     throw new Error(`${error.message}\nThe download from ${String(error.url)} failed: run facta init again to retry.`, {
       cause: error,
     });
+  } finally {
+    progress?.(""); // so that what is printed next starts on a clean line
   }
 }
 

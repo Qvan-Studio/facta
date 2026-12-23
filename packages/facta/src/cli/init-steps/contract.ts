@@ -46,7 +46,7 @@ export interface InitContext {
   };
   /** A line of output about the step that is running. */
   readonly print: (line: string) => void;
-  /** Overwrites a progress line; null without a terminal. */
+  /** Overwrites a progress line, "" erases it; null without a terminal. */
   readonly progress: ((text: string) => void) | null;
 }
 

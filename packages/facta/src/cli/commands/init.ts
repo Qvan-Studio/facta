@@ -93,7 +93,10 @@ async function runStep(item: Planned, ctx: InitContext, out: InitIo["out"]): Pro
 }
 
 async function runSteps(yes: boolean, io: InitIo): Promise<number> {
-  const progress = process.stdout.isTTY ? (text: string) => void process.stdout.write(`\r\u001b[K  ${text}`) : null;
+  // An empty text only erases the line.
+  const progress = process.stdout.isTTY
+    ? (text: string) => void process.stdout.write(`\r\u001b[K${text === "" ? "" : `  ${text}`}`)
+    : null;
   const ctx = await io.createContext({ print: (text) => io.out(`  ${text}`), progress });
   const planned = await planAll(ctx);
   if (!yes && !(await confirmed(planned, io))) {
