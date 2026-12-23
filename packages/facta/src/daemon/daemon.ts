@@ -149,6 +149,7 @@ export async function startDaemon(opts: StartDaemonOptions, extraListeners: Arra
       startedAt,
       embedBacklog: await runtime.embedBacklog(),
       deviceId: runtime.deps.device.deviceId,
+      memories: await runtime.memoryCounts(),
     }),
     // Deferred, so the `daemon.shutdown` response is written before the connections close, and held until
     // startup is done: a shutdown that ran during it would leave the later listeners and daemon.json behind.

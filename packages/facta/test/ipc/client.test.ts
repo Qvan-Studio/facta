@@ -136,6 +136,7 @@ describe("connectDaemon", () => {
     startedAt: "2026-12-15T10:00:00.000Z",
     embedBacklog: 0,
     deviceId: "d".repeat(43),
+    memories: { total: 0, byScope: [] },
   };
 
   it("runs hello then authenticate and then serves typed calls", async () => {
