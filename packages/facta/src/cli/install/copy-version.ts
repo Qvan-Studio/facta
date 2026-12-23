@@ -1,0 +1,109 @@
+import { randomBytes } from "node:crypto";
+import { chmod, cp, lstat, mkdir, readlink, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { COMPLETE_FILE, INSTALL_JSON_FILE } from "../../home/install-paths.ts";
+import type { InstallJson } from "../../home/installed-home.ts";
+import type { InstallLayout } from "./layout.ts";
+import type { Launchers } from "./launchers.ts";
+import type { PackageSource } from "./package-source.ts";
+
+export { readInstallJson, type InstallJson } from "../../home/installed-home.ts";
+
+/*
+ * Writes a version into `versions/<v>.tmp-<random>` and renames it, so a killed init never leaves a
+ * version directory that looks complete.
+ */
+
+export interface InstallVersionOptions {
+  readonly source: PackageSource;
+  readonly layout: InstallLayout;
+  /** install.json without the fields the source already knows. */
+  readonly install: Pick<InstallJson, "factaHome" | "nodePath" | "installedAt">;
+  readonly launchers: Launchers;
+}
+
+export interface InstallDeps {
+  readonly platform: NodeJS.Platform;
+  readonly copy: typeof cp;
+  readonly rename: typeof rename;
+  readonly sleep: (ms: number) => Promise<void>;
+}
+
+const REAL_DEPS: InstallDeps = {
+  platform: process.platform,
+  copy: cp,
+  rename,
+  sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+};
+
+/** Virus scanners hold freshly written files open on Windows for a moment. */
+const BUSY_CODES: ReadonlySet<string> = new Set(["EPERM", "EBUSY", "EACCES"]);
+const RENAME_ATTEMPTS = 6;
+const RENAME_WAIT_MS = 100;
+
+/** True when `dir` holds a finished version. */
+export async function isComplete(dir: string): Promise<boolean> {
+  try {
+    return (await lstat(join(dir, COMPLETE_FILE))).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Skips `node_modules/.bin`, and any link that would not resolve inside the copied package. */
+function packageFilter(root: string): (from: string) => Promise<boolean> {
+  return async (from) => {
+    if (basename(from) === ".bin" && basename(dirname(from)) === "node_modules") return false;
+    if (!(await lstat(from)).isSymbolicLink()) return true;
+    const target = await readlink(from);
+    return !isAbsolute(target) && resolve(dirname(from), target).startsWith(root + sep);
+  };
+}
+
+async function fillVersion(dir: string, options: InstallVersionOptions, deps: InstallDeps): Promise<void> {
+  const { source, install, launchers } = options;
+  for (const relative of source.directories) {
+    const from = join(source.baseDir, relative);
+    await deps.copy(from, join(dir, relative), { recursive: true, verbatimSymlinks: true, filter: packageFilter(from) });
+  }
+  const info: InstallJson = { version: source.version, ...install, sourceKind: source.sourceKind };
+  await writeFile(join(dir, INSTALL_JSON_FILE), `${JSON.stringify(info, null, 2)}\n`);
+  await mkdir(join(dir, "bin"));
+  await writeFile(join(dir, "bin", "facta"), launchers.posix);
+  await chmod(join(dir, "bin", "facta"), 0o755);
+  await writeFile(join(dir, "bin", "facta.cmd"), launchers.cmd);
+  await writeFile(join(dir, COMPLETE_FILE), "");
+}
+
+async function publish(temp: string, final: string, deps: InstallDeps): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await deps.rename(temp, final);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      if (deps.platform !== "win32" || !BUSY_CODES.has(code) || attempt === RENAME_ATTEMPTS) throw error;
+      await deps.sleep(RENAME_WAIT_MS * attempt);
+    }
+  }
+}
+
+/** Installs the source as `versions/<v>`; a complete version already there is left as it is. */
+export async function installVersion(options: InstallVersionOptions, overrides: Partial<InstallDeps> = {}): Promise<void> {
+  const deps = { ...REAL_DEPS, ...overrides };
+  const final = options.layout.versionDir(options.source.version);
+  if (await isComplete(final)) return;
+  await mkdir(options.layout.versionsDir, { recursive: true, mode: 0o700 });
+  const temp = `${final}.tmp-${randomBytes(6).toString("hex")}`;
+  try {
+    await mkdir(temp);
+    await fillVersion(temp, options, deps);
+    await rm(final, { recursive: true, force: true });
+    await publish(temp, final, deps);
+  } catch (error) {
+    // Another init may have published the same version while this one was copying.
+    if (!(await isComplete(final))) throw error;
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}
