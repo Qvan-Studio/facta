@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createFakeEmbedder } from "../../src/adapters/embedder-fake/fake-embedder.ts";
 import { createMemoryStore } from "../../src/adapters/memory/index.ts";
 import type { AppDeps, MemoryService } from "../../src/app/index.ts";
-import { startDaemon, type RunningDaemon } from "../../src/daemon/daemon.ts";
+import { startDaemon, type Listener, type ListenerFactory, type RunningDaemon } from "../../src/daemon/daemon.ts";
 import type { TranscriptHandoff } from "../../src/daemon/extraction-handoff.ts";
 import { createHttpListener } from "../../src/daemon/http/server.ts";
 import type { Logger } from "../../src/daemon/log.ts";
@@ -41,6 +41,8 @@ export interface StartTestDaemonOptions {
   exit?: (code: number) => void;
   /** Watches the daemon lock the daemon is given (shutdown order tests). */
   wrapLock?: (lock: ProcessLock) => ProcessLock;
+  /** Started after the HTTP listener, so before daemon.json is written (startup timing tests). */
+  extraListeners?: Array<Listener | ListenerFactory>;
 }
 
 const START_WALL_MS = Date.UTC(2026, 0, 1);
@@ -94,7 +96,7 @@ export async function startTestDaemon(opts: StartTestDaemonOptions = {}): Promis
         ...(opts.protocolVersion === undefined ? {} : { protocolVersion: opts.protocolVersion }),
         ...(opts.exit === undefined ? {} : { exit: opts.exit }),
       },
-      [createHttpListener],
+      [createHttpListener, ...(opts.extraListeners ?? [])],
     );
     return {
       home,
