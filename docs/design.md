@@ -972,6 +972,9 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
     revocations.
 - **The pairing messages.** `A` runs `pair`, `J` runs `join`; each writes one mailbox slot at a
   time and polls for the other's, every second, until the mailbox's 10 minutes are over.
+
+  ![The pairing messages](architecture/2026-12-24-pairing/pairing.svg)
+
   1. J: `j-commit`, `sha256(JCS({kemPublicKey, nonce}))` of its ephemeral X-Wing key. A taken slot
      means someone else answered first, and J stops.
   2. A: `a-reveal`, a random nonce.
