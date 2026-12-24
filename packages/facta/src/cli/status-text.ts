@@ -44,6 +44,19 @@ function serviceText({ service }: StatusReport): string {
   return `${service.kind} ${service.state}${where}`;
 }
 
+function extractionText({ daemon, extraction }: StatusReport): string {
+  if (extraction === undefined) return daemon.state === "running" ? "off" : "n/a (needs a running daemon)";
+  const { provider, model, queued, running, failed, doneLast30Days, lastErrorCode } = extraction;
+  const counts = `${queued} queued, ${running} running, ${failed} failed, ${doneLast30Days} done in 30 days`;
+  const notes = [`on, ${provider} ${model}`, counts];
+  if (provider === "openai-compatible" && !extraction.apiKeyPresent) {
+    notes.push("API key missing: set the variable named by extraction.apiKeyEnv for the daemon");
+  }
+  if (lastErrorCode !== null) notes.push(`last error ${lastErrorCode}`);
+  if (lastErrorCode === "model_not_found" && provider === "ollama") notes.push(`run: ollama pull ${model}`);
+  return notes.join("; ");
+}
+
 export function renderStatus(report: StatusReport): string {
   const { agents, daemon } = report;
   const backlog = daemon.embedBacklog === null ? "n/a" : `${daemon.embedBacklog} to embed`;
@@ -58,6 +71,7 @@ export function renderStatus(report: StatusReport): string {
     row("memories", memoriesText(report)),
     row("claude code", `MCP ${agents.claudeCode.mcp}; hooks ${agents.claudeCode.hooks}`),
     row("codex", `MCP ${agents.codex.mcp}`),
+    row("extraction", extractionText(report)),
     row("service", serviceText(report)),
     row("held ops", "n/a"),
     row("sync", "n/a"),

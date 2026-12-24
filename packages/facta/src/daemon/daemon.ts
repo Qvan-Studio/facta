@@ -150,6 +150,7 @@ export async function startDaemon(opts: StartDaemonOptions, extraListeners: Arra
       embedBacklog: await runtime.embedBacklog(),
       deviceId: runtime.deps.device.deviceId,
       memories: await runtime.memoryCounts(),
+      ...(runtime.extractionStatus === undefined ? {} : { extraction: await runtime.extractionStatus() }),
     }),
     viewerLaunch: async () => {
       await startup; // the port is known only once the HTTP server listens

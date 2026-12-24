@@ -68,6 +68,20 @@ export const MemoryCountsSchema = z.strictObject({
 });
 export type MemoryCounts = z.infer<typeof MemoryCountsSchema>;
 
+/** Present only while extraction is on. Counts and codes: never a key or transcript text. */
+export const ExtractionStatusSchema = z.strictObject({
+  enabled: z.boolean(),
+  provider: z.enum(["ollama", "openai-compatible"]),
+  model: z.string(),
+  apiKeyPresent: z.boolean(),
+  queued: z.number().int().nonnegative(),
+  running: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  doneLast30Days: z.number().int().nonnegative(),
+  lastErrorCode: z.string().nullable(),
+});
+export type ExtractionStatus = z.infer<typeof ExtractionStatusSchema>;
+
 export const METHODS = {
   "memory.remember": {
     params: z.strictObject({
@@ -146,6 +160,7 @@ export const METHODS = {
       deviceId: z.string(),
       /** Live memories; a scope with none is left out. */
       memories: MemoryCountsSchema,
+      extraction: ExtractionStatusSchema.optional(),
     }),
   },
   "daemon.shutdown": { params: NoParamsSchema, result: z.strictObject({ ok: z.literal(true) }) },
