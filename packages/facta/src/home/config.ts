@@ -129,13 +129,11 @@ const writeRaw = (paths: FactaPaths, next: RawConfig): Promise<void> =>
   writeFileAtomic(paths.config, `${JSON.stringify(next, null, 2)}\n`);
 
 /**
- * Sets `relay.url`, and `sync.mode` when one is given, and leaves every other key as the file has
- * it. The caller has validated the file with `loadConfig` and the URL with `relayOrigin`.
+ * Sets `relay.url` and leaves every other key as the file has it. The caller has validated the
+ * file with `loadConfig` and the URL with `relayOrigin`.
  */
-export async function saveRelayUrl(paths: FactaPaths, url: string, mode?: SyncConfig["mode"]): Promise<void> {
-  const current = await readRaw(paths);
-  const sync = mode === undefined ? {} : { sync: { ...(current.sync as RawSync | undefined), mode } };
-  await writeRaw(paths, { ...current, relay: { url }, ...sync });
+export async function saveRelayUrl(paths: FactaPaths, url: string): Promise<void> {
+  await writeRaw(paths, { ...(await readRaw(paths)), relay: { url } });
 }
 
 /**
