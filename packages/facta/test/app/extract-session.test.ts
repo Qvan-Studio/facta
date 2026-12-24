@@ -251,7 +251,13 @@ describe("runNextExtractionJob against a model endpoint", () => {
     const token = fakeGithubToken();
     const world = await makeWorld([...(await fixture("interactive")), userLine(`My token is ${token}, keep it.`)]);
     llm.reply(ollamaReply(factsAnswer(PNPM, { ...PNPM, text: `CI signs releases with ${token} always`, tags: [] })));
-    const deps = { ...world.deps, extractor: createOllamaExtractor({ baseUrl: llm.url, model: "m" }) };
+    // The memory service redacts too, so watch what it is handed, not only what it stored.
+    const handed: unknown[] = [];
+    const deps: ExtractSessionDeps = {
+      ...world.deps,
+      extractor: createOllamaExtractor({ baseUrl: llm.url, model: "m" }),
+      memory: { remember: (ctx, input) => (handed.push(input), world.service.remember(ctx, input)) },
+    };
     await world.enqueue();
     expect(await runNextExtractionJob(deps, new AbortController().signal)).toBe("done");
 
@@ -263,6 +269,8 @@ describe("runNextExtractionJob against a model endpoint", () => {
     }
     const saved = (await world.memories()).map((m) => m.text);
     expect(saved).toHaveLength(2);
+    expect(handed).toHaveLength(2);
+    expect(JSON.stringify(handed)).not.toContain(token);
     expect(JSON.stringify(saved)).not.toContain(token);
     expect(world.logs.join()).not.toContain(token);
     expect(world.logs.join()).not.toContain("pnpm");
