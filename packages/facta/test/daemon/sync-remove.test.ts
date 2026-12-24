@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
-import { describe, expect, it } from "vitest";
+import { setTimeout as sleep } from "node:timers/promises";
+import { describe, expect, it, vi } from "vitest";
 import { createRelaySetup } from "../../src/cli/wire.ts";
 import { readKeyFile } from "../../src/adapters/crypto-noble/index.ts";
 import { decodeHlc, compareHlc } from "../../src/core/hlc.ts";
@@ -45,6 +46,50 @@ describe("removing a device through the daemon", { timeout: 40_000 }, () => {
     expect(compareHlc(decodeHlc(written!.op.hlc), decodeHlc(epoch.hlc))).toBe(1);
     expect(readKeyFile(a.home).state.currentEpochId).not.toBe(before);
     await expect(da.client.call("sync.run", {})).resolves.toMatchObject({ pushed: 1, conflicts: 0 });
+  });
+
+  // The one cached service queues its own calls, so this holds even without the loop's lock.
+  it("waits for a running cycle", async () => {
+    const { a, deviceId } = await group();
+    const da = await daemon(a);
+    const { sync } = da.runtime.deps.store;
+    const real = sync.pullFrontier.bind(sync);
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    // The first cycle stops in its pull until released.
+    const reads = vi.spyOn(sync, "pullFrontier").mockImplementationOnce(async () => (await held, real()));
+    const cycle = da.client.call("sync.run", {});
+    await vi.waitFor(() => expect(reads).toHaveBeenCalled());
+
+    const removal = da.client.call("sync.removeDevice", { deviceId });
+    const first = await Promise.race([removal.then(() => "removed"), sleep(500).then(() => "waiting")]);
+    release();
+
+    expect(first).toBe("waiting");
+    await cycle;
+    expect(await removal).toEqual({ notSent: null });
+  });
+
+  it("starts no cycle while a removal is under way", async () => {
+    const { a, deviceId } = await group();
+    const da = await daemon(a);
+    await da.client.call("sync.run", {});
+    const { sync } = da.runtime.deps.store;
+    const real = sync.outboxCount.bind(sync);
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    // The removal stops between its pull and its commit, where it works out its stamp.
+    const counts = vi.spyOn(sync, "outboxCount").mockImplementationOnce(async (id) => (await held, real(id)));
+    const removal = da.client.call("sync.removeDevice", { deviceId });
+    await vi.waitFor(() => expect(counts).toHaveBeenCalled());
+
+    const cycle = da.client.call("sync.run", {});
+    const first = await Promise.race([cycle.then(() => "ran"), sleep(500).then(() => "waiting")]);
+    release();
+
+    expect(first).toBe("waiting");
+    expect(await removal).toEqual({ notSent: null });
+    await cycle;
   });
 
   it("answers with why a device cannot be removed", async () => {
