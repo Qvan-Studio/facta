@@ -1,4 +1,4 @@
-import { isAheadOfLocal, latestHlc } from "../core/hlc.ts";
+import { isAheadOfLocal, localSeed } from "../core/hlc.ts";
 import { structureSchema } from "../core/op/schemas.ts";
 import type { DeviceAddStructure, KeyEpochStructure, Op, Structure } from "../core/op/types.ts";
 import { ClockAheadError, CryptoError, type Clock, type Crypto, type RecoveryPublicKeys, type Store } from "../core/ports/index.ts";
@@ -35,7 +35,7 @@ export interface EpochOpDeps extends TrustOpDeps {
  */
 export async function buildTrustOp(deps: TrustOpDeps, structure: Structure): Promise<Op> {
   const { store, clock, deviceId, syncGroupId } = deps;
-  const latest = latestHlc(await store.ops.frontier());
+  const latest = localSeed(await store.ops.frontier(), deviceId, clock.wallMs());
   if (isAheadOfLocal(latest, clock.wallMs())) {
     throw new WritesBlockedError(new ClockAheadError(latest.wallMs - clock.wallMs()));
   }

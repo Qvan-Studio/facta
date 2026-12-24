@@ -14,7 +14,7 @@ import { commitDeviceAdd } from "../app/trust-ops.ts";
 import { pairJoiner } from "../app/join.ts";
 import { ADD_UNCONFIRMED, pairInitiator } from "../app/pair.ts";
 import { PairingRefusedError, type PairingDeps, type PairResult, type PairSync, type PairUi } from "../app/pairing-channel.ts";
-import { latestHlc } from "../core/hlc.ts";
+import { localSeed } from "../core/hlc.ts";
 import type { Store } from "../core/ports/index.ts";
 import { endJoinPause, loadConfig } from "../home/config.ts";
 import { readDaemonInfo } from "../home/daemon-info.ts";
@@ -70,7 +70,7 @@ export async function withSyncDeps<T>(paths: FactaPaths, run: (deps: SyncIdentit
   const device = await loadOrCreateDeviceIdentity(paths);
   return withStore(paths, async (store) => {
     const crypto = createNobleCrypto({ factaHome: paths.home });
-    const clock = createSystemClock({ seed: latestHlc(await store.ops.frontier()) });
+    const clock = createSystemClock({ seed: localSeed(await store.ops.frontier(), device.deviceId, Date.now()) });
     return run({ crypto, store, clock, device });
   });
 }

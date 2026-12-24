@@ -96,3 +96,9 @@ export function latestHlc(frontier: Readonly<Record<string, HlcString>>): Hlc {
     return compareHlc(hlc, best) > 0 ? hlc : best;
   }, HLC_ZERO);
 }
+
+/** Where a clock starts: this device's own latest HLC always counts, another id's only within the drift cap. */
+export function localSeed(frontier: Readonly<Record<string, HlcString>>, deviceId: string, wallMs: number): Hlc {
+  const counted = Object.entries(frontier).filter(([id, hlc]) => id === deviceId || !isAheadOfLocal(decodeHlc(hlc), wallMs));
+  return latestHlc(Object.fromEntries(counted));
+}

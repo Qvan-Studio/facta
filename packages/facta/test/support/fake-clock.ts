@@ -39,6 +39,10 @@ export class FakeClock implements Clock {
     return result.hlc;
   }
 
+  reset(wallMs: number): void {
+    this.lastHlc = { wallMs, counter: 0 };
+  }
+
   observe(remote: Hlc): void {
     this.lastHlc = observeHlc(this.lastHlc, remote, this.currentWallMs);
   }

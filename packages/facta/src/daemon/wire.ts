@@ -14,7 +14,7 @@ import { createMemoryService, prune, type AppDeps, type MemoryService } from "..
 import type { OpenLogGate } from "../app/deps.ts";
 import { createRetentionService } from "../app/retention.ts";
 import { repairBootstrapOps } from "../app/sync-identity.ts";
-import { latestHlc } from "../core/hlc.ts";
+import { localSeed } from "../core/hlc.ts";
 import { newUuidV7 } from "../core/op/ids.ts";
 import { ExtractorError, type Clock, type Crypto, type Embedder, type Extractor, type Store, type Transport } from "../core/ports/index.ts";
 import {
@@ -308,7 +308,8 @@ export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
   const crypto = await reopenKeys(); // before the clock is seeded from the op log
   let onLocalWrite = (): void => undefined;
   const store = watchLocalWrites(base, device.deviceId, () => onLocalWrite());
-  const clock = overrides.clock ?? createSystemClock({ seed: latestHlc(await store.ops.frontier()) });
+  const seed = localSeed(await store.ops.frontier(), device.deviceId, Date.now());
+  const clock = overrides.clock ?? createSystemClock({ seed });
   let openLogGate: OpenLogGate = async () => () => false; // shut until sync is wired
   const deps: AppDeps = { store, embedder, clock, device, logGate: () => openLogGate() };
   opts.log.info("daemon wired", { fingerprint: embedder.fingerprint });

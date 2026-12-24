@@ -62,6 +62,18 @@ describe("FakeClock (the test Clock)", () => {
     expect(clock.randomBytes(10)).not.toEqual(clock.randomBytes(10));
   });
 
+  it("reset forgets the last HLC, so a clock that was beyond the cap writes again", () => {
+    const clock = new FakeClock(START);
+    clock.observe({ wallMs: START + MAX_DRIFT_MS, counter: 0 });
+    clock.setWallMs(START - 60_000);
+    expect(() => clock.now()).toThrow(ClockAheadError);
+
+    clock.reset(clock.wallMs());
+
+    expect(clock.last()).toEqual({ wallMs: START - 60_000, counter: 0 });
+    expect(clock.now()).toEqual({ wallMs: START - 60_000, counter: 1 });
+  });
+
   it("starts from HLC zero, which encodes and decodes", () => {
     expect(decodeHlc(encodeHlc(new FakeClock(START).last()))).toEqual({ wallMs: 0, counter: 0 });
   });

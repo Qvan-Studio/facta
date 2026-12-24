@@ -9,6 +9,7 @@ export function stampingFrom(clock: Clock, from: Hlc): Clock {
   return {
     now: () => ({ wallMs: from.wallMs, counter: counter++ }),
     observe: (remote) => clock.observe(remote),
+    reset: (wallMs) => clock.reset(wallMs),
     last: () => clock.last(),
     wallMs: () => clock.wallMs(),
     randomBytes: (n) => clock.randomBytes(n),

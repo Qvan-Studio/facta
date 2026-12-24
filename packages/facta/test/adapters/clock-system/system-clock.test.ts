@@ -62,6 +62,16 @@ describe("createSystemClock", () => {
     expect(() => clock.observe({ wallMs: 1000 + MAX_DRIFT_MS + 1, counter: 0 })).toThrow(RangeError);
   });
 
+  it("reset() starts again at the given wall time, also from beyond the drift cap", () => {
+    const { clock } = clockAt(1000, { wallMs: 1000 + MAX_DRIFT_MS + 1, counter: 4 });
+    expect(() => clock.now()).toThrow(ClockAheadError);
+
+    clock.reset(1000);
+
+    expect(clock.last()).toEqual({ wallMs: 1000, counter: 0 });
+    expect(clock.now()).toEqual({ wallMs: 1000, counter: 1 });
+  });
+
   it("wallMs() reads the physical clock and never advances the HLC", () => {
     const { clock, wall } = clockAt(1000);
     wall.ms = 7777;
