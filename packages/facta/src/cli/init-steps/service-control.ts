@@ -1,7 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { readDaemonInfo } from "../../home/daemon-info.ts";
 import { serviceSpec } from "../service/spec.ts";
-import type { ServiceManager } from "../service/types.ts";
+import { ServiceRefusedError, type ServiceManager } from "../service/types.ts";
 import { stopByHand } from "../stop-by-hand.ts";
 import { DaemonRefusedError, StepFailure, type InitContext } from "./contract.ts";
 
@@ -84,11 +84,12 @@ const refusal = (ctx: InitContext): Promise<DaemonRefusedError | null> =>
     (error: unknown) => (error instanceof DaemonRefusedError ? error : null),
   );
 
-/** `work` on the service; a failure of the service manager is a `DaemonStartError`. */
+/** `work` on the service; a failure of the service manager is a `DaemonStartError`, a refusal is not. */
 async function onService<T>(ctx: InitContext, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
+    if (error instanceof ServiceRefusedError) throw error;
     throw new DaemonStartError(`Could not start the service: ${messageOf(error)}`, ctx.paths.daemonLog);
   }
 }

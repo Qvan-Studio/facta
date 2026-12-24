@@ -1,6 +1,6 @@
 import { serviceSpec } from "../service/spec.ts";
-import type { ServiceBlocker, ServiceManager } from "../service/types.ts";
-import { StepFailure, type InitContext, type InitStep, type StepPlan } from "./contract.ts";
+import { ServiceRefusedError, type ServiceBlocker, type ServiceManager } from "../service/types.ts";
+import { StepFailure, type InitContext, type InitStep, type SkippedPlan, type StepPlan } from "./contract.ts";
 import { DaemonStartError, installAndStart, runningVersion, stopDaemon } from "./service-control.ts";
 
 /* The user service that runs the daemon from `current`. It comes after `current`, which it starts. */
@@ -8,7 +8,7 @@ import { DaemonStartError, installAndStart, runningVersion, stopDaemon } from ".
 const ON_DEMAND = "Nothing to do: the MCP server starts the daemon when an agent needs it.";
 const STILL_USED = "It keeps starting the daemon. There is no command to remove it yet.";
 
-const skipped = (detail: string): StepPlan => ({ state: "skipped", detail, manual: ON_DEMAND });
+const skipped = (detail: string): SkippedPlan => ({ state: "skipped", detail, manual: ON_DEMAND });
 const NOT_SET_UP = "not set up by this run";
 const RUN_AGAIN =
   "Run facta init --no-service again from a normal login session of this user: " +
@@ -77,6 +77,8 @@ async function stopThenStart(ctx: InitContext, service: ServiceManager): Promise
   try {
     await installAndStart(ctx, service);
   } catch (error) {
+    // Without a service nothing replaces the old daemon, so that it did not stop still matters.
+    if (error instanceof ServiceRefusedError && unstopped !== null) throw unstopped;
     // A refusing daemon that was the service's own is gone with the restart: nothing left to stop.
     if (unstopped === null || !(error instanceof DaemonStartError) || !(await listens(ctx))) throw error;
     throw new DaemonStartError(error.message, ctx.paths.daemonLog, unstopped.manual);
@@ -99,12 +101,17 @@ async function replaceOwn(ctx: InitContext, service: ServiceManager): Promise<vo
   }
 }
 
-async function apply(ctx: InitContext): Promise<void> {
+async function apply(ctx: InitContext): Promise<void | SkippedPlan> {
   const { service } = ctx;
   if (service === null) return;
   if (!ctx.installService) return service.uninstall();
-  if ((await service.state()) === "running") return replaceOwn(ctx, service);
-  await stopThenStart(ctx, service);
+  try {
+    if ((await service.state()) === "running") return await replaceOwn(ctx, service);
+    await stopThenStart(ctx, service);
+  } catch (error) {
+    if (!(error instanceof ServiceRefusedError)) throw error;
+    return skipped(`the service cannot be set up on this account: ${error.message}; the daemon will start on demand`);
+  }
 }
 
 export const service: InitStep = { name: "service", plan, apply };

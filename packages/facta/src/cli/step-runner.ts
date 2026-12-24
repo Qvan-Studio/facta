@@ -42,10 +42,10 @@ function reportFailure(name: string, failure: StepFailure, out: Out): StepFailur
 async function runStep(item: Planned, ctx: InitContext, out: Out): Promise<StepFailure | null> {
   const { name } = item.step;
   if ("failure" in item) return reportFailure(name, item.failure, out);
-  const { plan } = item;
+  let { plan } = item;
   if (plan.state === "change") {
     try {
-      await item.step.apply(ctx);
+      plan = (await item.step.apply(ctx)) ?? plan;
     } catch (error) {
       if (!(error instanceof StepFailure)) throw new Error(`${name}: ${messageOf(error)}`, { cause: error });
       return reportFailure(name, error, out);

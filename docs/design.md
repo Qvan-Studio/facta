@@ -274,6 +274,16 @@ however many agent tools are open.
     removes this home's definition when the service manager does not have it loaded; a loaded one
     stays and is still used, and one whose manager cannot be reached from this session stays too,
     since it may be loaded.
+  - Windows task names are shared by the whole machine, so the task is `\Facta-<user>-<hash>` in
+    the root folder (a folder that another account made may refuse this one): the user name with
+    every character outside `[A-Za-z0-9._-]` replaced by `_`, and 8 hex digits of the SHA-256 of
+    the lower-cased name.
+  - `schtasks` prints in the console's code page, so a path does not come back intact. The task's
+    description carries the SHA-256 of the lower-cased home, and that alone says whose it is: a
+    task under this user's name without it is someone else's. Another home is named only when the
+    path read back matches its hash. A failing `/Query` is checked against the task list by name.
+    When `/Create` is refused for a task that was not this home's, `init` says the service cannot
+    be set up on this account, skips it and exits 0.
   - The Windows task runs `facta daemon --detach`, because a logon task that keeps a console
     program running keeps its window open. Without a user service manager (containers, WSL
     without systemd, a Mac with no GUI session) `init` says so and goes on. Lingering is never

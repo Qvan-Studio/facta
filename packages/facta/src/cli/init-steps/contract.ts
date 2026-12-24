@@ -10,14 +10,16 @@ import type { ServiceManager } from "../service/types.ts";
 export type StepPlan =
   | { readonly state: "present"; readonly detail: string; readonly notes?: readonly string[] }
   | { readonly state: "change"; readonly detail: string; readonly notes?: readonly string[] }
-  | { readonly state: "skipped"; readonly detail: string; readonly manual: string; readonly notes?: readonly string[] };
+  | SkippedPlan;
+
+export type SkippedPlan = { readonly state: "skipped"; readonly detail: string; readonly manual: string; readonly notes?: readonly string[] };
 
 export interface InitStep {
   readonly name: string;
   /** Read-only, and works before the earlier steps have run: there may be no home yet. */
   plan(ctx: InitContext): Promise<StepPlan>;
-  /** Called only when `plan` said "change". */
-  apply(ctx: InitContext): Promise<void>;
+  /** Called only when `plan` said "change". Returns a plan when it found it had to skip after all. */
+  apply(ctx: InitContext): Promise<void | SkippedPlan>;
 }
 
 export interface InitContext {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DaemonRefusedError } from "../../../src/cli/init-steps/index.ts";
+import { ServiceRefusedError } from "../../../src/cli/service/index.ts";
 import { writeDaemonInfo } from "../../../src/home/daemon-info.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { runStep, step, useWorlds, type FakeWorld } from "./context.ts";
@@ -72,6 +73,26 @@ describe("the service step", () => {
       name: "DaemonStartError",
       message: expect.stringContaining("made up") as string,
     });
+  });
+
+  it("ends as skipped when the account may not have the service, with the old daemon stopped", async () => {
+    const world = await installed();
+    world.fake.daemonVersion = "0.0.9";
+    world.fake.service.installError = new ServiceRefusedError("made-up refusal");
+    expect(await step("service").apply(world.ctx)).toEqual({
+      state: "skipped",
+      detail: "the service cannot be set up on this account: made-up refusal; the daemon will start on demand",
+      manual: "Nothing to do: the MCP server starts the daemon when an agent needs it.",
+    });
+    expect(world.fake.shutdowns).toBe(1);
+  });
+
+  it("still reports a daemon that did not stop when the service is refused", async () => {
+    const world = await installed();
+    world.fake.daemonVersion = "0.0.9";
+    world.fake.shutdownError = new Error("made-up stop failure");
+    world.fake.service.installError = new ServiceRefusedError("made-up refusal");
+    await expect(step("service").apply(world.ctx)).rejects.toThrow("Could not stop the running daemon: made-up stop failure");
   });
 
   /** What a running daemon leaves in its home: where `stopDaemon` reads the pid. */

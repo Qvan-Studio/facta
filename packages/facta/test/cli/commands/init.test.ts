@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInit, type InitIo } from "../../../src/cli/commands/init.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
 import { chooseNode } from "../../../src/cli/install/node-path.ts";
+import { ServiceRefusedError } from "../../../src/cli/service/index.ts";
 import { nodeIn } from "../../../src/home/install-paths.ts";
 import { factaPaths } from "../../../src/home/paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
@@ -576,6 +577,18 @@ describe("facta init and the service", () => {
     expect(run.code).toBe(0);
     expect(run.out).toContain("no user service manager; the daemon will start on demand");
     expect(world.fake.service.calls).toEqual([]);
+  });
+
+  it("keeps the new version and exits 0 when the account may not have the service", async () => {
+    const world = withService(await makeWorld());
+    await init(world);
+    world.fake.service.installed = false;
+    world.fake.service.installError = new ServiceRefusedError("made-up refusal");
+    const run = await init(await newer(world, "9.0.0"));
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(run.out).toMatch(/^- service +the service cannot be set up on this account: made-up refusal/m);
+    expect(run.out).not.toContain("Switched current back");
+    expect(await readlink(installLayout(world.ctx.paths.home).current)).toContain("9.0.0");
   });
 
   it("exits 1 with the log path when the daemon does not come up", async () => {

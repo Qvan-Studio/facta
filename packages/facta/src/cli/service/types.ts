@@ -80,3 +80,11 @@ export class ServiceError extends Error {
     this.name = "ServiceError";
   }
 }
+
+/** The manager will not let this account have the service. Nothing was registered. */
+export class ServiceRefusedError extends ServiceError {
+  constructor(message: string) {
+    super(message);
+    this.name = "ServiceRefusedError";
+  }
+}

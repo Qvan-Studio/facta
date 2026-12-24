@@ -1,7 +1,7 @@
-import { win32 } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createServiceManager, type ServiceManager } from "../../../src/cli/service/index.ts";
 import { renderSystemd } from "../../../src/cli/service/render-systemd.ts";
+import { renderTaskXml } from "../../../src/cli/service/render-task-xml.ts";
 import { serviceSpec } from "../../../src/cli/service/spec.ts";
 import { fail, fakeSystem, ok, type FakeSystem } from "./fakes.ts";
 
@@ -20,8 +20,9 @@ interface Case {
 }
 
 const UNIT = "systemctl --user";
-const QUERY = "schtasks /Query";
+const QUERY = "schtasks /Query /TN";
 const WINDOWS_HOME = "C:\\Users\\alex\\.facta";
+const WINDOWS_TASK = renderTaskXml(serviceSpec("win32", { home: WINDOWS_HOME, logsDir: `${WINDOWS_HOME}\\logs` }), "DESKTOP\\alex");
 
 const CASES: readonly Case[] = [
   {
@@ -48,8 +49,7 @@ const CASES: readonly Case[] = [
     registering: ["schtasks /Create"],
     older: (system, file) => {
       system.put(file, "made up older definition");
-      const own = win32.join(WINDOWS_HOME, "current", "bin", "facta.cmd");
-      system.answers.push([QUERY, ok(`<Command>${own}</Command>`)]);
+      system.answers.push([QUERY, ok(WINDOWS_TASK)]);
     },
   },
 ];
@@ -125,12 +125,12 @@ describe("undoing what was partly registered", () => {
     expect(system.calls.slice(-2)).toEqual([`${UNIT} disable facta.service`, `${UNIT} daemon-reload`]);
   });
 
-  it("deletes a task that a failed first create may have left", async () => {
+  it("deletes a task that a killed first create may have left", async () => {
     const { system, manager, spec } = setup(windows);
     windows.fresh(system);
-    system.answers.push(["schtasks /Create", fail(1)]);
+    system.answers.push(["schtasks /Create", fail(null)]);
     await expect(manager.install(spec)).rejects.toThrow();
-    expect(system.calls.at(-1)).toBe("schtasks /Delete /TN \\Facta\\Daemon /F");
+    expect(system.calls.at(-1)).toBe("schtasks /Delete /TN \\Facta-alex-4135aa9d /F");
   });
 
   it("loads the old job again when the changed one does not bootstrap", async () => {
@@ -162,10 +162,7 @@ describe("the registration of this home's definition", () => {
     expect(system.calls).toEqual([]);
     system.put(file, made.platform === "linux" ? renderSystemd(spec) : "made up");
     if (made.platform === "darwin") system.put(file, "<key>FACTA_HOME</key><string>/Users/alex/.facta</string>");
-    if (made.platform === "win32") {
-      const own = win32.join(WINDOWS_HOME, "current", "bin", "facta.cmd");
-      system.answers.push([QUERY, ok(`<Command>${own}</Command>`)]);
-    }
+    if (made.platform === "win32") system.answers.push([QUERY, ok(WINDOWS_TASK)]);
     expect(await manager.registration()).toBe("loaded");
     system.answers.length = 0;
     system.answers.push(["launchctl print gui/501/", fail(113)], [`${UNIT} is-`, fail(1)], [QUERY, fail(1)]);

@@ -19,9 +19,10 @@ required when there is no terminal.
 `init` also installs a service that runs the daemon when you log in, and starts it: a LaunchAgent
 on macOS, a `systemd --user` unit on Linux, a logon Scheduled Task on Windows. It needs no
 administrator rights. `--no-service` leaves it out, and then the MCP server starts the daemon when
-it needs it; the same happens where there is no user service manager. There is one service per
-user: a second Facta home does not take it over. When registering the service fails, `init` leaves
-no new definition behind. Run with `--no-service` where a service is already set up, `init`
+it needs it; the same happens where there is no user service manager, and on a Windows account
+that Task Scheduler does not let create the task. There is one service per user: a second Facta
+home does not take it over. When registering the service fails, `init` leaves no new definition
+behind. Run with `--no-service` where a service is already set up, `init`
 removes a definition that is not loaded; a loaded service stays and is still used, and so does one
 whose service manager cannot be reached from that session.
 
@@ -37,7 +38,7 @@ What it changes:
 | `~/.codex/config.toml` | The `[mcp_servers.facta]` table |
 | macOS: `~/Library/LaunchAgents/io.github.qvan-studio.facta.plist` | The service, unless `--no-service` |
 | Linux: `~/.config/systemd/user/facta.service` (or under `$XDG_CONFIG_HOME`) | The same, enabled with `systemctl --user` |
-| Windows: the Scheduled Task `\Facta\Daemon` | The same; its XML is in `~/.facta/service/` |
+| Windows: the Scheduled Task `\Facta-<user>-<8 hex digits>` | The same; its XML is in `~/.facta/service/` |
 
 `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are respected. An agent that is not installed is skipped,
 and `init` prints what to run or paste for it. Before its first change to `settings.json` or
