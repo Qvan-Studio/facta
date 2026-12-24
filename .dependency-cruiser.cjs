@@ -191,6 +191,21 @@ module.exports = {
       },
     },
     {
+      name: "cli-service-imports", // #27
+      severity: "error",
+      comment:
+        "cli/service imports only Node built-ins, home/**, the IPC client and other cli helpers: never app, daemon or adapters.",
+      from: { path: "^packages/facta/src/cli/service/" },
+      to: {
+        pathNot: [
+          "^packages/facta/src/cli/(?!commands/|wire\\.ts$)",
+          "^packages/facta/src/home/",
+          "^packages/facta/src/ipc/client\\.ts$",
+        ],
+        dependencyTypesNot: ["core"],
+      },
+    },
+    {
       name: "cli-wire-only-from-commands", // #26
       severity: "error",
       comment: "cli/wire.ts builds adapters: only a command loads it, and everything else gets what it needs passed in.",

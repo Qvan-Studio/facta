@@ -34,3 +34,9 @@ export const INIT_STEPS: readonly InitStep[] = [
   codex,
   // #33: `--relay` adds its step and flag (cli/commands/init.ts).
 ];
+
+/**
+ * The steps of `facta upgrade`: what a new version brings. It has its own check of the version
+ * (preflight refuses every downgrade), and the home is already set up.
+ */
+export const UPGRADE_STEPS: readonly InitStep[] = [model, version, launchers, current, service, daemonRefresh, claudeCode, codex];

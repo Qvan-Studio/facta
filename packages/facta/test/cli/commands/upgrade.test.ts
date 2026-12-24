@@ -1,0 +1,175 @@
+import { readlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { runUpgrade, type UpgradeIo } from "../../../src/cli/commands/upgrade.ts";
+import type { ExecResult } from "../../../src/cli/exec.ts";
+import { installLayout } from "../../../src/cli/install/layout.ts";
+import { entryIn } from "../../../src/home/install-paths.ts";
+import { FACTA_VERSION } from "../../../src/ipc/version.ts";
+import { runStep, useWorlds, type FakeWorld } from "../init-steps/context.ts";
+
+/* `facta upgrade` over a fake world. The npm registry is a fake runner: nothing contacts it. */
+
+interface Run {
+  readonly code: number;
+  readonly out: string;
+  readonly err: string;
+  readonly npm: string[];
+}
+
+interface Options {
+  readonly args?: readonly string[];
+  /** What `npm view` answers. */
+  readonly registry?: ExecResult;
+}
+
+const published = (version: string): ExecResult => ({ code: 0, stdout: `${version}\n`, stderr: "" });
+const NOT_FOUND: ExecResult = { code: 1, stdout: "", stderr: "npm error code E404\nnpm error 404 Not Found\n" };
+
+async function upgrade(world: FakeWorld, { args = [], registry = published("9.0.0") }: Options = {}): Promise<Run> {
+  const out: string[] = [];
+  const err: string[] = [];
+  const npm: string[] = [];
+  const io: UpgradeIo = {
+    platform: "linux", // only the support check and the npm command read it
+    arch: "x64",
+    env: {},
+    out: (line) => out.push(line),
+    err: (line) => err.push(line),
+    createContext: ({ print, progress }) => Promise.resolve({ ...world.ctx, print, progress }),
+    exec: (program, words) => {
+      npm.push([program, ...words].join(" "));
+      return Promise.resolve(registry);
+    },
+    inherit: (program, words) => {
+      npm.push(`inherit ${[program, ...words].join(" ")}`);
+      return Promise.resolve(7);
+    },
+  };
+  const code = await runUpgrade(args, io);
+  return { code, out: out.join("\n"), err: err.join("\n"), npm };
+}
+
+describe("facta upgrade", () => {
+  const makeWorld = useWorlds();
+
+  /** A home set up with this version and, unless asked not to, its service running. */
+  async function setUp({ service = true } = {}): Promise<FakeWorld> {
+    const world = await makeWorld();
+    const ctx = { ...world.ctx, installService: service };
+    for (const name of ["home", "version", "launchers", "current", "service"]) await runStep(name, ctx);
+    world.fake.service.calls.length = 0;
+    return world;
+  }
+
+  /** The same world running the package of another version. */
+  async function running(world: FakeWorld, version: string): Promise<FakeWorld> {
+    const manifest = join(world.root, "pkg", "node_modules", "@qvan-studio", "facta", "package.json");
+    await writeFile(manifest, JSON.stringify({ name: "@qvan-studio/facta", version, dependencies: { a: "1" } }));
+    return { ...world, ctx: { ...world.ctx, version } };
+  }
+
+  const current = (world: FakeWorld): Promise<string> => readlink(installLayout(world.ctx.paths.home).current);
+
+  it("switches to a newer package, restarts the service and checks the version", async () => {
+    const world = await setUp();
+    const run = await upgrade(await running(world, "9.0.0"));
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(await current(world)).toContain("9.0.0");
+    expect(world.fake.service.calls).toEqual(["restart"]);
+    expect(world.fake.daemonVersion).toBe("9.0.0");
+    expect(world.claudeCalls.some((args) => args[1] === "add")).toBe(true);
+    expect(run.npm).toEqual([]);
+  });
+
+  it("goes back, prints the log path and exits 1 when the new daemon does not come up", async () => {
+    const world = await setUp();
+    world.fake.service.broken = ["9.0.0"];
+    const run = await upgrade(await running(world, "9.0.0"));
+    expect(run.code).toBe(1);
+    expect(run.out).toContain(world.ctx.paths.daemonLog);
+    expect(run.out).toContain(`Switched current back to ${FACTA_VERSION}`);
+    expect(await current(world)).toContain(FACTA_VERSION);
+    expect(world.fake.daemonVersion).toBe(FACTA_VERSION);
+    expect(world.fake.service.calls).toEqual(["restart", "restart"]);
+  });
+
+  it("only asks the daemon to stop when no service is installed, and installs none", async () => {
+    const world = await setUp({ service: false });
+    world.fake.daemonVersion = FACTA_VERSION;
+    const run = await upgrade(await running(world, "9.0.0"));
+    expect(run.code).toBe(0);
+    expect(world.fake.shutdowns).toBe(1);
+    expect(world.fake.service.calls).toEqual([]);
+  });
+
+  it("says when this version is already installed", async () => {
+    const world = await setUp();
+    const run = await upgrade(world);
+    expect(run).toMatchObject({ code: 0, out: `already at ${FACTA_VERSION}` });
+    expect(world.fake.service.calls).toEqual([]);
+  });
+
+  it("refuses to downgrade without --force", async () => {
+    const world = await setUp();
+    const older = await running(world, "0.0.9");
+    const run = await upgrade(older);
+    expect(run).toMatchObject({ code: 2, err: `facta upgrade: refusing to downgrade ${FACTA_VERSION} → 0.0.9; pass --force` });
+    expect(await current(world)).toContain(FACTA_VERSION);
+    expect((await upgrade(older, { args: ["--force"] })).code).toBe(0);
+    expect(await current(world)).toContain("0.0.9");
+  });
+
+  it("asks for init first", async () => {
+    const run = await upgrade(await makeWorld());
+    expect(run.code).toBe(1);
+    expect(run.err).toContain("run npx @qvan-studio/facta init");
+  });
+
+  it("exits 2 on an unknown flag", async () => {
+    expect((await upgrade(await makeWorld(), { args: ["--yes"] })).code).toBe(2);
+  });
+});
+
+describe("facta upgrade run from the installed copy", () => {
+  const makeWorld = useWorlds();
+
+  async function installed(): Promise<FakeWorld> {
+    const world = await makeWorld();
+    for (const name of ["home", "version", "launchers", "current"]) await runStep(name, world.ctx);
+    return { ...world, ctx: { ...world.ctx, entryPath: entryIn(installLayout(world.ctx.paths.home).current) } };
+  }
+
+  it("runs the latest package with npx and returns its exit code", async () => {
+    const run = await upgrade(await installed());
+    expect(run.code).toBe(7);
+    expect(run.npm).toEqual([
+      "npm view @qvan-studio/facta version",
+      "inherit npx --yes @qvan-studio/facta@latest upgrade",
+    ]);
+  });
+
+  it("says when the registry has nothing newer", async () => {
+    const run = await upgrade(await installed(), { registry: published(FACTA_VERSION) });
+    expect(run).toMatchObject({ code: 0, out: `already at ${FACTA_VERSION}` });
+    expect(run.npm).toHaveLength(1);
+  });
+
+  it("says so when the package is not on the registry", async () => {
+    const run = await upgrade(await installed(), { registry: NOT_FOUND });
+    expect(run.code).toBe(1);
+    expect(run.err).toBe("facta upgrade: @qvan-studio/facta is not published to the npm registry yet, so there is nothing to upgrade to");
+    expect(run.npm).toHaveLength(1);
+  });
+
+  it.each([
+    [{ code: 1, stdout: "", stderr: "npm error network made up\n" }, "network made up"],
+    [{ code: null, stdout: "", stderr: "spawn npm ENOENT" }, "ENOENT"],
+    [{ code: 0, stdout: "not a version", stderr: "" }, "no version"],
+  ])("says why the registry could not be asked (%j)", async (registry, message) => {
+    const run = await upgrade(await installed(), { registry });
+    expect(run.code).toBe(1);
+    expect(run.err).toContain(message);
+    expect(run.npm).toHaveLength(1);
+  });
+});

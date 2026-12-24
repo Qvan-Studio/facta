@@ -81,6 +81,7 @@ describe("dependency boundaries", () => {
     ["cli-steps-to-daemon", ["cli-install-steps-and-agents-imports"]],
     ["cli-install-to-ipc", ["cli-install-steps-and-agents-imports"]],
     ["cli-agents-to-other-npm", ["cli-install-steps-and-agents-imports"]],
+    ["cli-service-to-adapter-layer", ["cli-service-imports"]],
     ["cli-helper-to-wire", ["cli-wire-only-from-commands"]],
     ["cli-command-static-wire", ["cli-wire-dynamic-only"]],
     ["cycle", ["no-circular"]],

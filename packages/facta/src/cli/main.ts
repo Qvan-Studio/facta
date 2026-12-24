@@ -14,6 +14,7 @@ const COMMANDS: Readonly<Record<string, () => Promise<CommandModule>>> = {
   init: () => import("./commands/init.ts"),
   mcp: () => import("./commands/mcp.ts"),
   status: () => import("./commands/status.ts"),
+  upgrade: () => import("./commands/upgrade.ts"),
 };
 
 const USAGE = `Usage: facta <command> [options]\n\nCommands: ${Object.keys(COMMANDS).join(", ")}\n`;

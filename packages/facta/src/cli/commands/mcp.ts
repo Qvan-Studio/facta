@@ -37,7 +37,9 @@ export async function run(args: readonly string[]): Promise<number> {
   // The home is only read here: creating it is `facta init`'s and the daemon's job.
   const paths = factaPaths();
   const stopping = new AbortController();
-  const ensure = () => ensureDaemon({ paths, connect: () => connectToDaemon(paths), signal: stopping.signal });
+  // Loaded only when no daemon answers. An installed service starts it; the shim spawns one otherwise.
+  const startService = async (): Promise<boolean> => (await import("../wire.ts")).startInstalledService(paths);
+  const ensure = () => ensureDaemon({ paths, connect: () => connectToDaemon(paths), startService, signal: stopping.signal });
   const link = createDaemonLink({ paths, ensure });
   link.warm();
   serveStdio(() => createFactaMcpServer({ link, agent: parsed.agent, env: process.env, cwd: process.cwd(), ...(debug === undefined ? {} : { debug }) }));

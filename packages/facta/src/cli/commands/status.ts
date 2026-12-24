@@ -41,12 +41,14 @@ export async function run(args: readonly string[]): Promise<number> {
   const err = (text: string): void => void process.stderr.write(`${text}\n`);
   let facts: StatusFacts;
   try {
+    const paths = factaPaths();
     facts = {
-      paths: factaPaths(),
+      paths,
       env: process.env,
       userHome: homedir(),
       platform: process.platform,
       nodePath: await stableNodePath(process.execPath, realpath),
+      service: (await import("../wire.ts")).createServiceFor(paths),
     };
   } catch (error) {
     err(`facta status: ${messageOf(error)}`);
