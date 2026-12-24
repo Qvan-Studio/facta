@@ -38,8 +38,18 @@ the environment only, so it does not land in shell history or `ps`.
 ## Limits
 
 A group holds at most `--max-group-bytes` and 5,000 trust headers; both answer 429
-`quota-exceeded`. `device-remove` and `recovery-rotate` may go 64 KiB and 100 headers over, so a
-full group can still revoke a device. Deleting content frees bytes; nothing frees trust headers.
+`quota-exceeded`. Deleting content frees bytes; nothing frees trust headers.
+
+So that a full group can still revoke a device or be recovered, these alone may go 64 KiB and 100
+headers over:
+
+- a `device-remove` of a currently trusted key;
+- a `recovery-rotate` or a `device-add` signed by the current recovery key;
+- the structure body of any of those;
+- a `key-epoch` after one of them in the same push batch (not one after a `duplicate`).
+
+The `key-epoch`'s own structure body is not covered: on a full group it waits until content is
+deleted. Creating a group does not use the reserve.
 
 An upload over its size cap gets 413 as soon as the relay sees it is too large. The relay then
 reads and discards up to 8 MiB more, for at most 2 seconds, so the answer is not lost to a

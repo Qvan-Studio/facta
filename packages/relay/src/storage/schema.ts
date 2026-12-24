@@ -14,7 +14,8 @@ const INITIAL = `
   CREATE INDEX groups_by_recovery ON groups(recovery_sign_key);
   CREATE TABLE headers (
     sync_group_id TEXT NOT NULL REFERENCES groups, op_id TEXT NOT NULL, device_id TEXT NOT NULL,
-    hlc TEXT NOT NULL, trust_type TEXT, header_json TEXT NOT NULL, received_at_ms INTEGER NOT NULL,
+    hlc TEXT NOT NULL, trust_type TEXT, structure_reserve INTEGER NOT NULL DEFAULT 0 CHECK (structure_reserve IN (0, 1)),
+    header_json TEXT NOT NULL, received_at_ms INTEGER NOT NULL,
     PRIMARY KEY (sync_group_id, op_id)) STRICT;
   CREATE UNIQUE INDEX headers_by_device ON headers(sync_group_id, device_id, hlc);
   CREATE TRIGGER headers_no_update BEFORE UPDATE ON headers BEGIN SELECT RAISE(ABORT, 'append-only'); END;

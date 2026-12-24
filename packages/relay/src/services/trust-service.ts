@@ -18,10 +18,10 @@ import type { SqliteDriver } from "../storage/driver.ts";
 import { getGroup, setRecoveryKey, type GroupRow } from "../storage/repos/groups.ts";
 import { listTrustHeaderJson } from "../storage/repos/headers.ts";
 import { listTrustedKeys, replaceTrustedKeys } from "../storage/repos/trusted-keys.ts";
-import { isRevocation, quotaExceeded } from "./quota.ts";
+import { quotaExceeded, type Authority } from "./quota.ts";
 
 export const MAX_TRUST_HEADERS_PER_GROUP = 5_000;
-/** For device-remove and recovery-rotate only, so a group at the limit can still revoke. */
+/** For the headers that may use the reserve, so a group at the limit can still revoke and recover. */
 export const TRUST_HEADER_RESERVE = 100;
 
 /** Who may act in the group now; undefined when there is no such group. */
@@ -42,8 +42,8 @@ function loadHistory(db: SqliteDriver, group: string): History {
   return { headers, newest: headers.at(-1) };
 }
 
-function assertRoom(history: History, header: OpHeader): void {
-  const limit = MAX_TRUST_HEADERS_PER_GROUP + (isRevocation(header) ? TRUST_HEADER_RESERVE : 0);
+function assertRoom(history: History, header: OpHeader, reserved: boolean): void {
+  const limit = MAX_TRUST_HEADERS_PER_GROUP + (reserved ? TRUST_HEADER_RESERVE : 0);
   if (history.headers.length >= limit) throw quotaExceeded("The group's trust header limit is reached", header.opId);
 }
 
@@ -56,11 +56,9 @@ function nextAccess(row: GroupRow, access: TrustAccess, history: History, header
 }
 
 /** One push batch's view of the group's trust. It lives inside the push transaction. */
-export interface BatchTrust {
-  recoveryKey(): string;
-  isTrusted(key: string): boolean;
-  /** Call for each new trust header, before it is stored. */
-  apply(header: OpHeader): void;
+export interface BatchTrust extends Authority {
+  /** Call for each new trust header, before it is stored. `reserved`: it may go over the limit. */
+  apply(header: OpHeader, reserved: boolean): void;
   /** Writes the list, once, if any trust header was applied. */
   save(): void;
 }
@@ -73,9 +71,9 @@ export function openBatchTrust(db: SqliteDriver, group: string): BatchTrust {
   return {
     recoveryKey: () => access.recoveryKey,
     isTrusted: (key) => access.trusted.has(key),
-    apply(header) {
+    apply(header, reserved) {
       history ??= loadHistory(db, group);
-      assertRoom(history, header);
+      assertRoom(history, header, reserved);
       const next = nextAccess(row, access, history, header);
       if (next === undefined) {
         throw new RelayError("forbidden", "The signer of this trust op is not authorized", { opId: header.opId });

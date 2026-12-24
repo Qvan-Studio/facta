@@ -4,12 +4,25 @@ import { getGroup } from "../storage/repos/groups.ts";
 import type { PushDeps } from "./context.ts";
 
 const QUOTA_RETRY_SECONDS = 3600;
-/** Bytes above the quota that only device-remove and recovery-rotate headers may use. */
+/** Bytes above the quota for revoking a device or recovering the group, and nothing else. */
 export const QUOTA_RESERVE_BYTES = 65_536;
 
-/** The ops that take authority away: a full group must still accept them. */
-export const isRevocation = (header: OpHeader): boolean =>
-  header.trustType === "device-remove" || header.trustType === "recovery-rotate";
+/** The keys that hold authority in the group just before a header is applied. */
+export interface Authority {
+  recoveryKey(): string;
+  isTrusted(key: string): boolean;
+}
+
+/**
+ * The ops a full group must still accept: removing a trusted device, and a recovery-rotate or a
+ * device-add signed by the current recovery key. Such an op may use the reserve, and so may its
+ * structure body and a key-epoch after it in the same push batch.
+ */
+export function opensReserve({ trustType, subjectKey, signerKey }: OpHeader, authority: Authority): boolean {
+  if (trustType === "device-remove") return subjectKey !== undefined && authority.isTrusted(subjectKey);
+  const byRecovery = trustType === "recovery-rotate" || trustType === "device-add";
+  return byRecovery && signerKey === authority.recoveryKey();
+}
 
 export const quotaExceeded = (message: string, opId?: string): RelayError =>
   new RelayError("quota-exceeded", message, {

@@ -3,9 +3,10 @@ import { canonicalize, type OpHeader } from "@qvan-studio/facta-protocol";
 import { afterEach } from "vitest";
 import { pushHeaders } from "../../src/services/header-service.ts";
 import { insertGroup } from "../../src/storage/repos/groups.ts";
+import { insertHeader } from "../../src/storage/repos/headers.ts";
 import type { SqliteDriver } from "../../src/storage/driver.ts";
 import { openRelayDatabase } from "../../src/storage/schema.ts";
-import { groupId, makeGenesis, makeHeader, testKey } from "./signer.ts";
+import { groupId, hlcAt, makeGenesis, makeHeader, opId, testKey } from "./signer.ts";
 import { tempDir } from "./test-relay.ts";
 
 const opened: SqliteDriver[] = [];
@@ -37,4 +38,17 @@ export async function serviceGroup(wrap: (db: SqliteDriver) => SqliteDriver = (d
   };
   group.push([makeHeader({ group: GROUP, n: 1, author: deviceA, signer: recovery, trustType: "device-add", subject: deviceA.publicKey })]);
   return group;
+}
+
+/** Stores `count` more trust headers directly, skipping their signing. */
+export function fill({ db }: Pick<ServiceGroup, "db">, count: number): void {
+  const template = makeHeader({ group: GROUP, n: 2, author: deviceA, trustType: "key-epoch" });
+  db.exec("BEGIN");
+  for (let i = 0; i < count; i++) {
+    const header = { ...template, opId: opId(100 + i), hlc: hlcAt(2_000 + i) };
+    const { opId: id, deviceId, hlc } = header;
+    const json = canonicalize(header);
+    insertHeader(db, { group: GROUP, opId: id, deviceId, hlc, trustType: "key-epoch", structureReserve: false, json, receivedAtMs: 0 });
+  }
+  db.exec("COMMIT");
 }

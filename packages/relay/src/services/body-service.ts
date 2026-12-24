@@ -9,9 +9,9 @@ import type { BlobName } from "../storage/blob-files.ts";
 import { transaction, type SqliteDriver } from "../storage/driver.ts";
 import { getBodyRow, insertBodyRow, markBodyGone } from "../storage/repos/bodies.ts";
 import { addBytesUsed } from "../storage/repos/groups.ts";
-import { getHeaderJson } from "../storage/repos/headers.ts";
+import { getHeaderJson, hasStructureReserve } from "../storage/repos/headers.ts";
 import type { RelayContext } from "./context.ts";
-import { assertWithinQuota } from "./quota.ts";
+import { assertWithinQuota, QUOTA_RESERVE_BYTES, type Write } from "./quota.ts";
 
 const gone = (): RelayError => new RelayError("gone", "This body was deleted");
 
@@ -30,6 +30,12 @@ function alreadyStored(db: SqliteDriver, name: BlobName): boolean {
   return row !== undefined;
 }
 
+/** Only the structure of an op that opened the reserve may go over the quota. */
+function bodyWrite(db: SqliteDriver, { group, opId, part }: BlobName, bytes: number): Write {
+  const reserved = part === "structure" && hasStructureReserve(db, group, opId);
+  return { bytes, reserve: reserved ? QUOTA_RESERVE_BYTES : 0 };
+}
+
 export async function putBody(context: RelayContext, name: BlobName, bytes: Uint8Array): Promise<{ stored: boolean }> {
   const { db, blobs } = context;
   const header = findHeader(db, name.group, name.opId);
@@ -37,13 +43,14 @@ export async function putBody(context: RelayContext, name: BlobName, bytes: Uint
   const sha256 = bodySha256(bytes);
   if (sha256 !== hashOf(header, name.part)) throw new RelayError("hash-mismatch", "The body does not match its header");
   if (alreadyStored(db, name)) return { stored: false };
-  assertWithinQuota(context, name.group, { bytes: bytes.length });
+  const write = bodyWrite(db, name, bytes.length);
+  assertWithinQuota(context, name.group, write);
   const temp = await blobs.writeTemp(bytes);
   try {
     // Checked again: another upload or a delete may have run while the file was written.
     return transaction(db, () => {
       if (alreadyStored(db, name)) return { stored: false };
-      assertWithinQuota(context, name.group, { bytes: bytes.length });
+      assertWithinQuota(context, name.group, write);
       blobs.publish(temp, name);
       insertBodyRow(db, name, { state: "present", sha256, size: bytes.length });
       addBytesUsed(db, name.group, bytes.length);

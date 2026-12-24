@@ -607,9 +607,20 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   is its own `deviceId` and that id is new to the group: not trusted and with no stored header
   (device reset). Otherwise one trusted device could push a far-future `hlc` under another's id
   and block it for good.
-- **Limits that leave room to revoke.** A group holds at most 5,000 trust headers and its storage
-  quota. `device-remove` and `recovery-rotate` alone may go over, by a fixed reserve (100 headers,
-  64 KiB), so a full group can still revoke. A trusted device can use the reserve up too.
+- **Limits that leave room to revoke and recover.** A group holds at most 5,000 trust headers and
+  its storage quota. Both have a fixed reserve above them (100 headers, 64 KiB) that covers exactly:
+  - a `device-remove` whose subject is a currently trusted key;
+  - a `recovery-rotate` signed by the current recovery key;
+  - a `device-add` signed by the current recovery key;
+  - the structure body of any of those three, once its header is stored;
+  - a `key-epoch` that comes after one of the three in the same push batch. A header that was
+    already stored (`duplicate`) does not count.
+
+  So a full group can still revoke a device, and a user who lost every device can enroll a new one,
+  which can then free space with `deleteBodies`. A client must push a revocation and its
+  `key-epoch` in one batch. The reserve does not cover the `key-epoch`'s own structure body (the
+  wrapped epoch keys): on a full group it gets 429 until content is deleted. Group creation does
+  not use the reserve. A trusted device can use the reserve up too.
 - **Order per device.** A new header's `hlc` must be greater than the newest stored `hlc` of its
   `deviceId`, so a frontier pull never misses a header behind the frontier. A batch is all or
   nothing.

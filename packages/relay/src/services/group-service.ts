@@ -64,7 +64,8 @@ export function createGroup(context: RelayContext, input: CreateGroupInput): Cre
       recoveryKey: genesis.recoverySignKey,
       createdAtMs: context.now(),
     });
-    applyHeaders(context, { group: syncGroupId, signer: input.signer, headers });
+    // No reserve: it is for a full group to revoke or recover, not for a new one to start over quota.
+    applyHeaders(context, { group: syncGroupId, signer: input.signer, headers }, 0);
     return { syncGroupId };
   });
 }

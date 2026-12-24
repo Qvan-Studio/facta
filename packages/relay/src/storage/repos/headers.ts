@@ -6,18 +6,22 @@ export interface NewHeader {
   readonly deviceId: string;
   readonly hlc: string;
   readonly trustType: string | null;
+  /** Its structure body may go over the storage quota. */
+  readonly structureReserve: boolean;
   readonly json: string; // canonicalize(header)
   readonly receivedAtMs: number;
 }
 
 export function insertHeader(db: SqliteDriver, h: NewHeader): void {
   db.run(
-    "INSERT INTO headers (sync_group_id, op_id, device_id, hlc, trust_type, header_json, received_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    `INSERT INTO headers (sync_group_id, op_id, device_id, hlc, trust_type, structure_reserve, header_json, received_at_ms)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     h.group,
     h.opId,
     h.deviceId,
     h.hlc,
     h.trustType,
+    h.structureReserve ? 1 : 0,
     h.json,
     h.receivedAtMs,
   );
@@ -26,6 +30,15 @@ export function insertHeader(db: SqliteDriver, h: NewHeader): void {
 export function getHeaderJson(db: SqliteDriver, group: string, opId: string): string | undefined {
   return db.get<{ json: string }>("SELECT header_json AS json FROM headers WHERE sync_group_id = ? AND op_id = ?", group, opId)
     ?.json;
+}
+
+export function hasStructureReserve(db: SqliteDriver, group: string, opId: string): boolean {
+  const row = db.get<{ reserve: number }>(
+    "SELECT structure_reserve AS reserve FROM headers WHERE sync_group_id = ? AND op_id = ?",
+    group,
+    opId,
+  );
+  return row?.reserve === 1;
 }
 
 export function newestHlc(db: SqliteDriver, group: string, deviceId: string): string | null {

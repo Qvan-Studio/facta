@@ -17,7 +17,7 @@ import { transaction, type SqliteDriver } from "../storage/driver.ts";
 import { addBytesUsed } from "../storage/repos/groups.ts";
 import { getHeaderJson, insertHeader, listDeviceIds, listHeaderJsonAfter, newestHlc } from "../storage/repos/headers.ts";
 import type { PushDeps } from "./context.ts";
-import { assertWithinQuota, isRevocation, QUOTA_RESERVE_BYTES } from "./quota.ts";
+import { assertWithinQuota, opensReserve, QUOTA_RESERVE_BYTES } from "./quota.ts";
 import { openBatchTrust, type BatchTrust } from "./trust-service.ts";
 
 export interface PushInput {
@@ -50,38 +50,55 @@ function checkAuthor(trust: BatchTrust, header: OpHeader, newest: string | null)
   throw new RelayError("forbidden", "This signer may not write under that device id", { opId });
 }
 
-/** True when the header is new and stored, false when it was already there. */
-function pushOne(deps: PushDeps, input: PushInput, header: OpHeader, trust: BatchTrust): boolean {
+interface Batch {
+  readonly trust: BatchTrust;
+  /** An op stored earlier in this batch opened the reserve, so a key-epoch may use it too. */
+  readonly reserveOpen: boolean;
+  /** How far over the quota a reserved header may go. */
+  readonly reserveBytes: number;
+}
+
+type Outcome = "duplicate" | "stored" | "opened-reserve";
+
+function pushOne(deps: PushDeps, input: PushInput, header: OpHeader, batch: Batch): Outcome {
+  const { trust, reserveOpen, reserveBytes } = batch;
   const { db } = deps;
   const { group } = input;
   const { opId, deviceId, hlc } = header;
   checkOrigin(input, header);
   const json = canonicalize(header);
   const known = getHeaderJson(db, group, opId);
-  if (known === json) return false;
+  if (known === json) return "duplicate";
   if (known !== undefined) throw new RelayError("conflict", "Another header has this opId", { opId });
   const newest = newestHlc(db, group, deviceId);
   checkAuthor(trust, header, newest);
   if (newest !== null && hlc <= newest) {
     throw new RelayError("out-of-order", "The hlc is not newer than the device's latest", { opId });
   }
-  if (header.trustType !== undefined) trust.apply(header);
+  const opens = opensReserve(header, trust); // asked before apply changes who is trusted
+  const reserved = opens || (reserveOpen && header.trustType === "key-epoch");
+  if (header.trustType !== undefined) trust.apply(header, reserved);
   else if (!trust.isTrusted(deviceId)) {
     throw new RelayError("forbidden", "The author is not a trusted device", { opId });
   }
-  const reserve = isRevocation(header) ? QUOTA_RESERVE_BYTES : 0;
-  assertWithinQuota(deps, group, { bytes: json.length, opId, reserve });
-  insertHeader(db, { group, opId, deviceId, hlc, trustType: header.trustType ?? null, json, receivedAtMs: deps.now() });
+  assertWithinQuota(deps, group, { bytes: json.length, opId, reserve: reserved ? reserveBytes : 0 });
+  const row = { group, opId, deviceId, hlc, trustType: header.trustType ?? null, structureReserve: opens };
+  insertHeader(db, { ...row, json, receivedAtMs: deps.now() });
   addBytesUsed(db, group, json.length); // canonical header JSON is ASCII: characters are bytes
-  return true;
+  return opens ? "opened-reserve" : "stored";
 }
 
 /** The push rules without a transaction, for a caller that already holds one. */
-export function applyHeaders(deps: PushDeps, input: PushInput): PushHeadersResponse {
+export function applyHeaders(deps: PushDeps, input: PushInput, reserveBytes = QUOTA_RESERVE_BYTES): PushHeadersResponse {
   const accepted: string[] = [];
   const duplicate: string[] = [];
   const trust = openBatchTrust(deps.db, input.group);
-  for (const header of input.headers) (pushOne(deps, input, header, trust) ? accepted : duplicate).push(header.opId);
+  let reserveOpen = false;
+  for (const header of input.headers) {
+    const outcome = pushOne(deps, input, header, { trust, reserveOpen, reserveBytes });
+    reserveOpen ||= outcome === "opened-reserve";
+    (outcome === "duplicate" ? duplicate : accepted).push(header.opId);
+  }
   trust.save();
   return { accepted, duplicate };
 }

@@ -1,13 +1,11 @@
 /* What a batch of trust headers costs, and how many a group may hold. */
-import { canonicalize } from "@qvan-studio/facta-protocol";
 import { describe, expect, it } from "vitest";
 import { QUOTA_RESERVE_BYTES } from "../src/services/quota.ts";
 import { MAX_TRUST_HEADERS_PER_GROUP, TRUST_HEADER_RESERVE } from "../src/services/trust-service.ts";
 import type { SqliteDriver } from "../src/storage/driver.ts";
-import { insertHeader } from "../src/storage/repos/headers.ts";
 import { listTrustedKeys } from "../src/storage/repos/trusted-keys.ts";
-import { GROUP, deviceA, recovery, serviceGroup, type ServiceGroup } from "./helpers/service.ts";
-import { hlcAt, makeHeader, opId, testKey } from "./helpers/signer.ts";
+import { GROUP, deviceA, fill, recovery, serviceGroup } from "./helpers/service.ts";
+import { hlcAt, makeHeader, testKey } from "./helpers/signer.ts";
 
 const b = testKey("deviceB");
 const epoch = (n: number, hlc?: string) =>
@@ -17,7 +15,7 @@ const addB = (n: number) =>
 const removeB = (n: number) =>
   makeHeader({ group: GROUP, n, author: deviceA, trustType: "device-remove", subject: b.publicKey });
 const rotate = (n: number) =>
-  makeHeader({ group: GROUP, n, author: deviceA, trustType: "recovery-rotate", subject: testKey("recovery2").publicKey });
+  makeHeader({ group: GROUP, n, author: deviceA, signer: recovery, trustType: "recovery-rotate", subject: testKey("recovery2").publicKey });
 
 describe("a batch of trust headers", () => {
   it("reads the stored trust headers and writes the trust list once", async () => {
@@ -54,18 +52,6 @@ describe("a header that is late only within its own batch", () => {
   });
 });
 
-/** Stores `count` trust headers directly (with op 1 there are count + 1), skipping their signing. */
-function fill(group: ServiceGroup, count: number): void {
-  const template = epoch(2);
-  group.db.exec("BEGIN");
-  for (let i = 0; i < count; i++) {
-    const header = { ...template, opId: opId(100 + i), hlc: hlcAt(2_000 + i) };
-    const json = canonicalize(header);
-    insertHeader(group.db, { group: GROUP, opId: header.opId, deviceId: header.deviceId, hlc: header.hlc, trustType: "key-epoch", json, receivedAtMs: 0 });
-  }
-  group.db.exec("COMMIT");
-}
-
 const LIMIT_ERROR = expect.objectContaining({ code: "quota-exceeded", message: "The group's trust header limit is reached" });
 
 describe("the trust header limit", () => {
@@ -82,7 +68,8 @@ describe("the trust header limit", () => {
 
   it("bounds the reserve too", async () => {
     const group = await serviceGroup();
-    fill(group, MAX_TRUST_HEADERS_PER_GROUP + TRUST_HEADER_RESERVE - 1);
+    group.push([addB(2)]);
+    fill(group, MAX_TRUST_HEADERS_PER_GROUP + TRUST_HEADER_RESERVE - 2);
     expect(() => group.push([removeB(9_000)])).toThrow(LIMIT_ERROR);
   });
 });
