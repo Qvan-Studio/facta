@@ -70,12 +70,15 @@ describe("startExtractionWorker", () => {
 
   it("deletes old records again every 24 hours", async () => {
     const { queue, deps, add, stop } = setup();
-    await add(1);
+    // Finished almost 30 days ago, so it expires an hour after the worker starts. Waiting the 30 days out
+    // here would take about 89,000 idle ticks, too slow for a busy machine.
+    await add(1, T0 - 40 * DAY);
+    await queue.claimNext(T0);
+    await queue.complete(id(1), { entriesDone: 0, factsSaved: 0, skipReason: null, now: T0 - 30 * DAY + 3_600_000 });
     const worker = startExtractionWorker(deps, stop.signal);
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(30 * DAY - 1000);
+    await vi.advanceTimersByTimeAsync(DAY - 1000);
     expect((await queue.counts(0)).done).toBe(1);
-    await vi.advanceTimersByTimeAsync(DAY + 60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect((await queue.counts(0)).done).toBe(0);
     stop.abort();
     await worker.done;
