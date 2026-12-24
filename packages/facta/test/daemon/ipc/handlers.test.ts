@@ -50,6 +50,7 @@ function spyServices(): { services: MemoryService; calls: Calls } {
 function spySync(calls: string[] = []) {
   const run = { pushed: 1, pulled: 2, held: 0, rejected: 0, conflicts: 0 };
   return {
+    addDevice: () => (calls.push("addDevice"), Promise.resolve(ID)),
     push: () => (calls.push("push"), Promise.resolve(run)),
     pull: (dryRun: boolean) => (calls.push(dryRun ? "preview" : "pull"), Promise.resolve(run)),
     run: (resync: boolean) => (calls.push(resync ? "resync" : "run"), Promise.resolve(run)),

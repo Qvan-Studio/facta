@@ -11,9 +11,12 @@ type CommandModule = { run(args: readonly string[]): Promise<number> };
 
 const COMMANDS: Readonly<Record<string, () => Promise<CommandModule>>> = {
   daemon: () => import("./commands/daemon.ts"),
+  device: () => import("./commands/device.ts"),
   hook: () => import("./commands/hook.ts"),
   init: () => import("./commands/init.ts"),
+  join: () => import("./commands/join.ts"),
   mcp: () => import("./commands/mcp.ts"),
+  pair: () => import("./commands/pair.ts"),
   pull: () => import("./commands/pull.ts"),
   push: () => import("./commands/push.ts"),
   relay: () => import("./commands/relay.ts"),

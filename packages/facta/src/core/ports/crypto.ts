@@ -1,4 +1,5 @@
 import type { GroupGenesis, OpHeader, UnsignedOpHeader } from "@qvan-studio/facta-protocol";
+import type { PairingCrypto } from "./pairing.ts";
 
 /*
  * The Crypto port: every key, byte format and signature of sync lives behind it
@@ -132,6 +133,13 @@ export interface Crypto {
   pendingBootstrap(): SealedBootstrap | null;
   /** Called by #32 after registration. */
   clearBootstrap(): Promise<void>;
+  /**
+   * The joiner side (#36): drops the recovery keys, epochs and bootstrap of an identity no relay
+   * has seen; the device keys stay. No-op without recovery keys; throws `group-exists` once
+   * registered.
+   */
+  abandonUnregisteredGroup(): Promise<void>;
+  readonly pairing: PairingCrypto;
 
   readonly recovery: {
     generatePhrase(): string;

@@ -25,6 +25,7 @@ const daemonFor = (on: Device, transport: Transport = on.transport): DaemonSync 
   createDaemonSync({
     store: on.store,
     crypto: on.crypto,
+    endJoinPause: async () => undefined,
     reopenKeys: async () => on.crypto,
     clock: on.clock,
     device: { deviceId: on.deviceId, syncGroupId: on.syncGroupId() },

@@ -198,6 +198,11 @@ export const METHODS = {
       extraction: ExtractionStatusSchema.optional(),
     }),
   },
+  /** `facta pair`: the daemon stamps and commits the DeviceAdd, so one clock orders this device's ops. */
+  "sync.addDevice": {
+    params: z.strictObject({ key: z.string().max(64), kemPublicKey: z.string().max(2048), name: z.string().max(64) }),
+    result: z.strictObject({ opId: z.string() }),
+  },
   "sync.push": { params: NoParamsSchema, result: SyncRunSchema },
   "sync.pull": { params: z.strictObject({ dryRun: z.boolean().optional() }), result: SyncPreviewSchema },
   "sync.run": { params: z.strictObject({ resync: z.boolean().optional() }), result: SyncRunSchema },

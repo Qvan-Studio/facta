@@ -2,6 +2,7 @@ import { b64uEncode, verifyEd25519, verifyHeaderSignature } from "@qvan-studio/f
 import { CryptoError, type Crypto, type GroupKeys } from "../../core/ports/crypto.ts";
 import { epochOps } from "./epochs.ts";
 import { createKeyRing, type KeyRing } from "./key-ring.ts";
+import { createPairingCrypto } from "./pairing.ts";
 import { sha256Bytes } from "./primitives.ts";
 import { createRecoverySession, deriveRecoveryKeys, generatePhrase, isValidPhrase } from "./recovery.ts";
 import { openPart, sealClearPart, sealPart } from "./seal.ts";
@@ -80,6 +81,7 @@ export function createNobleCrypto(opts: NobleCryptoOptions): Crypto {
     ...identityOps(ring, now),
     ...bodyOps(ring),
     ...epochs,
+    pairing: createPairingCrypto(ring),
     recovery: {
       generatePhrase,
       isValidPhrase,

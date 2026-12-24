@@ -19,7 +19,14 @@ import type { SnapshotLogEvent } from "../snapshot/types.ts";
  */
 
 export interface SyncLogEvent {
-  readonly event: "rejected" | "held" | "push-conflict" | "push-skipped" | "upload-gone" | SnapshotLogEvent["event"];
+  readonly event:
+    | "rejected"
+    | "held"
+    | "push-conflict"
+    | "push-skipped"
+    | "upload-gone"
+    | "bad-epoch-key"
+    | SnapshotLogEvent["event"];
   readonly opId?: OpId;
   readonly deviceId?: string;
   readonly why?: string; // a code: a reject reason, a hold kind

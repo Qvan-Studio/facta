@@ -11,6 +11,7 @@ import {
   type TransportErrorKind,
 } from "../../core/ports/index.ts";
 import type { Frontier } from "../../core/op/types.ts";
+import { createMemoryPairing } from "./pairing.ts";
 
 /*
  * A relay in memory, for tests. It keeps the relay's storage semantics (insert-or-ignore on opId,
@@ -107,6 +108,7 @@ function getSnapshot(group: Group, id: string): Uint8Array {
 interface State {
   readonly groups: Map<string, Group>;
   readonly failures: Map<keyof Transport, Error>;
+  readonly pairing: Transport["pairing"];
 }
 
 function createGroup({ groups }: State, { genesis, headers }: CreateGroupRequest): "created" | "exists" {
@@ -131,6 +133,7 @@ function transportOf(state: State, syncGroupId: string): Transport {
       return run(group);
     });
   return {
+    pairing: state.pairing,
     createGroup: (request) => call("createGroup", () => createGroup(state, request)),
     pushHeaders: (headers) => inGroup("pushHeaders", (g) => addHeaders(g, headers)),
     pullHeaders: (since, limit) => inGroup("pullHeaders", (g) => page(g, since, limit)),
@@ -143,8 +146,8 @@ function transportOf(state: State, syncGroupId: string): Transport {
   };
 }
 
-export function createMemoryRelay(): MemoryRelay {
-  const state: State = { groups: new Map(), failures: new Map() };
+export function createMemoryRelay({ now = Date.now }: { readonly now?: () => number } = {}): MemoryRelay {
+  const state: State = { groups: new Map(), failures: new Map(), pairing: createMemoryPairing(now) };
   const eachWith = (opId: string, run: (group: Group, header: OpHeader) => void): void => {
     for (const group of state.groups.values()) {
       const header = group.headers.get(opId);

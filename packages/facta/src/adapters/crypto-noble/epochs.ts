@@ -16,7 +16,7 @@ const GroupKeysSchema = z.object({
 
 type Epochs = Pick<
   Crypto,
-  "epochIds" | "currentEpochId" | "createEpoch" | "setCurrentEpoch" | "wrapKey" | "unwrapKey" | "adoptGroup"
+  "epochIds" | "currentEpochId" | "createEpoch" | "setCurrentEpoch" | "wrapKey" | "unwrapKey" | "adoptGroup" | "abandonUnregisteredGroup"
 > & { unwrapWith(epochId: string, wrapped: string, kemSeed: Uint8Array): void };
 
 const unknownEpoch = (): CryptoError => new CryptoError("unknown-epoch", "no key for that epoch");
@@ -50,6 +50,17 @@ function adopt(ring: KeyRing, group: GroupKeys, currentEpochId: string): void {
   });
 }
 
+/** The key file as `beginIdentity` found it, with the device keys and syncGroupId kept. */
+function abandon(ring: KeyRing): void {
+  ring.update(({ doc, state }) => {
+    if (state.recovery === null) return null;
+    if (state.bootstrap === null) throw new CryptoError("group-exists", "this device is already in a sync group");
+    const { bootstrap: _, epochs: __, currentEpochId: ___, ...rest } = doc;
+    const { recovery: ____, ...group } = doc.group;
+    return { ...rest, group } as typeof doc;
+  });
+}
+
 export function epochOps(ring: KeyRing, now: () => number): Epochs {
   const unwrapWith = unwrapper(ring, now);
   return {
@@ -76,6 +87,9 @@ export function epochOps(ring: KeyRing, now: () => number): Epochs {
     },
     async unwrapKey(epochId, wrapped) {
       unwrapWith(epochId, wrapped, ring.state().kem.seed);
+    },
+    async abandonUnregisteredGroup() {
+      abandon(ring);
     },
     async adoptGroup(group, currentEpochId) {
       adopt(ring, group, currentEpochId);

@@ -38,6 +38,7 @@ function guardTx(tx: StoreTx, isOpen: () => boolean): StoreTx {
       forComponent: guard(tx.ops.forComponent),
       dropBody: guard(tx.ops.dropBody),
       restoreBody: guard(tx.ops.restoreBody),
+      discardUnpushed: guard(tx.ops.discardUnpushed),
     },
     memories: { replaceComponent: guard(tx.memories.replaceComponent) },
     sync: {

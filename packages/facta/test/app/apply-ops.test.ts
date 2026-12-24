@@ -43,6 +43,7 @@ function fakeTx(preloaded: readonly Op[] = []): FakeTx {
         calls.push(["dropBody", opId]);
       },
       restoreBody: () => false,
+      discardUnpushed: () => undefined, // applyOpsInTx never discards
     },
     memories: {
       replaceComponent: (state) => {

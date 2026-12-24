@@ -603,7 +603,8 @@ that sync. Prune works from synced signals instead.
   revive an expired memory or replace the history setting, and dropped content never comes back. A
   pull clears the mark in the transaction that applies a page, and sets it again, with the time,
   when it reaches the last one. What a snapshot brings clears the mark in the same way, and only the
-  pull that follows it can set it. The age is what stops a device that is offline, or whose pulls fail
+  pull that follows it can set it. While a join waits for its check, the daemon cleans nothing,
+  however far the log was pulled. The age is what stops a device that is offline, or whose pulls fail
   before the first page, from cleaning on an old log; a time ahead of the clock counts as too old,
   so a clock that was set back waits for the next pull. Delete requests that only an `Expire`
   justifies wait by the same rule. Every transaction that emits, trims or drops asks again, and a
@@ -829,7 +830,9 @@ commit as pulled ones, which `app/sync` passes in: `app/snapshot` never imports 
 ### The sync loop
 
 The daemon runs the client; the CLI only asks it (`facta push`, `pull`, `sync`, `status`) over the
-socket, so two processes never write the database. `config.json` holds `relay: {url}` (set by
+socket, so two processes never push. `facta pair` and `facta join` are the exception to "the CLI
+only asks": they write the `DeviceAdd`, or drop an unregistered bootstrap, themselves, and still
+leave every push and pull to the daemon when one runs. `config.json` holds `relay: {url}` (set by
 `facta init --relay`) and `sync: {mode, intervalSeconds}` (`auto` and 30 by default; 1 to 86400).
 The daemon reads it again on every `sync.*` request and before every cycle it starts on its own,
 so switching to manual or removing the relay stops the next one; an invalid file keeps the earlier
@@ -862,7 +865,8 @@ settings. A key file that could not be read when the daemon started is tried aga
   is not supported: the sync client sends nothing to another origin, whatever `config.json` says,
   and `init --relay` refuses it. Until a group is registered a mistyped URL can be corrected. A
   group registered before the origin was stored is checked with the relay (one signed pull), and
-  the origin is stored only once it answers.
+  the origin is stored only once it answers. `facta join` stores it as it takes up the group, and
+  discarding the device's own group clears it.
 
 ### Relay data per sync group
 
@@ -966,6 +970,73 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
     `DeviceAdd{newKey}` and sends every epoch key it holds, wrapped to the new device's
     key-agreement key. The new device can therefore read memories written before earlier
     revocations.
+- **The pairing messages.** `A` runs `pair`, `J` runs `join`; each writes one mailbox slot at a
+  time and polls for the other's, every second, until the mailbox's 10 minutes are over.
+  1. J: `j-commit`, `sha256(JCS({kemPublicKey, nonce}))` of its ephemeral X-Wing key. A taken slot
+     means someone else answered first, and J stops.
+  2. A: `a-reveal`, a random nonce. J: `j-reveal`, the key and its nonce. A checks the commitment
+     in constant time.
+  3. A: `a-encap`, the X-Wing ciphertext. Both hash the transcript
+     `{v, mailboxId, commitment, nonceA, kemPublicKey, nonceJ, cipherText}`; the six digits and the
+     session key come from that hash (HKDF labels `facta/pair/sas/v1` and `facta/pair/key/v1`,
+     frozen by a test vector).
+  4. J, once its user said the digits match: `j-identity`, its device id, long-term KEM key and
+     name, sealed with the session key.
+  5. A, once its user said so too: emits and pushes the `DeviceAdd`, then writes `a-grant`, sealed
+     and signed with its device key: group id, recovery public keys and every epoch key it holds,
+     wrapped to J.
+  6. J checks the signature, takes up the group, pulls, and checks that the named `DeviceAdd` adds
+     it and that the trust replay accepts its signer. A pull that fails for a passing reason is
+     tried again a few times. Until the check passes, sync is in manual mode and `config.json`
+     holds `sync.pendingJoin` (the `DeviceAdd` to look for and the mode to go back to), so a join
+     that failed there or was killed is not forgotten: `facta status` says how to go on. Until
+     then nothing is pushed, by the daemon or by a command: `push` is refused, and `sync` pulls
+     and checks first, so a relay that refuses the push cannot stand in the way of the check.
+     Every pull that writes repeats the check, a pass restores the mode, and a failed check is an
+     error of the command that pulled (`facta join` itself exits 1). A join killed before J took
+     up the group has to be run again; until then J syncs nothing, so that it does not register
+     its own group on the new relay.
+
+  **Open problem, to be fixed before release.** The order above does not stop a relay in the
+  middle. A's `a-encap` is part of what the six digits come from, is sent after A has seen J's last
+  value, and nothing commits to it, so an attacker playing A towards J can try ciphertexts until
+  J's digits equal A's. The short string must not be relied on against an active relay until the
+  order of the messages is changed.
+
+  **What can still stop it.** A looks for J's abort after opening the identity, and again for J's
+  abort, its own interrupt and the mailbox's remaining life (at least 30 seconds) just before the
+  `DeviceAdd` is committed. The grant is built and its size checked before that too. After it, an
+  interrupt or the deadline no longer stops the grant. The push and the write of `a-grant` are
+  each tried a few times over errors that may pass, while the mailbox lives; a write whose answer
+  was lost is settled by reading the slot back. If the push still fails, A says that the device
+  was added but received no keys, and if the grant does, that it may not have received them;
+  pairing it again gives it them.
+
+  **One clock.** Device-trust ops are stamped by the process that stamps the device's other ops:
+  the daemon when one runs (`sync.addDevice` on its socket), else the command itself, after every
+  op in its store. Two clocks could give two ops one HLC, and the relay refuses the second for
+  good.
+
+  Either side can end it with its abort slot. A new device that made its own group with `init` and
+  never registered it is asked to discard it; it is discarded only once a verified grant arrived.
+  From the user's yes until the pairing ends, `sync.pendingJoin` (no `DeviceAdd` id yet) keeps
+  every process from registering that group: `join` waits for its daemon to answer, so a
+  registration already running is over, and looks again just before `j-identity`. A device without
+  a group of its own saves the same pause just before `j-identity`.
+
+  **A pairing that ends early.** Until `j-identity` has left, the earlier relay and sync settings
+  come back. From then on A may already have added J, so the pause stays, also when the write's
+  answer was lost and when A then said that the digits differ. `join` says to run `facta pair` and
+  `facta join` again, and how to give up instead: in `config.json`, set `sync.mode` to the value of
+  `sync.pendingJoin.resume`, remove `sync.pendingJoin`, and put `relay` back. A killed `join`
+  leaves the same state, and `facta status` says the same. A device A already added stays in the
+  group's list, because removing one is not built yet. A registered one is refused, also one whose
+  registration was cut short after the relay had the group. The grant must fit one 64 KiB slot,
+  which holds roughly 28 epochs: a group with more cannot pair yet.
+- **Epoch intake.** After each pulled page, a device unwraps the epoch keys addressed to it. The
+  current epoch is the one introduced last (by the first authorized `KeyEpoch` naming it) among
+  those it holds, so wrapping an old epoch again changes nothing. It does not move away from an
+  epoch no stored op names yet.
 - **Trusted-device list.** Built by replaying `DeviceAdd` and `DeviceRemove` ops, each signed by
   the recovery signing key or an already-trusted device. The list is replayed by the signer named
   in `signerKey`, which may differ from the author `deviceId` on device-trust ops. Their plaintext

@@ -1,0 +1,223 @@
+import { describe, expect, it } from "vitest";
+import { pairJoiner } from "../../src/app/join.ts";
+import type { PairSync } from "../../src/app/pairing-channel.ts";
+import { TransportError, type Crypto, type PairingMailbox, type Transport } from "../../src/core/ports/index.ts";
+import { startGroup } from "./sync/replica.ts";
+import { relaySettings, RELAY_URL, rotate, runPairing, screen, until, usePairingWorld, type Side } from "./pairing-world.ts";
+
+/* Pairing that is interrupted, times out, or meets a relay that fails: who ends up trusted. */
+
+const opIds = async ({ replica }: Side) => (await replica.store.ops.since({}, 1000)).ops.map((op) => op.opId);
+const PAIRED = { status: "paired" };
+
+/** The mailbox with every written slot recorded. */
+function recording(mailbox: PairingMailbox, written: string[]): PairingMailbox {
+  return {
+    ...mailbox,
+    putSlot: (id, slot, body) => {
+      written.push(slot);
+      return mailbox.putSlot(id, slot, body);
+    },
+  };
+}
+
+const syncOf = (side: Side, change: Partial<PairSync>): PairSync => ({ ...side.deps().sync, ...change });
+
+describe("a pairing that stops before the new device is added", () => {
+  const world = usePairingWorld();
+
+  it("does not add a joiner that gave up after sending its identity", async () => {
+    const a = await world.host();
+    const j = await world.side();
+    const before = await opIds(a);
+    const written: string[] = [];
+    const stop = new AbortController();
+    const late = screen(async () => {
+      await until(() => written.includes("j-identity"));
+      stop.abort();
+      await until(() => written.includes("j-abort"));
+      return true;
+    });
+
+    const run = await runPairing(a, j, {
+      a: { mailbox: recording(a.deps().mailbox, written) },
+      j: { mailbox: recording(j.deps().mailbox, written), signal: stop.signal },
+      screenA: late,
+    });
+
+    expect(run.a).toEqual({ status: "aborted", reason: "cancelled" });
+    expect(run.j).toEqual({ status: "aborted", reason: "cancelled" });
+    expect(written).not.toContain("a-grant");
+    expect(await opIds(a)).toEqual(before);
+  });
+
+  it("does not add the device when interrupted just before", async () => {
+    const a = await world.host();
+    const j = await world.side();
+    const before = await opIds(a);
+    const stop = new AbortController();
+    const mailbox = a.deps().mailbox;
+    let looks = 0;
+    const interrupted: PairingMailbox = {
+      ...mailbox,
+      // The second look at `j-abort` after the identity is the one right before the DeviceAdd.
+      getSlot: async (id, slot) => {
+        const message = await mailbox.getSlot(id, slot);
+        if (slot === "j-identity" && message !== null) looks = 1;
+        else if (slot === "j-abort" && looks > 0 && (looks += 1) === 3) stop.abort();
+        return message;
+      },
+    };
+
+    const run = await runPairing(a, j, { a: { mailbox: interrupted, signal: stop.signal } });
+
+    expect(run.a).toEqual({ status: "aborted", reason: "cancelled" });
+    expect(await opIds(a)).toEqual(before);
+  });
+
+  it("does not add the device when the mailbox is about to expire", async () => {
+    const a = await world.host();
+    const j = await world.side();
+    const before = await opIds(a);
+    const slow = screen(async () => {
+      a.replica.clock.advance(590_000);
+      return true;
+    });
+
+    const run = await runPairing(a, j, { screenA: slow });
+
+    expect(run.a).toEqual({ status: "aborted", reason: "timeout" });
+    expect(await opIds(a)).toEqual(before);
+  });
+
+  it("does not add a device whose grant would not fit a mailbox slot, and says why", { timeout: 60_000 }, async () => {
+    const a = await world.host();
+    const j = await world.side();
+    for (let i = 0; i < 32; i += 1) await rotate(a.replica, [a.replica]);
+    const before = await opIds(a);
+    const written: string[] = [];
+
+    const pairing = runPairing(a, j, { a: { mailbox: recording(a.deps().mailbox, written) } });
+
+    await expect(pairing).rejects.toThrow("too many key epochs");
+    expect(written).not.toContain("a-grant");
+    expect(await opIds(a)).toEqual(before);
+  });
+});
+
+describe("a pairing that fails after the new device is added", () => {
+  const world = usePairingWorld();
+
+  it.each([
+    ["the user interrupts", (_a: Side, stop: AbortController) => stop.abort()],
+    ["the mailbox's time runs out", (a: Side) => a.replica.clock.advance(700_000)],
+  ])("still sends the keys when %s during the push", async (_name, happen) => {
+    const a = await world.host();
+    const j = await world.side();
+    const stop = new AbortController();
+    const push = a.deps().sync.push;
+    const sync = syncOf(a, { push: async () => (happen(a, stop), push()) });
+
+    const run = await runPairing(a, j, { a: { sync, signal: stop.signal } });
+
+    expect(run.a).toMatchObject(PAIRED);
+    expect(run.j).toMatchObject(PAIRED);
+  });
+
+  it("says the device was added without keys, and pairing again gives it them", async () => {
+    const a = await world.host();
+    const j = await world.side();
+    const sync = syncOf(a, {
+      push: async () => {
+        throw new TransportError("offline", "the relay could not be reached");
+      },
+    });
+
+    await expect(runPairing(a, j, { a: { sync } })).rejects.toThrow("received no keys");
+    expect(j.replica.crypto.group()).toBeNull();
+
+    const again = await runPairing(a, j);
+    expect(again.a).toMatchObject(PAIRED);
+    expect(again.j).toMatchObject(PAIRED);
+    expect(again.screenJ.lines).toEqual([]);
+  });
+});
+
+describe("a joiner whose own registration was cut short", () => {
+  const world = usePairingWorld();
+
+  it("is refused before anything is asked or written to the mailbox", async () => {
+    const j = await world.side();
+    await startGroup(j.replica);
+    const real = j.replica.transport;
+    const cut: Transport = {
+      ...real,
+      putBody: async () => {
+        throw new TransportError("offline", "away");
+      },
+    };
+    await expect(j.replica.restart(cut).registerGroup()).rejects.toThrow("away");
+    expect(j.replica.crypto.pendingBootstrap()).not.toBeNull();
+    const shown = screen();
+    const written: string[] = [];
+    const settings = relaySettings();
+
+    const joining = pairJoiner(
+      { ...j.deps(), mailbox: recording(j.deps().mailbox, written), deviceName: "d", relay: settings },
+      shown.ui,
+      { code: "0".repeat(26), relayUrl: RELAY_URL },
+    );
+
+    await expect(joining).rejects.toThrow("This device already belongs to a sync group.");
+    expect(shown.questions).toEqual([]);
+    expect(written).toEqual([]);
+    expect(settings.saved).toEqual([]);
+  });
+});
+
+describe("the joiner's first pull", () => {
+  const world = usePairingWorld();
+  const busy = () => new TransportError("rate-limited", "busy", 429, 1_000);
+
+  it("is tried again after a transient error", async () => {
+    const a = await world.host();
+    const j = await world.side();
+    const pull = j.deps().sync.pull;
+    let failures = 2;
+    const sync = syncOf(j, {
+      pull: async () => {
+        if (failures > 0) {
+          failures -= 1;
+          throw busy();
+        }
+        return pull();
+      },
+    });
+
+    const run = await runPairing(a, j, { j: { sync } });
+
+    expect(run.settings.resumed).toBe(1);
+    expect(run.screenJ.lines).toEqual([]);
+  });
+
+  it("that keeps failing is called a failed sync, not a failed trust check", async () => {
+    const a = await world.host();
+    const j = await world.side();
+    let tries = 0;
+    const sync = syncOf(j, {
+      pull: async () => {
+        tries += 1;
+        throw busy();
+      },
+    });
+
+    const run = await runPairing(a, j, { j: { sync } });
+
+    expect(tries).toBeGreaterThan(1);
+    expect(run.j).toMatchObject(PAIRED);
+    expect(run.settings.resumed).toBe(0);
+    expect(run.screenJ.lines.join()).toContain('first sync failed');
+    expect(run.screenJ.lines.join()).toContain('facta sync');
+    expect(run.screenJ.lines.join()).not.toContain("does not show");
+  });
+});

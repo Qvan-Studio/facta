@@ -9,6 +9,7 @@ import {
 } from "@qvan-studio/facta-protocol";
 import { TransportError, type BodyPart, type Transport } from "../../core/ports/index.ts";
 import { relayError, type Reply } from "./errors.ts";
+import { createHttpPairing } from "./pairing.ts";
 import { signedRequest, type RequestInput, type RequestOptions } from "./request.ts";
 
 /* The Transport over HTTP: every request is signed with the device key. Nothing is logged. */
@@ -120,7 +121,7 @@ interface SnapshotLimits {
   readonly downloadMs: number;
 }
 
-function blobOps(client: Client, base: string, limits: SnapshotLimits): Omit<Transport, keyof Ops> {
+function blobOps(client: Client, base: string, limits: SnapshotLimits): Omit<Transport, keyof Ops | "pairing"> {
   const bodyPath = (opId: string, part: BodyPart): string => `${base}/bodies/${encodeURIComponent(opId)}/${part}`;
   const snapshotPath = (id: string): string => `${base}/snapshots/${encodeURIComponent(id)}`;
   return {
@@ -153,16 +154,18 @@ function blobOps(client: Client, base: string, limits: SnapshotLimits): Omit<Tra
 }
 
 export function createHttpTransport(options: HttpTransportOptions): Transport {
-  const client = createClient({
-    ...options,
+  const connection = {
     origin: originOf(options.baseUrl),
     fetch: options.fetch ?? globalThis.fetch,
     timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-  });
+    nowMs: options.nowMs,
+  };
+  const client = createClient({ ...options, ...connection });
   const base = `/v1/groups/${encodeURIComponent(options.syncGroupId)}`;
   const limits = {
     uploadMs: options.uploadTimeoutMs ?? UPLOAD_TIMEOUT_MS,
     downloadMs: options.downloadTimeoutMs ?? DOWNLOAD_TIMEOUT_MS,
   };
-  return { ...headerOps(client, base), ...blobOps(client, base, limits) };
+  const pairing = createHttpPairing(connection);
+  return { ...headerOps(client, base), ...blobOps(client, base, limits), pairing };
 }

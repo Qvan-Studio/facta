@@ -15,6 +15,7 @@ const daemonSync = (on: Replica, transport: () => Transport, config: FactaConfig
   createDaemonSync({
     store: on.store,
     crypto: on.crypto,
+    endJoinPause: async () => undefined,
     reopenKeys: async () => on.crypto,
     clock: on.clock,
     device: { deviceId: on.deviceId, syncGroupId: on.syncGroupId() },
@@ -34,6 +35,14 @@ describe("the daemon's log gate", () => {
   it("is allowed without a relay", async () => {
     const { a } = await world.pair();
     expect(await mayPrune(a, daemonSync(a, () => a.transport, local))).toBe(true);
+  });
+
+  it("stays shut while a join waits for its check, however far the log was pulled", async () => {
+    const { b } = await world.pair();
+    const sync = { ...relayed.sync, pendingJoin: { resume: "auto" as const } };
+
+    expect(await mayPrune(b, daemonSync(b, () => b.transport))).toBe(true);
+    expect(await mayPrune(b, daemonSync(b, () => b.transport, { ...relayed, sync }))).toBe(false);
   });
 
   it("waits for a full pull, and stands aside while a pull runs", async () => {

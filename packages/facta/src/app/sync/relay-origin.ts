@@ -1,4 +1,4 @@
-import type { Store } from "../../core/ports/index.ts";
+import type { Store, StoreTx } from "../../core/ports/index.ts";
 
 /*
  * The relay this device's sync group is registered on. One group, one relay: every request of the
@@ -15,6 +15,11 @@ export async function registeredOrigin(store: Store): Promise<string | undefined
 /** For whoever registers the group or joins it (`facta join`, #36), once the relay has it. */
 export async function saveRegisteredOrigin(store: Store, origin: string): Promise<void> {
   await store.transact((tx) => tx.sync.setValue(KEY, origin));
+}
+
+/** The group the origin was stored for is given up (`facta join`). */
+export function clearRegisteredOrigin(tx: StoreTx): void {
+  tx.sync.setValue(KEY, "");
 }
 
 export class RelayChangeError extends Error {

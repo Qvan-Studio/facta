@@ -33,6 +33,8 @@ export const syncStatusSchema = z.strictObject({
   lastPullAt: time.nullable(),
   nextAttemptAt: time.nullable(),
   lastError: z.string().nullable(),
+  /** Set while a `facta join` still waits for its check: how to go on. */
+  notice: z.string().optional(),
   /** Per device: the highest HLC of the applied ops, this device included. */
   frontier: z.record(z.string(), z.string()),
   outbound: z.strictObject({

@@ -1,5 +1,6 @@
 import { decodeHlc, isAheadOfLocal } from "../../core/hlc.ts";
 import type { Frontier } from "../../core/op/types.ts";
+import { absorbKeyEpochs } from "../key-epochs.ts";
 import { advanceFrontier } from "../../core/sync/frontier.ts";
 import { CAUGHT_UP_AT, CAUGHT_UP_GROUP } from "../retention.ts";
 import type { Run } from "./classify.ts";
@@ -69,7 +70,10 @@ async function pullPages(deps: SyncDeps, run: Run, dryRun: boolean): Promise<{ s
     const { outcomes, error } = await openPage(deps, { run, pending, seen }, page.headers);
     const headers = outcomes.filter((o) => counted(deps, run, o)).map((o) => o.header);
     const frontier = advanceFrontier(since, headers);
-    if (!dryRun) await commitOutcomes(deps, { outcomes, previous: pending, frontier });
+    if (!dryRun) {
+      await commitOutcomes(deps, { outcomes, previous: pending, frontier });
+      await absorbKeyEpochs(deps);
+    }
     if (error !== undefined) throw error;
     summary = tally(summary, outcomes);
     if (dryRun) previews.push(...outcomes.flatMap(preview));
@@ -109,6 +113,8 @@ export async function pullToEnd(deps: SyncDeps, opts: { readonly dryRun?: boolea
   const { summary, complete } = await pullPages(deps, run, dryRun);
   if (dryRun) return { summary, complete };
   const released = await release(deps, run);
+  // A released op may be a KeyEpoch that waited for its signer.
+  if (released > 0) await absorbKeyEpochs(deps);
   if (complete) await recordCaughtUp(deps);
   return { summary: { ...summary, released }, complete };
 }

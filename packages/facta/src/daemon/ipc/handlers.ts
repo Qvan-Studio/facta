@@ -107,11 +107,22 @@ function readHandlers({ services }: HandlerContext): ReadHandlers {
   };
 }
 
-type SyncMethod = "sync.push" | "sync.pull" | "sync.run" | "sync.register" | "sync.status" | "sync.forksSeen" | "sync.ignoredSeen";
+type SyncMethod =
+  | "sync.addDevice"
+  | "sync.push"
+  | "sync.pull"
+  | "sync.run"
+  | "sync.register"
+  | "sync.status"
+  | "sync.forksSeen"
+  | "sync.ignoredSeen";
 type SyncHandlers = Pick<MethodHandlers, SyncMethod>;
 
 function syncHandlers({ sync }: HandlerContext): SyncHandlers {
   return {
+    async "sync.addDevice"(p) {
+      return { opId: await sync.addDevice(p) };
+    },
     "sync.push": () => sync.push(),
     "sync.pull": (p) => sync.pull(p.dryRun === true),
     "sync.run": (p) => sync.run(p.resync === true),

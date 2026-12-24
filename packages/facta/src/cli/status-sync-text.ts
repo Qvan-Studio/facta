@@ -21,6 +21,7 @@ function loopRows(sync: SyncStatus, row: Row, time: TimeText): string[] {
     row("last pull", at(sync.lastPullAt)),
     ...(sync.nextAttemptAt === null ? [] : [row("next sync", time(sync.nextAttemptAt))]),
     ...(sync.lastError === null ? [] : [row("last error", printable(sync.lastError))]),
+    ...(sync.notice === undefined ? [] : [row("join", printable(sync.notice))]),
   ];
 }
 
