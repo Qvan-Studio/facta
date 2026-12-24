@@ -31,7 +31,9 @@ describe("createTranscriptReader", () => {
   });
 
   it("refuses a file outside every root, also through a relative climb or a sibling prefix", async () => {
-    const { root, outside } = await world();
+    const { outside } = await world();
+    const root = join(await tempDir(), "projects"); // its sibling stays inside the temp directory
+    await mkdir(root);
     const read = createTranscriptReader([root]);
     expect(await codeOf(read(join(outside, "secret.jsonl")))).toBe("transcript_outside_root");
     await mkdir(`${root}-sibling`);
