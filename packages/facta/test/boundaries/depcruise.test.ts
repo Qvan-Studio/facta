@@ -72,6 +72,7 @@ describe("dependency boundaries", () => {
     ["home-noble-outside-identity", ["home-ipc-client-safe", "noble-only-in-identity"]],
     ["identity-to-other-npm", ["home-identity-imports"]],
     ["noble-outside-home", ["noble-only-in-identity"]],
+    ["crypto-noble-to-home", ["crypto-noble-stays-an-adapter"]],
     ["mcp-to-daemon", ["mcp-allowed-imports"]],
     ["mcp-to-identity", ["mcp-allowed-imports"]],
     ["hook-to-core", ["hook-allowed-imports"]],

@@ -20,13 +20,18 @@
     }
   },
   "scripts": {
-    "bundle:hook": "bun build src/cli/hook-entry.ts --target=node --format=esm --minify --outfile=dist/hook-bundle.js && cp node_modules/zod/LICENSE dist/hook-bundle.LICENSE"
+    "bundle:hook": "bun build src/cli/hook-entry.ts --target=node --format=esm --minify --outfile=dist/hook-bundle.js && cp node_modules/zod/LICENSE dist/hook-bundle.LICENSE",
+    "crypto:vectors": "bun --conditions=facta-source scripts/gen-crypto-vectors.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2",
     "@modelcontextprotocol/server": "2.5.0",
+    "@noble/ciphers": "2.5.0",
     "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0",
+    "@noble/post-quantum": "0.8.0",
     "@qvan-studio/facta-protocol": "workspace:*",
+    "@scure/bip39": "2.5.0",
     "smol-toml": "1.9.1",
     "sqlite-vec": "0.1.9",
     "zod": "4.6.7"

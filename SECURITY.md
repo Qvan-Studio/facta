@@ -22,6 +22,14 @@ and disclosure timeline with you.
 Facta Cloud, the hosted service, is out of scope for this repository; report issues with it
 the same way and we will route them.
 
+## Dependencies
+
+- Keys and encryption use the `@noble/*` libraries and `@scure/bip39`. The X-Wing key agreement
+  comes from `@noble/post-quantum`, whose README says it has not been independently audited and
+  does not claim constant-time execution. Its version is pinned.
+- JavaScript cannot reliably erase memory. Facta overwrites seeds and derived keys where it can, on
+  a best-effort basis.
+
 ## Supported versions
 
 There are no releases yet. Once there are, security fixes go to the latest release.

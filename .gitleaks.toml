@@ -11,3 +11,11 @@ useDefault = true
 description = "Golden protocol test vectors derived from fixed fake seeds"
 targetRules = ["generic-api-key"]
 paths = ['''packages/protocol/test/golden/''']
+
+# packages/facta/test/adapters/crypto-noble/vectors holds published test vectors (RFC 8032, RFC
+# 5869, the XChaCha and X-Wing drafts, BIP-39), whose "secretKey" and "seed" values are public, and
+# public keys derived from the all-zero-entropy test phrase.
+[[allowlists]]
+description = "Published cryptographic test vectors"
+targetRules = ["generic-api-key"]
+paths = ['''packages/facta/test/adapters/crypto-noble/vectors/''']
