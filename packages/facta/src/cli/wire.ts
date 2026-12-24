@@ -7,6 +7,7 @@ import { checkModelFiles, ensureModel } from "../adapters/embedder-onnx/model-fi
 import { createHttpTransport } from "../adapters/transport-http/transport-http.ts";
 import { draftSyncIdentity, repairBootstrapOps, type SyncIdentityDeps } from "../app/sync-identity.ts";
 import { createSyncService } from "../app/sync/index.ts";
+import { registeredOrigin, RelayChangeError } from "../app/sync/relay-origin.ts";
 import { latestHlc } from "../core/hlc.ts";
 import type { Store } from "../core/ports/index.ts";
 import { readDaemonInfo } from "../home/daemon-info.ts";
@@ -104,6 +105,18 @@ export function createSyncSetup(paths: FactaPaths, deviceName: string = hostname
   };
 }
 
+type RelayState = Awaited<ReturnType<RelaySetup["state"]>>;
+
+/** Throws `RelayChangeError` when the group is registered on another relay than `url`. */
+async function relayState(paths: FactaPaths, url: string): Promise<RelayState> {
+  const keys = peekKeys(paths.home)?.state;
+  if (keys === undefined || keys.recovery === null) return "no-keys";
+  const origin = existsSync(paths.db) ? await withStore(paths, registeredOrigin) : undefined;
+  if (origin !== undefined && origin !== url) throw new RelayChangeError(origin);
+  if (keys.bootstrap) return "unregistered";
+  return origin === undefined ? "unverified" : "registered";
+}
+
 /** Registration without a daemon: the same service the daemon runs, over the same store. */
 async function registerHere(paths: FactaPaths, url: string): Promise<void> {
   await withSyncDeps(paths, async ({ crypto, store, clock, device }) => {
@@ -119,6 +132,7 @@ async function registerHere(paths: FactaPaths, url: string): Promise<void> {
     const service = createSyncService({
       store,
       transport,
+      relayOrigin: url,
       crypto,
       clock,
       localDeviceId: device.deviceId,
@@ -134,11 +148,9 @@ async function registerHere(paths: FactaPaths, url: string): Promise<void> {
 export function createRelaySetup(paths: FactaPaths, url: string): RelaySetup {
   return {
     url,
-    state: async () => {
-      const keys = peekKeys(paths.home)?.state;
-      if (keys === undefined || keys.recovery === null) return "no-keys";
-      return keys.bootstrap ? "unregistered" : "registered";
-    },
+    state: () => relayState(paths, url),
+    // Never through the daemon: it speaks to the configured relay, and this one is not saved yet.
+    verify: () => registerHere(paths, url),
     async register() {
       const client = await openDaemon(paths);
       if (client === null) return registerHere(paths, url);

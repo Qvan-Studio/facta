@@ -699,26 +699,34 @@ socket, so two processes never write the database. `config.json` holds `relay: {
 `facta init --relay`) and `sync: {mode, intervalSeconds}` (`auto` and 30 by default; 1 to 86400).
 The daemon reads it again on every `sync.*` request and before every cycle it starts on its own,
 so switching to manual or removing the relay stops the next one; an invalid file keeps the earlier
-settings.
+settings. A key file that could not be read when the daemon started is tried again the same way.
 
 - **Auto mode** runs `push → pull → push` 5 s after start, every interval, and 2 s after the last of
   a burst of local writes. Every cycle first finishes a registration that is still pending. One
   cycle runs at a time, those the CLI asks for included. A run that pushes nothing (`facta pull`, a
-  registration) leaves a pending write's 2 s trigger in place.
+  registration) leaves a pending write's 2 s trigger in place, and a write made while sync was
+  failing gets it back at the next success that did not push it.
 - **After a failure** the next cycle waits with full jitter (ceiling 5 s, doubling, at most
   15 min), at least as long as a 429's `Retry-After`. The relay's time is kept on its own: a later
   failure or a settings change does not shorten it, and only a pull or full cycle that succeeds
-  clears it. Local writes do not cut the wait short; a command does run at once.
+  clears it. A 429 met by `pull --dry-run` is kept too. Local writes do not cut the wait short; a
+  command does run at once.
 - **Manual mode**, or no relay, sets no timer.
 - **Status** lists what waits and why: pending pushes, held and rejected ops with device names and
   clock offsets, forks, versions a `Forget` removed that its author had not seen, and the indexing
   backlog. Each list is capped so the answer fits one socket frame (50 pending pushes, 500 of each
   other), and `totals` gives the real counts, so the CLI says how many entries are left out. Forks
-  count as seen once a person's `facta status` has listed them (`--json` marks
-  nothing). Forks and dropped versions are reduced from the op log when asked, not stored.
+  not seen yet are listed first. They count as seen once the reply has reached a person's
+  `facta status`, which then says so (`sync.forksSeen`; `--json` marks nothing). Forks and dropped
+  versions are reduced from the op log when asked, not stored.
 - **Comparing replicas:** `status --json` gives the frontier and `heads`, the count and SHA-256 of
   the live heads and their pins.
-- **`init --relay`** takes `https:`, or `http:` for this machine. Changing relays is not supported.
+- **`init --relay`** takes `https:`, or `http:` for this machine.
+- **One relay per group.** The origin is stored when the registration succeeds, and changing relays
+  is not supported: the sync client sends nothing to another origin, whatever `config.json` says,
+  and `init --relay` refuses it. Until a group is registered a mistyped URL can be corrected. A
+  group registered before the origin was stored is checked with the relay (one signed pull), and
+  the origin is stored only once it answers.
 
 ### Relay data per sync group
 

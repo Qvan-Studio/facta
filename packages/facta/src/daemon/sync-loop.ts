@@ -1,4 +1,5 @@
 import type { PullSummary, SyncService } from "../app/sync/index.ts";
+import { RelayChangeError } from "../app/sync/relay-origin.ts";
 import type { LoopSnapshot } from "../app/sync/status.ts";
 import { TransportError } from "../core/ports/index.ts";
 import { nextDelayMs } from "../core/sync/backoff.ts";
@@ -40,7 +41,7 @@ export interface SyncLoop {
   stop(): Promise<void>;
   runNow(kind: RunKind): Promise<CycleResult>;
   register(): Promise<"registered" | "already-registered">;
-  /** A dry-run pull: writes nothing and leaves the loop's state alone. */
+  /** A dry-run pull: writes nothing and leaves the loop's state alone, a Retry-After apart. */
   preview(): Promise<PullSummary>;
   notifyLocalWrite(): void;
   /** The settings changed. */
@@ -64,7 +65,8 @@ async function runKind(service: ReturnType<SyncLoopDeps["service"]>, kind: RunKi
 
 /** Our own messages only: another error's could quote what it was working on. */
 const describe = (error: unknown): string => {
-  if (error instanceof TransportError || error instanceof SyncUnavailableError) return error.message;
+  const ours = [TransportError, SyncUnavailableError, RelayChangeError].some((type) => error instanceof type);
+  if (ours) return (error as Error).message;
   return error instanceof Error ? error.name : "unknown error";
 };
 
@@ -82,6 +84,7 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
   let tail: Promise<unknown> = Promise.resolve();
   let periodic: unknown = null;
   let debounce: unknown = null;
+  let unpushed = false; // a local write that no push has taken yet
   let nextAt: number | null = null;
   let snapshot: Omit<LoopSnapshot, "nextAttemptAt"> = { state: "idle", lastPushAt: null, lastPullAt: null, lastError: null };
 
@@ -124,6 +127,25 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
     periodic = deps.timers.set(tick, delay);
   };
 
+  const armDebounce = (): void => {
+    clearDebounce();
+    const fire = (): void => {
+      debounce = null;
+      tick();
+    };
+    debounce = deps.timers.set(fire, Math.max(WRITE_DEBOUNCE_MS, notBefore - deps.wallMs()));
+  };
+  /** After a success: a write that waited out a failure gets its short delay back. */
+  const resumeWrites = (): void => {
+    if (unpushed && debounce === null && started && !stopped && deps.config().auto) armDebounce();
+  };
+
+  /** The relay's own Retry-After, from any request. */
+  const holdFor = (error: unknown): void => {
+    const retryAfter = error instanceof TransportError ? error.retryAfterMs : undefined;
+    if (retryAfter !== undefined) notBefore = Math.max(notBefore, deps.wallMs() + retryAfter);
+  };
+
   function succeeded(kind: RunKind): void {
     failures = 0;
     if (kind !== "push") notBefore = 0; // a push with nothing to send never asked the relay
@@ -138,8 +160,7 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
 
   function failed(error: unknown): void {
     failures += 1;
-    const retryAfter = error instanceof TransportError ? error.retryAfterMs : undefined;
-    notBefore = Math.max(notBefore, deps.wallMs() + (retryAfter ?? 0));
+    holdFor(error);
     retryAt = deps.wallMs() + nextDelayMs(failures, deps.random());
     clearDebounce(); // a write must not cut the wait short
     snapshot = { ...snapshot, state: stateFor(error), lastError: describe(error) };
@@ -151,14 +172,20 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
   /** `run` with the failure bookkeeping; only under the lock. */
   async function tracked<T>(run: () => Promise<T>, onSuccess: () => void, pushes: boolean): Promise<T> {
     // A run that pushes nothing leaves a written op waiting, so its debounce stays.
-    if (pushes) clearDebounce();
+    const waiting = unpushed;
+    if (pushes) {
+      clearDebounce();
+      unpushed = false;
+    }
     clearPeriodic();
     snapshot = { ...snapshot, state: "syncing" };
     try {
       const result = await run();
       onSuccess();
+      resumeWrites();
       return result;
     } catch (error) {
+      if (pushes) unpushed ||= waiting;
       failed(error);
       throw error;
     } finally {
@@ -191,11 +218,23 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
           false,
         ),
       ),
-    preview: () => locked(() => deps.service().pull({ dryRun: true })),
+    preview: () =>
+      locked(async () => {
+        try {
+          return await deps.service().pull({ dryRun: true });
+        } catch (error) {
+          holdFor(error);
+          if (notBefore > deps.wallMs()) {
+            clearDebounce();
+            schedule();
+          }
+          throw error;
+        }
+      }),
     notifyLocalWrite() {
-      if (!started || stopped || failures > 0 || deps.wallMs() < notBefore || !deps.config().auto) return;
-      clearDebounce();
-      debounce = deps.timers.set(tick, WRITE_DEBOUNCE_MS);
+      if (!started || stopped || !deps.config().auto) return;
+      unpushed = true;
+      if (failures === 0 && deps.wallMs() >= notBefore) armDebounce();
     },
     reconfigure() {
       failures = 0;

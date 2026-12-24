@@ -26,7 +26,8 @@ export interface SyncCommandIo {
   readonly err: (text: string) => void;
 }
 
-const NOT_RUNNING = "Facta daemon is not running. Start an agent tool or run: facta status";
+// `facta status` never starts it: the MCP server of an agent tool does, and the installed service.
+const NOT_RUNNING = "Facta daemon is not running. Start an agent tool, or install the service with: facta init";
 const NO_RELAY = "no relay configured; run facta init --relay <url>";
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

@@ -1,5 +1,7 @@
+import { markForksSeen } from "../app/seen-forks.ts";
 import { createSyncService, type SyncLogEvent, type SyncService } from "../app/sync/index.ts";
-import { readHeads, readSyncStatus, type StatusJson } from "../app/sync/status.ts";
+import { relayChange } from "../app/sync/relay-origin.ts";
+import { readHeads, readSyncStatus, type LoopSnapshot, type StatusJson } from "../app/sync/status.ts";
 import type { Clock, Crypto, Store, Transport } from "../core/ports/index.ts";
 import type { FactaConfig } from "../home/config.ts";
 import type { SyncPreview, SyncRun } from "../ipc/methods.ts";
@@ -24,19 +26,23 @@ export interface DaemonSync {
   pull(dryRun: boolean): Promise<SyncPreview>;
   run(): Promise<SyncRun>;
   register(): Promise<"registered" | "already-registered">;
-  status(markSeen: boolean): Promise<StatusJson>;
+  status(): Promise<StatusJson>;
+  /** The forks of a status answer that has reached its reader. */
+  forksSeen(demotedIds: readonly string[]): Promise<void>;
 }
 
 export interface DaemonSyncDeps {
   readonly store: Store;
   /** Null when the key file cannot be read: local memory works, sync does not. */
   readonly crypto: Crypto | null;
+  /** Tries the key file again while `crypto` is null: a failure at startup need not last. */
+  readonly reopenKeys: () => Promise<Crypto | null>;
   readonly clock: Clock;
   readonly device: { readonly deviceId: string; readonly syncGroupId: string };
   readonly config: FactaConfig;
   readonly loadConfig: () => Promise<FactaConfig>;
   /** A transport to the relay at this URL; called only once the device has sync keys. */
-  readonly connect: (relayUrl: string) => Transport;
+  readonly connect: (relayUrl: string, crypto: Crypto) => Transport;
   /** Ends requests in flight, so a stop does not wait for the relay. */
   readonly abort: () => void;
   readonly indexingBacklog: () => Promise<number>;
@@ -54,6 +60,7 @@ function logEvent(log: Logger, { event, opId, deviceId, why }: SyncLogEvent): vo
 
 interface State {
   settings: Settings;
+  crypto: Crypto | null;
   service: { readonly url: string; readonly sync: SyncService } | null;
   afterCommit: () => void;
 }
@@ -62,13 +69,15 @@ interface State {
 function serviceFor(deps: DaemonSyncDeps, state: State): SyncService {
   const url = state.settings.relay?.url;
   if (url === undefined) throw new SyncUnavailableError(NO_RELAY_MESSAGE);
-  const { crypto, store, clock, device } = deps;
+  const { store, clock, device } = deps;
+  const { crypto } = state;
   if (crypto === null) throw new SyncUnavailableError(BAD_KEYS_MESSAGE);
   if (crypto.group() === null) throw new SyncUnavailableError(NO_KEYS_MESSAGE);
   if (state.service?.url !== url) {
     const sync = createSyncService({
       store,
-      transport: deps.connect(url),
+      transport: deps.connect(url, crypto),
+      relayOrigin: url,
       crypto,
       clock,
       localDeviceId: device.deviceId,
@@ -81,8 +90,15 @@ function serviceFor(deps: DaemonSyncDeps, state: State): SyncService {
   return state.service.sync;
 }
 
-async function status(deps: DaemonSyncDeps, state: State, loop: SyncLoop, markSeen: boolean): Promise<StatusJson> {
-  const { store, clock, crypto, device, indexingBacklog } = deps;
+/** A relay the group is not registered on is an error whether or not a cycle has run yet. */
+async function loopState(store: Store, relayUrl: string | undefined, loop: SyncLoop): Promise<LoopSnapshot> {
+  const refused = relayUrl === undefined ? null : await relayChange(store, relayUrl);
+  return refused === null ? loop.state() : { ...loop.state(), state: "error", lastError: refused.message };
+}
+
+async function status(deps: DaemonSyncDeps, state: State, loop: SyncLoop): Promise<StatusJson> {
+  const { store, clock, device, indexingBacklog } = deps;
+  const { crypto } = state;
   if (crypto === null) throw new SyncUnavailableError(BAD_KEYS_MESSAGE);
   const { relay, sync } = state.settings;
   const read = await readSyncStatus({
@@ -90,17 +106,16 @@ async function status(deps: DaemonSyncDeps, state: State, loop: SyncLoop, markSe
     clock,
     crypto,
     indexingBacklog,
-    markSeen,
     localDeviceId: device.deviceId,
     relayUrl: relay?.url ?? null,
     mode: relay === null ? "off" : sync.mode,
-    loop: loop.state(),
+    loop: await loopState(store, relay?.url, loop),
   });
   return { sync: read, heads: await readHeads({ store, crypto }) };
 }
 
 export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
-  const state: State = { settings: settingsOf(deps.config), service: null, afterCommit: () => undefined };
+  const state: State = { settings: settingsOf(deps.config), crypto: deps.crypto, service: null, afterCommit: () => undefined };
   const loop = createSyncLoop({
     service: () => serviceFor(deps, state),
     refresh: () => refresh(),
@@ -116,6 +131,7 @@ export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
 
   /** Picks up a config.json edit; an invalid one fails the request and changes nothing. */
   async function reload(): Promise<void> {
+    state.crypto ??= await deps.reopenKeys();
     const next = settingsOf(await deps.loadConfig());
     if (JSON.stringify(next) === JSON.stringify(state.settings)) return;
     state.settings = next;
@@ -162,9 +178,10 @@ export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
       await ready();
       return loop.register();
     },
-    async status(markSeen) {
+    async status() {
       await refresh();
-      return status(deps, state, loop, markSeen);
+      return status(deps, state, loop);
     },
+    forksSeen: (demotedIds) => markForksSeen(deps.store, demotedIds),
   };
 }

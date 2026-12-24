@@ -136,8 +136,10 @@ facta pull --dry-run                           # what a pull would bring; applie
 sync keys uses a relay.
 
 `init --relay` needs sync keys, which `init` makes in a terminal. It saves the URL and registers
-this device's sync group, without asking for the recovery phrase. Changing to another relay is not
-supported. The daemon then syncs on its own: every 30 seconds and shortly after you write. To move
+this device's sync group, without asking for the recovery phrase. If the registration fails, run it
+again, with a corrected URL if it was mistyped. Once registered, the group stays on that relay:
+changing to another one is not supported, also after removing `relay` from `config.json` (the same
+URL works again). The daemon then syncs on its own: every 30 seconds and shortly after you write. To move
 ops only when you ask, set this in `config.json`:
 
 ```json

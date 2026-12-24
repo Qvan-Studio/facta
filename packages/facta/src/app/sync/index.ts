@@ -2,6 +2,7 @@ import { TransportError, type TransportErrorKind } from "../../core/ports/index.
 import { pull } from "./pull.ts";
 import { push } from "./push.ts";
 import { registerGroup } from "./register-group.ts";
+import { relayChange } from "./relay-origin.ts";
 import type { PushSummary, SyncDeps, SyncService, SyncSummary } from "./types.ts";
 
 export type * from "./types.ts";
@@ -33,11 +34,18 @@ async function syncOnce(deps: SyncDeps): Promise<SyncSummary> {
   return { ...pulled, pushed: first.pushed + second.pushed, conflicts: first.conflicts + second.conflicts };
 }
 
-/** Binds `deps`. Calls run one after another: two pushes at once would seal an op twice. */
+/**
+ * Binds `deps`. Calls run one after another: two pushes at once would seal an op twice. Each is
+ * refused, with nothing sent, when the group is registered on another relay.
+ */
 export function createSyncService(deps: SyncDeps): SyncService {
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(run: () => Promise<T>): Promise<T> => {
-    const next = queue.then(run);
+    const next = queue.then(async () => {
+      const refused = await relayChange(deps.store, deps.relayOrigin);
+      if (refused !== null) throw refused;
+      return run();
+    });
     queue = next.catch(() => undefined);
     return next;
   };

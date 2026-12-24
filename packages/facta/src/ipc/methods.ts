@@ -15,6 +15,8 @@ const MAX_QUERY = 2000;
 const MAX_TAGS = 32;
 const MAX_TAG_CHARS = 64;
 const MAX_RECALL_LIMIT = 20;
+/** As many forks as one status answer lists. */
+const MAX_SEEN_FORKS = 500;
 const NONCE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 /** Same shape as the services' CallContext, plus `cwd` (the daemon resolves the repo scope from it). */
@@ -202,8 +204,13 @@ export const METHODS = {
     result: z.strictObject({ result: z.enum(["registered", "already-registered"]) }),
   },
   "sync.status": {
-    params: z.strictObject({ markSeen: z.boolean().optional() }),
+    params: NoParamsSchema,
     result: z.strictObject({ sync: syncStatusSchema, heads: headsSchema }),
+  },
+  /** The CLI's receipt for the forks of a `sync.status` answer it has shown. */
+  "sync.forksSeen": {
+    params: z.strictObject({ ids: z.array(IdSchema).max(MAX_SEEN_FORKS) }),
+    result: z.strictObject({ ok: z.literal(true) }),
   },
   "daemon.shutdown": { params: NoParamsSchema, result: z.strictObject({ ok: z.literal(true) }) },
 } as const;

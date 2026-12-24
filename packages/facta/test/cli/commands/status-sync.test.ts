@@ -1,3 +1,5 @@
+import { commitOps } from "../../../src/app/commit.ts";
+import { remember, revise } from "../../support/ops.ts";
 import { describe, expect, it } from "vitest";
 import { statusJsonSchema, type SyncStatus } from "../../../src/app/sync/status.ts";
 import { runStatus } from "../../../src/cli/commands/status.ts";
@@ -120,14 +122,18 @@ describe("facta status against a daemon", () => {
     expect(await one.runtime.deps.store.sync.getValue("seenForks")).toBeUndefined();
   });
 
-  it("asks the daemon to mark forks seen for a person only", async () => {
-    const asked: boolean[] = [];
+  it("marks forks seen only for a person, once the reply has arrived", async () => {
     const paths = await home();
+    await startGroupIn(paths);
     const one = await daemon(paths);
-    const real = one.runtime.sync.status.bind(one.runtime.sync);
-    one.runtime.sync.status = (markSeen) => (asked.push(markSeen), real(markSeen));
+    const { store } = one.runtime.deps;
+    const created = remember();
+    await commitOps(store, [created, revise(created.opId), revise(created.opId)]);
+    const unseen = async (): Promise<boolean[]> => (await one.client.call("sync.status", {})).sync.forks.map((f) => f.seen);
+
     await run(paths, ["--json"]);
-    await run(paths, []);
-    expect(asked).toEqual([false, true]);
+    expect(await unseen()).toEqual([false]); // asking the daemon marks nothing by itself
+    expect(await run(paths, [])).toContain("(new)");
+    expect(await unseen()).toEqual([true]);
   });
 });

@@ -1,4 +1,5 @@
 import type { SealedOp } from "../../core/ports/index.ts";
+import { registeredOrigin, saveRegisteredOrigin } from "./relay-origin.ts";
 import type { SyncDeps } from "./types.ts";
 
 /*
@@ -6,13 +7,24 @@ import type { SyncDeps } from "./types.ts";
  * crash anywhere just runs again. The recovery phrase is never asked for or read.
  */
 
+/** A group registered before its relay was stored: this one is stored only once it has answered. */
+async function confirmOrigin(deps: SyncDeps): Promise<void> {
+  if (deps.crypto.group() === null || (await registeredOrigin(deps.store)) !== undefined) return;
+  // Signed by this device, so only a relay that has the group answers.
+  await deps.transport.pullHeaders({}, 1);
+  await saveRegisteredOrigin(deps.store, deps.relayOrigin);
+}
+
 function envelopeOf({ header, structure, content }: SealedOp) {
   return { header, structureCiphertext: structure, contentCiphertext: content };
 }
 
 export async function registerGroup(deps: SyncDeps): Promise<"registered" | "already-registered"> {
   const bootstrap = deps.crypto.pendingBootstrap();
-  if (bootstrap === null) return "already-registered";
+  if (bootstrap === null) {
+    await confirmOrigin(deps);
+    return "already-registered";
+  }
   const { genesis, ops } = bootstrap;
   // `exists` is a registration that crashed after this call: carry on.
   await deps.transport.createGroup({ genesis, headers: ops.map((op) => op.header) });
@@ -29,6 +41,7 @@ export async function registerGroup(deps: SyncDeps): Promise<"registered" | "alr
     tx.sync.setPushState(ids, "complete");
     for (const id of ids) tx.sync.dropContentCiphertext(id);
   });
+  await saveRegisteredOrigin(deps.store, deps.relayOrigin);
   await deps.crypto.clearBootstrap();
   return "registered";
 }

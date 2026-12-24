@@ -1,4 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { createNobleCrypto } from "../../src/adapters/crypto-noble/index.ts";
 import { runInit } from "../../src/cli/commands/init.ts";
@@ -8,7 +9,7 @@ import { useRelays } from "../support/relay.ts";
 import { startGroupIn, useSyncHomes } from "../support/sync-homes.ts";
 import { runStep, useWorlds, type FakeWorld } from "./init-steps/context.ts";
 
-const DIFFERENT = "a relay is already configured; changing relays is not supported yet";
+const DIFFERENT = "changing relays is not supported yet";
 
 async function init(world: FakeWorld, args: readonly string[]) {
   const out: string[] = [];
@@ -70,6 +71,62 @@ describe("facta init --relay", () => {
     expect(run).toMatchObject({ code: 1 });
     expect(run.err).toContain(DIFFERENT);
     expect(await relayOf(world)).toEqual({ url });
+  });
+
+  /** As after the user takes `relay` out of config.json to stop syncing. */
+  const unconfigure = (world: FakeWorld): Promise<void> => writeFile(world.ctx.paths.config, "{}");
+  const forgetOrigin = (world: FakeWorld): void => {
+    const db = new DatabaseSync(world.ctx.paths.db);
+    db.prepare("DELETE FROM sync_kv WHERE key = 'relayOrigin'").run();
+    db.close();
+  };
+
+  it("still refuses another relay once relay was removed from config.json, and takes the same one", async () => {
+    const [first, other] = [await relays(), await relays()];
+    const world = await withKeys();
+    await init(world, ["--relay", first.url]);
+    await unconfigure(world);
+
+    const refused = await init(world, ["--relay", other.url]);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain(DIFFERENT);
+    expect(refused.out).not.toContain("already registered on");
+    expect(await relayOf(world)).toBeUndefined();
+
+    expect((await init(world, ["--relay", first.url])).code).toBe(0);
+    expect(await relayOf(world)).toEqual({ url: first.url });
+  });
+
+  it.each([
+    ["with relay in config.json", false],
+    ["with relay removed from config.json", true],
+  ])("checks a group of unknown origin with the relay, %s", async (_name, removed) => {
+    const [first, other] = [await relays(), await relays()];
+    const world = await withKeys();
+    await init(world, ["--relay", first.url]);
+    forgetOrigin(world);
+    if (removed) await unconfigure(world);
+    const before = await relayOf(world);
+
+    const wrong = await init(world, ["--relay", other.url]);
+    expect(wrong.code).toBe(1);
+    expect(wrong.out).not.toContain("already registered on");
+    expect(await relayOf(world)).toEqual(before);
+
+    const right = await init(world, ["--relay", first.url]);
+    expect(right.code).toBe(0);
+    expect(right.out).not.toContain(`already registered on ${first.url}`);
+    expect((await init(world, ["--relay", first.url])).out).toContain(`already registered on ${first.url}`);
+  });
+
+  it("lets a mistyped URL be corrected while nothing is registered", async () => {
+    const { url } = await relays();
+    const world = await withKeys();
+    expect((await init(world, ["--relay", "http://127.0.0.1:1"])).code).toBe(1);
+    const fixed = await init(world, ["--relay", url]);
+    expect(fixed).toMatchObject({ code: 0, err: "" });
+    expect(await relayOf(world)).toEqual({ url });
+    expect(pending(world.ctx.paths.home)).toBe(false);
   });
 
   it.each(["ftp://relay.example.com", "http://relay.example.com", "https://me:secret@relay.example.com"])(

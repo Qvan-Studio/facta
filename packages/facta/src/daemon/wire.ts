@@ -104,8 +104,8 @@ async function repairSync(factaHome: string, store: Store, log: Logger): Promise
 }
 
 /** Requests to a relay, signed with the device key; `signal` ends those in flight. */
-function relayTransport(crypto: Crypto, deviceId: string, syncGroupId: string, clock: Clock, signal: AbortSignal) {
-  return (baseUrl: string): Transport =>
+function relayTransport(deviceId: string, syncGroupId: string, clock: Clock, signal: AbortSignal) {
+  return (baseUrl: string, crypto: Crypto): Transport =>
     createHttpTransport({
       baseUrl,
       syncGroupId: crypto.group()?.syncGroupId ?? syncGroupId,
@@ -234,22 +234,23 @@ interface SyncParts {
   readonly opts: WireOptions;
   readonly store: Store;
   readonly crypto: Crypto | null;
+  readonly reopenKeys: () => Promise<Crypto | null>;
   readonly clock: Clock;
   readonly device: AppDeps["device"];
   readonly embedder: Embedder;
 }
 
-function wireSync({ opts, store, crypto, clock, device, embedder }: SyncParts): DaemonSync {
+function wireSync({ opts, store, crypto, reopenKeys, clock, device, embedder }: SyncParts): DaemonSync {
   const stopping = new AbortController();
   return createDaemonSync({
     store,
     crypto,
+    reopenKeys,
     clock,
     device,
     config: opts.config,
     loadConfig: () => loadConfig(opts.paths),
-    // Never called while `crypto` is null: the service needs a sync group first.
-    connect: relayTransport(crypto as Crypto, device.deviceId, device.syncGroupId, clock, stopping.signal),
+    connect: relayTransport(device.deviceId, device.syncGroupId, clock, stopping.signal),
     abort: () => stopping.abort(),
     indexingBacklog: () => store.vectors.backlog(embedder.fingerprint),
     log: opts.log,
@@ -267,7 +268,8 @@ export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
       path: paths.db,
       vectorIndex: { fingerprint: embedder.fingerprint, dimensions: embedder.dimensions },
     }));
-  const crypto = await repairSync(paths.home, base, opts.log); // before the clock is seeded from the op log
+  const reopenKeys = (): Promise<Crypto | null> => repairSync(paths.home, base, opts.log);
+  const crypto = await reopenKeys(); // before the clock is seeded from the op log
   let onLocalWrite = (): void => undefined;
   const store = watchLocalWrites(base, device.deviceId, () => onLocalWrite());
   const clock = overrides.clock ?? createSystemClock({ seed: latestHlc(await store.ops.frontier()) });
@@ -278,7 +280,7 @@ export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
   const extraction =
     config !== undefined && extractionEnabled(opts.config) ? await wireExtraction({ opts, config, services, clock }) : null;
   if (extraction === null) await deleteOldJobs(paths.db, clock.wallMs(), opts.log);
-  const sync = wireSync({ opts, store, crypto, clock, device, embedder });
+  const sync = wireSync({ opts, store, crypto, reopenKeys, clock, device, embedder });
   onLocalWrite = () => sync.notifyLocalWrite();
   return {
     services,

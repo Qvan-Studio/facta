@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
+import { commitOps } from "../../../src/app/commit.ts";
+import { markForksSeen } from "../../../src/app/seen-forks.ts";
 import { readHeads, readSyncStatus, statusJsonSchema, type SyncStatusDeps } from "../../../src/app/sync/status.ts";
+import { remember, revise } from "../../support/ops.ts";
 import { CTX, type Replica } from "./replica.ts";
 import { offline, TEN_MINUTES, useWorld, write } from "./world.ts";
 
@@ -85,12 +88,30 @@ describe("readSyncStatus", () => {
     const [fork] = (await readSyncStatus(depsFor(a))).forks;
     expect((await readSyncStatus(depsFor(a))).totals.forks).toBe(1);
     expect(fork).toMatchObject({ componentId: id, seen: false });
-    expect((await readSyncStatus(depsFor(a, { markSeen: true }))).forks[0]?.seen).toBe(false); // as it was
+    expect((await readSyncStatus(depsFor(a))).forks[0]?.seen).toBe(false); // reading is not seeing
+    await markForksSeen(a.store, [fork!.demotedId]);
+    await markForksSeen(a.store, [fork!.demotedId]);
     expect((await readSyncStatus(depsFor(a))).forks).toEqual([{ ...fork, seen: true }]);
     expect(JSON.parse((await a.store.sync.getValue("seenForks")) as string)).toEqual([fork?.demotedId]);
   });
 
-  it("does not persist anything without markSeen", async () => {
+  it("lists the forks not seen yet first, also past the first 500", async () => {
+    const a = await world.replica();
+    const ops = Array.from({ length: 501 }, () => {
+      const created = remember();
+      return [created, revise(created.opId), revise(created.opId)];
+    }).flat();
+    await commitOps(a.store, ops);
+    const first = await readSyncStatus(depsFor(a));
+    expect([first.forks.length, first.totals.forks]).toEqual([500, 501]);
+    await markForksSeen(a.store, first.forks.map((fork) => fork.demotedId));
+
+    const next = await readSyncStatus(depsFor(a));
+    expect(next.forks.filter((fork) => !fork.seen)).toHaveLength(1);
+    expect(next.forks[0]?.seen).toBe(false);
+  });
+
+  it("does not persist anything when only read", async () => {
     const { a } = await world.pair();
     await readSyncStatus(depsFor(a));
     expect(await a.store.sync.getValue("seenForks")).toBeUndefined();

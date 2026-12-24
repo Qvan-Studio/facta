@@ -219,6 +219,46 @@ describe("sync loop", () => {
     expect(calls).toEqual(["sync", "push"]);
   });
 
+  it.each(["pull", "register"] as const)("pushes a write made while failing once a %s gets through", async (kind) => {
+    const { loop, calls, stub } = setup({ intervalSeconds: 3_600 });
+    stub.fail = offline();
+    loop.start();
+    await after(5_000);
+    loop.notifyLocalWrite();
+    stub.fail = null;
+    await (kind === "pull" ? loop.runNow("pull") : loop.register());
+    await after(2_000);
+    expect(calls.at(-1)).toBe("sync");
+    expect(calls.filter((call) => call === "sync")).toHaveLength(2);
+  });
+
+  it("keeps a write whose push failed for the next success that pushed nothing", async () => {
+    const { loop, calls, stub } = setup({ intervalSeconds: 3_600 });
+    loop.start();
+    await after(5_000);
+    loop.notifyLocalWrite();
+    stub.fail = offline();
+    await after(2_000);
+    stub.fail = null;
+    await loop.runNow("pull");
+    await after(2_000);
+    expect(calls).toEqual(["sync", "sync", "pull", "sync"]);
+  });
+
+  it("honours the Retry-After of a 429 met by a preview", async () => {
+    const { loop, calls, stub } = setup();
+    loop.start();
+    await after(5_000);
+    loop.notifyLocalWrite();
+    stub.fail = new TransportError("rate-limited", "slow down", 429, 600_000);
+    await expect(loop.preview()).rejects.toThrow("slow down");
+    stub.fail = null;
+    await after(599_999);
+    expect(calls).toEqual(["sync", "preview"]);
+    await after(1);
+    expect(calls).toEqual(["sync", "preview", "sync"]);
+  });
+
   it.each(["the interval", "a local write"] as const)("re-reads the settings before a cycle for %s", async (trigger) => {
     const { loop, calls, stub } = setup();
     loop.start();

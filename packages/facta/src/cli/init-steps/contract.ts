@@ -77,8 +77,14 @@ export interface InitContext {
 export interface RelaySetup {
   /** Its origin, already validated. */
   readonly url: string;
-  /** From the key file. `unregistered`: the relay does not have this device's sync group yet. */
-  state(): Promise<"no-keys" | "unregistered" | "registered">;
+  /**
+   * From the key file and the stored relay origin. `unregistered`: no relay has this device's sync
+   * group yet. `unverified`: one does, registered before its origin was stored. Throws when the
+   * group is registered on another relay than `url`.
+   */
+  state(): Promise<"no-keys" | "unregistered" | "unverified" | "registered">;
+  /** For `unverified`: asks this relay, in this process, and stores it as the origin. */
+  verify(): Promise<void>;
   /** Through the daemon when one runs, else in this process. */
   register(): Promise<void>;
   /** Asks a running daemon for a cycle. */

@@ -1,4 +1,5 @@
 import { AppError, InvalidInputError } from "../app/errors.ts";
+import { RelayChangeError } from "../app/sync/relay-origin.ts";
 import { TransportError } from "../core/ports/index.ts";
 import { JsonRpcCode } from "../ipc/jsonrpc.ts";
 import { SyncUnavailableError } from "./sync-errors.ts";
@@ -66,7 +67,7 @@ export function toRpcError(error: unknown): MappedError {
     return { rpc, log };
   }
   // Sync's own messages: ours, and they carry no request data.
-  if (error instanceof SyncUnavailableError || error instanceof TransportError) {
+  if (error instanceof SyncUnavailableError || error instanceof TransportError || error instanceof RelayChangeError) {
     return { rpc: { code: JsonRpcCode.refused, message: error.message }, log };
   }
   // #17's error, matched by name: the daemon may not import adapters outside wire.ts.

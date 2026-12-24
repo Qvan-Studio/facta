@@ -107,7 +107,8 @@ function readHandlers({ services }: HandlerContext): ReadHandlers {
   };
 }
 
-type SyncHandlers = Pick<MethodHandlers, "sync.push" | "sync.pull" | "sync.run" | "sync.register" | "sync.status">;
+type SyncMethod = "sync.push" | "sync.pull" | "sync.run" | "sync.register" | "sync.status" | "sync.forksSeen";
+type SyncHandlers = Pick<MethodHandlers, SyncMethod>;
 
 function syncHandlers({ sync }: HandlerContext): SyncHandlers {
   return {
@@ -117,7 +118,11 @@ function syncHandlers({ sync }: HandlerContext): SyncHandlers {
     async "sync.register"() {
       return { result: await sync.register() };
     },
-    "sync.status": (p) => sync.status(p.markSeen === true),
+    "sync.status": () => sync.status(),
+    async "sync.forksSeen"(p) {
+      await sync.forksSeen(p.ids);
+      return { ok: true };
+    },
   };
 }
 

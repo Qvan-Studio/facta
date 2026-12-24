@@ -4,11 +4,13 @@ import type { Clock, Crypto, MemoryRecord, PendingEntry, Store } from "../../cor
 import { reduceGroup } from "../../core/reduce/reduce-group.ts";
 import { headsDigestInput } from "../../core/sync/heads-digest.ts";
 import type { Heads, SyncStatus } from "../../core/sync/status-schema.ts";
+import { readSeenForks } from "../seen-forks.ts";
 import { componentFacts } from "./components.ts";
 
 /*
- * The read model behind `facta status`. It writes one thing: the forks the user has now seen. The
- * excerpts are memory text, for the user's terminal only.
+ * The read model behind `facta status`. It writes nothing: the forks a user has seen are marked
+ * once the answer has reached them (seen-forks.ts). The excerpts are memory text, for the user's
+ * terminal only.
  */
 
 export { headsSchema, statusJsonSchema, syncStatusSchema } from "../../core/sync/status-schema.ts";
@@ -19,7 +21,6 @@ const OUTBOUND_LIMIT = 50;
 const LIST_LIMIT = 500;
 const EXCERPT_CHARS = 60;
 const HEAD_PAGE = 200;
-const SEEN_FORKS = "seenForks";
 
 /** What only the daemon's loop knows. */
 export type LoopSnapshot = Pick<SyncStatus, "state" | "lastPushAt" | "lastPullAt" | "nextAttemptAt" | "lastError">;
@@ -33,8 +34,6 @@ export interface SyncStatusDeps {
   readonly mode: SyncStatus["mode"];
   readonly loop: LoopSnapshot;
   readonly indexingBacklog: () => Promise<number>;
-  /** The forks of this answer count as seen from the next one on. */
-  readonly markSeen?: boolean;
 }
 
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -70,21 +69,12 @@ const heldItem = (entry: PendingEntry, nameOf: NameOf, nowMs: number): SyncStatu
   since: iso(entry.firstSeenAt),
 });
 
-async function seenForks(store: Store): Promise<ReadonlySet<string>> {
-  const value = await store.sync.getValue(SEEN_FORKS);
-  return new Set(value === undefined ? [] : (JSON.parse(value) as string[]));
-}
-
-/** Forks and dropped versions; marks the listed forks seen when asked. */
+/** Forks and dropped versions. The forks not seen yet come first, so the cap never hides one. */
 async function componentLists(deps: SyncStatusDeps, nameOf: NameOf) {
   const { forks, dropped } = await componentFacts(deps.store);
-  const seen = await seenForks(deps.store);
-  const listed = forks.slice(0, LIST_LIMIT).map((fork) => ({ ...fork, seen: seen.has(fork.demotedId) }));
-  const unseen = listed.filter((fork) => !fork.seen).map((fork) => fork.demotedId);
-  if (deps.markSeen === true && unseen.length > 0) {
-    const next = JSON.stringify([...seen, ...unseen]);
-    await deps.store.transact((tx) => tx.sync.setValue(SEEN_FORKS, next));
-  }
+  const seen = await readSeenForks(deps.store);
+  const marked = forks.map((fork) => ({ ...fork, seen: seen.has(fork.demotedId) }));
+  const listed = [...marked.filter((f) => !f.seen), ...marked.filter((f) => f.seen)].slice(0, LIST_LIMIT);
   const droppedVersions = dropped.slice(0, LIST_LIMIT).map(({ versionId, forgetOpId, forget }) => ({
     versionId,
     forgetOpId,

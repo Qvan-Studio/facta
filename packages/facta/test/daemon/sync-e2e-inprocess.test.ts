@@ -9,7 +9,7 @@ const INTERVAL_MS = 1_000;
 
 const remember = async ({ client }: SyncDaemon, text: string): Promise<string> =>
   (await client.call("memory.remember", { ctx, text, scope: "global", source: "manual" })).id;
-const status = ({ client }: SyncDaemon, markSeen = false) => client.call("sync.status", { markSeen });
+const status = ({ client }: SyncDaemon) => client.call("sync.status", {});
 const recalled = async ({ client }: SyncDaemon, query: string): Promise<string[]> =>
   (await client.call("memory.recall", { ctx, query })).memories.map((m) => m.id);
 
