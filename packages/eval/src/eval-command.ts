@@ -37,8 +37,10 @@ export function checkBaselineFlags({ split, checkBaseline, writeBaseline }: Omit
 
 async function runSplit(name: string, backend: EvalBackend, options: EvalCommandOptions, deps: EvalCommandDeps): Promise<EvalReport> {
   const { dataset, split } = selectSplit(deps.dataset, name);
+  // A baseline records and compares the score of every test question, so it needs them unasked.
+  const baselineRun = options.checkBaseline !== undefined || options.writeBaseline !== undefined;
   return runEval(backend, dataset, deps.meta, {
-    perQuery: options.perQuery,
+    perQuery: options.perQuery || baselineRun,
     gitSha: deps.gitSha,
     environment: deps.environment,
     deriveMs: deps.deriveMs,
