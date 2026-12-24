@@ -57,16 +57,18 @@ Facta reads the key only from the environment variable that `apiKeyEnv` names. I
 to `config.json`, a service definition or a log, and `config.json` is refused if `extraction`
 holds an `apiKey`, `key`, `token` or `secret` field.
 
-The variable must be in the **daemon's** environment. Facta installs no system service yet, so the
-MCP server starts the daemon and the daemon inherits the environment of the agent that started it.
-A daemon started by a user service would not read your shell profile; set the variable for the
-service instead:
+The variable must be in the **daemon's** environment. `init` installs the daemon as a login service,
+which does not read your shell profile, so set the variable for the service and then restart the
+daemon:
 
 | OS | How |
 |---|---|
 | macOS | `launchctl setenv EXAMPLE_API_KEY …` |
 | Linux | a file in `~/.config/environment.d/`, or `systemctl --user set-environment` |
 | Windows | a user environment variable |
+
+Without the service (`init --no-service`), the MCP server starts the daemon, which then inherits the
+environment of the agent that started it.
 
 `facta status` says when the key is missing, and jobs then fail with `missing_api_key` without
 sending anything.
