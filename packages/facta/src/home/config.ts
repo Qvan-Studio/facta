@@ -54,7 +54,10 @@ export const ExtractionConfigSchema = z.preprocess((raw, ctx) => {
 }, extractionFields);
 export type ExtractionConfig = z.infer<typeof extractionFields>;
 
-/** A loose object on purpose: an older daemon must not reject a config.json a newer `init` wrote. */
+/**
+ * A loose object on purpose: an older daemon must not reject a config.json a newer `init` wrote.
+ * That does not cover `extraction`, which is strict: a field it does not know fails the whole file.
+ */
 export const FactaConfigSchema = z.looseObject({
   daemon: z.object({ httpPort: z.number().int().min(0).max(65535).default(0) }).default({ httpPort: 0 }),
   logLevel: z.enum(["debug", "info", "warn", "error"]).default("info"),

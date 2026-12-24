@@ -401,7 +401,9 @@ in the daemon runs the jobs one at a time:
   over the whole session, so it also holds across slices and across runs. It covers what the
   assignment rule would take after the key (one word or one quoted phrase), so a secret further
   into the reply is not caught.
-- Nothing is saved until every slice was answered, so a retry cannot save a fact twice.
+- Nothing is saved until every slice was answered, so a failed extraction leaves no facts behind.
+  A run that fails or stops while saving can be run again: its facts are then saved again, and only
+  the duplicate check keeps them from doubling. That check needs an embedding.
 - Redirects are not followed, and an error never carries a response body or the API key.
 - The API key comes from an environment variable only.
 

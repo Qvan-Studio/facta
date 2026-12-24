@@ -11,7 +11,10 @@ import type { MemoryService } from "./memory-service.ts";
 /*
  * One extraction job, from a claimed row to saved memories. Privacy rules live here: only
  * filtered and redacted entries reach the extractor, and nothing is logged but counts, codes and
- * the job id. Nothing is saved until every slice was answered, so a retry never saves twice.
+ * the job id. Nothing is saved until every slice was answered, so a failed extraction leaves no
+ * facts behind. A run that fails or stops while saving can be run again: its facts are then saved
+ * again, and only the duplicate check in `remember` keeps them from doubling. That check needs an
+ * embedding, so without one a second copy is stored.
  */
 
 export type TranscriptReadCode = "transcript_missing" | "transcript_outside_root" | "transcript_too_large";
