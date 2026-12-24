@@ -3,7 +3,7 @@ import { rotateRecovery } from "../../src/app/recovery-rotate.ts";
 import { restoreGroup, type RestoreUi } from "../../src/app/recovery-restore.ts";
 import { draftSyncIdentity } from "../../src/app/sync-identity.ts";
 import type { OpHeader } from "../../src/core/op/header.ts";
-import type { Transport } from "../../src/core/ports/index.ts";
+import { TransportError, type Transport } from "../../src/core/ports/index.ts";
 import { memoryOf, partsOf } from "./command-parts.ts";
 import { CTX, enroll, SCOPE, START, type Replica } from "./sync/replica.ts";
 import { offline, useWorld, write } from "./sync/world.ts";
@@ -163,6 +163,32 @@ describe("facta recovery rotate", () => {
     const rotations = (await a.store.ops.groupOps()).filter((op) => op.structure.type === "recovery-rotate/v1");
     expect(rotations).toEqual([]);
     expect(await textsOn(await restore(old))).toEqual(["before the rotation"]);
+  });
+
+  it("takes back the whole rotation, and its epoch, when the relay has no room for it", async () => {
+    const { a, b, old } = await group();
+    const epoch = a.crypto.currentEpochId();
+    const connect = (id: string): Transport => {
+      const real = partsOf(a, world.relay()).connect(id);
+      const full = new TransportError("over-quota", "made up: full");
+      return {
+        ...real,
+        pushHeaders: async (headers) =>
+          headers.some((h) => h.trustType === "recovery-rotate") ? Promise.reject(full) : real.pushHeaders(headers),
+      };
+    };
+
+    await expect(rotate(a, { connect })).rejects.toThrow("Nothing was rotated. Your old recovery phrase still works.");
+
+    expect(a.crypto.currentEpochId()).toBe(epoch);
+    const types = (await a.store.ops.groupOps()).map((op) => op.structure.type);
+    expect(types).not.toContain("recovery-rotate/v1");
+    expect(types).not.toContain("device-remove/v1");
+    expect(await a.store.sync.outboxCount(a.deviceId)).toBe(0);
+    await write(a, "after the rotation was taken back");
+    await syncAll(a, b);
+    expect(await textsOn(b)).toContain("after the rotation was taken back");
+    expect(await textsOn(await restore(old))).toContain("after the rotation was taken back");
   });
 
   const boom = async (): Promise<never> => Promise.reject(new Error("killed"));
