@@ -1,0 +1,176 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Envelope, PendingEntry, Store } from "../../../src/core/ports/index.ts";
+import type { Op } from "../../../src/core/op/types.ts";
+import { deviceRemove, hlcAt, remember, resetOpBuilders, testDeviceId } from "../../support/ops.ts";
+import { apply, useStores, type MakeStore } from "../harness.ts";
+
+const ME = testDeviceId("dev-a");
+const OTHER = testDeviceId("dev-b");
+
+/** Made up: a store keeps headers as given, it never checks them. */
+function envelopeOf(op: Op, content: Uint8Array | null = new Uint8Array([4, 5])): Envelope {
+  const header = {
+    v: 1 as const,
+    opId: op.opId,
+    hlc: op.hlc,
+    deviceId: op.deviceId,
+    syncGroupId: "BwcHBwcHBwcHBwcHBwcHBw",
+    structureHash: "s".repeat(43),
+    contentHash: "c".repeat(43),
+    signature: "g".repeat(86),
+  };
+  return { header, structureCiphertext: new Uint8Array([1, 2, 3]), contentCiphertext: content };
+}
+
+function pendingOf(op: Op, extra: Partial<PendingEntry> = {}): PendingEntry {
+  const { header } = envelopeOf(op);
+  return {
+    opId: op.opId,
+    deviceId: op.deviceId,
+    header,
+    op: null,
+    envelope: null,
+    reason: { kind: "unknown-signer" },
+    firstSeenAt: 10,
+    nextAttemptAt: 20,
+    ...extra,
+  };
+}
+
+const outboxIds = async (store: Store, limit = 100): Promise<string[]> =>
+  (await store.sync.outbox(ME, limit)).map((entry) => entry.opId);
+
+export function syncStoreContract(makeStore: MakeStore): void {
+  describe("sync state", () => {
+    const open = useStores(makeStore);
+    beforeEach(resetOpBuilders);
+
+    it("round-trips an envelope, with and without a content part", async () => {
+      const store = await open();
+      const [a, b] = [remember(), remember()];
+      await store.transact((tx) => {
+        tx.sync.saveEnvelope(a.opId, envelopeOf(a));
+        tx.sync.saveEnvelope(b.opId, envelopeOf(b, null));
+      });
+      expect(await store.sync.envelope(a.opId)).toEqual(envelopeOf(a));
+      expect(await store.sync.envelope(b.opId)).toEqual(envelopeOf(b, null));
+      expect(await store.sync.envelope(remember().opId)).toBeUndefined();
+    });
+
+    it("drops the content ciphertext and keeps the structure", async () => {
+      const store = await open();
+      const a = remember();
+      await store.transact((tx) => tx.sync.saveEnvelope(a.opId, envelopeOf(a)));
+      await store.transact((tx) => tx.sync.dropContentCiphertext(a.opId));
+      expect(await store.sync.envelope(a.opId)).toEqual(envelopeOf(a, null));
+    });
+
+    it("lists the local device's unfinished ops in order-key order, unsealed by default", async () => {
+      const store = await open();
+      const late = remember({}, { at: hlcAt(3000) });
+      const early = remember({}, { at: hlcAt(1000) });
+      const theirs = remember({}, { at: hlcAt(2000), device: OTHER });
+      const group = deviceRemove(OTHER, { at: hlcAt(2500) });
+      await apply(store, late, theirs, early, group);
+
+      const outbox = await store.sync.outbox(ME, 100);
+      expect(outbox.map((e) => e.opId)).toEqual([early.opId, group.opId, late.opId]);
+      expect(outbox[0]).toEqual({ opId: early.opId, op: early, state: "unsealed", envelope: null });
+      expect(await outboxIds(store, 2)).toEqual([early.opId, group.opId]);
+      expect(await store.sync.outboxCount(ME)).toBe(3);
+    });
+
+    it("moves an op through the push states and leaves the outbox when complete", async () => {
+      const store = await open();
+      const [a, b] = [remember(), remember()];
+      await apply(store, a, b);
+      await store.transact((tx) => {
+        tx.sync.saveEnvelope(a.opId, envelopeOf(a));
+        tx.sync.setPushState([a.opId], "sealed");
+        tx.sync.setPushState([b.opId], "conflict");
+      });
+      const [first, second] = await store.sync.outbox(ME, 100);
+      expect([first?.state, first?.envelope, second?.state]).toEqual(["sealed", envelopeOf(a), "conflict"]);
+
+      await store.transact((tx) => tx.sync.setPushState([a.opId, b.opId], "headers-pushed"));
+      expect((await store.sync.outbox(ME, 100)).map((e) => e.state)).toEqual(["headers-pushed", "headers-pushed"]);
+
+      await store.transact((tx) => tx.sync.setPushState([a.opId], "complete"));
+      expect(await outboxIds(store)).toEqual([b.opId]);
+      expect(await store.sync.outboxCount(ME)).toBe(1);
+    });
+
+    it("upserts and removes held ops, listed by their order key", async () => {
+      const store = await open();
+      const late = remember({}, { at: hlcAt(2000) });
+      const early = remember({}, { at: hlcAt(1000) });
+      const full = pendingOf(early, {
+        op: early,
+        envelope: envelopeOf(early),
+        reason: { kind: "awaiting-body", part: "content", attempts: 2, lastError: "missing" },
+      });
+      await store.transact((tx) => {
+        tx.sync.putPending(pendingOf(late));
+        tx.sync.putPending(pendingOf(early));
+        tx.sync.putPending(full);
+      });
+      expect(await store.sync.pending()).toEqual([full, pendingOf(late)]);
+
+      await store.transact((tx) => tx.sync.removePending(early.opId));
+      expect(await store.sync.pending()).toEqual([pendingOf(late)]);
+    });
+
+    it("replaces the pull frontier", async () => {
+      const store = await open();
+      expect(await store.sync.pullFrontier()).toEqual({});
+      await store.transact((tx) => tx.sync.setPullFrontier({ [ME]: hlcAt(1), [OTHER]: hlcAt(2) }));
+      await store.transact((tx) => tx.sync.setPullFrontier({ [OTHER]: hlcAt(3) }));
+      expect(await store.sync.pullFrontier()).toEqual({ [OTHER]: hlcAt(3) });
+    });
+
+    it("keeps the first rejection of an op and lists the newest first", async () => {
+      const store = await open();
+      const entry = (opId: string, at: number) => ({ opId, deviceId: OTHER, why: "bad-signature" as const, at });
+      const [a, b] = [remember().opId, remember().opId];
+      await store.transact((tx) => {
+        tx.sync.recordRejected(entry(a, 1));
+        tx.sync.recordRejected({ ...entry(a, 5), why: "conflict" });
+        tx.sync.recordRejected(entry(b, 2));
+      });
+      expect(await store.sync.rejected(10)).toEqual([entry(b, 2), entry(a, 1)]);
+      expect(await store.sync.rejected(1)).toEqual([entry(b, 2)]);
+    });
+
+    it("stores named values", async () => {
+      const store = await open();
+      expect(await store.sync.getValue("k")).toBeUndefined();
+      await store.transact((tx) => tx.sync.setValue("k", "one"));
+      await store.transact((tx) => tx.sync.setValue("k", "two"));
+      expect(await store.sync.getValue("k")).toBe("two");
+    });
+
+    it("writes nothing when the transaction throws", async () => {
+      const store = await open();
+      const a = remember();
+      const failed = store.transact((tx) => {
+        tx.sync.saveEnvelope(a.opId, envelopeOf(a));
+        tx.sync.putPending(pendingOf(a));
+        tx.sync.setPullFrontier({ [ME]: hlcAt(1) });
+        throw new Error("boom");
+      });
+      await expect(failed).rejects.toThrow("boom");
+      expect(await store.sync.envelope(a.opId)).toBeUndefined();
+      expect(await store.sync.pending()).toEqual([]);
+      expect(await store.sync.pullFrontier()).toEqual({});
+    });
+
+    it("does not share mutable bytes with the caller", async () => {
+      const store = await open();
+      const a = remember();
+      const bytes = new Uint8Array([9, 9]);
+      await store.transact((tx) => tx.sync.saveEnvelope(a.opId, envelopeOf(a, bytes)));
+      bytes[0] = 0;
+      expect((await store.sync.envelope(a.opId))?.contentCiphertext).toEqual(new Uint8Array([9, 9]));
+    });
+  });
+}

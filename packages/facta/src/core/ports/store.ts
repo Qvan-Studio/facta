@@ -2,6 +2,7 @@ import type { HlcString } from "../hlc.ts";
 import type { DeviceId, MemoryId, OpId } from "../op/ids.ts";
 import type { Frontier, HistoryRetention, MemoryKind, MemoryScope, Op, OpType } from "../op/types.ts";
 import type { ComponentState, VersionState } from "../reduce/state.ts";
+import type { SyncStateReads, SyncStateWrites } from "./store-sync.ts";
 
 /*
  * The Store port: one interface for ops, memories, usage, settings and the embed queue, because
@@ -24,6 +25,7 @@ export interface Store {
   readonly usage: UsageStore; // device-local, written outside transact, best effort
   readonly settings: SettingsReads;
   readonly vectors: VectorStore; // embed queue, written outside transact
+  readonly sync: SyncStateReads; // envelopes, push states, held and rejected ops
   close(): Promise<void>;
 }
 
@@ -42,6 +44,7 @@ export interface StoreTx {
     /** Replace every materialized row of the component with `state`. */
     replaceComponent(state: ComponentState): void;
   };
+  readonly sync: SyncStateWrites;
 }
 
 // ---- Store.ops (reads) ----

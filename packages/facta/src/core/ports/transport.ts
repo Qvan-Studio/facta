@@ -1,0 +1,70 @@
+import type { CreateGroupRequest, LatestSnapshotsResponse, OpHeader } from "@qvan-studio/facta-protocol";
+import type { Frontier } from "../op/types.ts";
+
+/*
+ * The Transport port: what a relay does for one device (docs/design.md, "Sync"). Headers are
+ * signed plaintext and bodies are sealed bytes; nothing else ever crosses it. Whatever comes back
+ * is untrusted and is verified by app/sync before it is used.
+ */
+
+export type BodyPart = "structure" | "content";
+
+export type BodyResult =
+  | { readonly kind: "ok"; readonly bytes: Uint8Array }
+  | { readonly kind: "missing" } // 404: not uploaded (yet)
+  | { readonly kind: "gone" }; // 410: deleted by a signed deleteBodies
+
+export interface PullPage {
+  readonly headers: readonly OpHeader[]; // order-key ascending
+  readonly more: boolean;
+}
+export interface PushResult {
+  readonly accepted: readonly string[];
+  readonly duplicate: readonly string[];
+}
+export type SnapshotListing = LatestSnapshotsResponse["snapshots"][number];
+
+export interface Transport {
+  createGroup(request: CreateGroupRequest): Promise<"created" | "exists">;
+  pushHeaders(headers: readonly OpHeader[]): Promise<PushResult>;
+  pullHeaders(since: Frontier, limit: number): Promise<PullPage>;
+  putBody(opId: string, part: BodyPart, bytes: Uint8Array): Promise<void>;
+  getBody(opId: string, part: BodyPart): Promise<BodyResult>;
+  deleteBodies(opIds: readonly string[]): Promise<void>;
+  putSnapshot(id: string, bytes: Uint8Array): Promise<void>;
+  latestSnapshots(): Promise<readonly SnapshotListing[]>;
+  getSnapshot(id: string): Promise<Uint8Array>;
+}
+
+export type TransportErrorKind =
+  | "offline"
+  | "rate-limited"
+  | "over-quota"
+  | "unauthorized"
+  | "forbidden"
+  | "not-found"
+  | "conflict"
+  | "out-of-order"
+  | "hash-mismatch"
+  | "gone" // putBody only: the body was deleted
+  | "payload-too-large"
+  | "server"
+  | "bad-response";
+
+/** `message` is our own text: it never carries request data or what the relay wrote. */
+export class TransportError extends Error {
+  readonly kind: TransportErrorKind;
+  readonly status: number | undefined;
+  readonly retryAfterMs: number | undefined;
+  /** The header the relay refused, when it named one. */
+  readonly opId: string | undefined;
+
+  constructor(kind: TransportErrorKind, message: string, status?: number, retryAfterMs?: number, opId?: string) {
+    super(message);
+    this.name = "TransportError";
+    this.kind = kind;
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
+    this.opId = opId;
+  }
+}

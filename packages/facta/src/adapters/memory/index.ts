@@ -1,6 +1,7 @@
 import type { Store } from "../../core/ports/index.ts";
 import { createMemoryReads, createTxMemories } from "./memories.ts";
 import { createOpReads, createSettingsReads, createTxOps } from "./op-log.ts";
+import { createSyncReads, createSyncWrites } from "./sync.ts";
 import { copyTables, emptyTables, type Tables } from "./tables.ts";
 import { createTransactor } from "./transact.ts";
 import { createUsageStore, createVectorStore } from "./usage.ts";
@@ -27,7 +28,7 @@ export function createMemoryStore(): Store {
   const transactor = createTransactor({
     read,
     commit,
-    makeTx: (draft) => ({ ops: createTxOps(draft), memories: createTxMemories(draft) }),
+    makeTx: (draft) => ({ ops: createTxOps(draft), memories: createTxMemories(draft), sync: createSyncWrites(draft) }),
   });
 
   return {
@@ -38,6 +39,7 @@ export function createMemoryStore(): Store {
     usage: createUsageStore(read, mutate),
     settings: createSettingsReads(read),
     vectors: createVectorStore(read, mutate),
+    sync: createSyncReads(read),
     close: async () => {
       closed = true;
       await transactor.idle();

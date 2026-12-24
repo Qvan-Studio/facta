@@ -4,6 +4,7 @@ import { createTxMemories } from "./memories-write.ts";
 import { createPruneReads } from "./prune-reads.ts";
 import { createSearchReads } from "./search.ts";
 import { createSettingsReads } from "./settings-repo.ts";
+import { createSyncReads, createSyncWrites } from "./sync-repo.ts";
 import { createUsageStore } from "./usage-repo.ts";
 import { createVectorStore } from "./vectors-repo.ts";
 import type { SqliteDriver } from "./driver.ts";
@@ -53,6 +54,7 @@ export async function createSqliteStore(opts: SqliteStoreOptions): Promise<Store
     createTx: (hooks) => ({
       ops: createTxOps(db, now, hooks.markContentDropped),
       memories: createTxMemories(db, hooks.markContentDropped),
+      sync: createSyncWrites(db),
     }),
   });
 
@@ -67,6 +69,7 @@ export async function createSqliteStore(opts: SqliteStoreOptions): Promise<Store
       ...(opts.vectorIndex === undefined ? {} : { vectorIndex: opts.vectorIndex }),
       ...(opts.onVectorWrite === undefined ? {} : { onVectorWrite: opts.onVectorWrite }),
     }),
+    sync: createSyncReads(db),
     close: async () => {
       if (closed) return;
       closed = true;

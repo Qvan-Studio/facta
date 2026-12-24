@@ -6,6 +6,7 @@ import { opLogContract } from "./store/op-log.ts";
 import { pruneReadsContract } from "./store/prune-reads.ts";
 import { readsContract } from "./store/reads.ts";
 import { searchContract } from "./store/search.ts";
+import { syncStoreContract } from "./store/sync.ts";
 import { usageVectorsContract } from "./store/usage-vectors.ts";
 
 /**
@@ -21,5 +22,6 @@ export function runStoreContract(makeStore: MakeStore): void {
     pruneReadsContract(makeStore);
     searchContract(makeStore);
     usageVectorsContract(makeStore);
+    syncStoreContract(makeStore);
   });
 }
