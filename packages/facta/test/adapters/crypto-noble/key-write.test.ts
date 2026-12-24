@@ -113,7 +113,7 @@ describe("writing the key file", () => {
   it("loses no epoch when several processes add them at once", async () => {
     const home = await fresh();
     const writers = Array.from({ length: 5 }, () =>
-      start(["--experimental-transform-types", "--conditions=facta-source", WRITER, home, "8"]),
+      start(["--conditions=facta-source", WRITER, home, "8"]),
     );
     await Promise.all(writers.map((writer) => writer.firstLine()));
     for (const writer of writers) writer.child.stdin.end("go\n");

@@ -123,6 +123,10 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
+      - name: Typecheck
+        # also builds the workspace packages that the daemon processes of these tests load
+        run: bun run typecheck
+
       - name: Daemon, ipc, home, cli, MCP shim, lock and clock tests
         run: >-
           bun run test
