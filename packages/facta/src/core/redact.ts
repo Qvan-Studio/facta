@@ -1,6 +1,6 @@
 import { marker, SECRET_PATTERNS, type SecretKind } from "./redact-patterns.ts";
 
-export { REDACTION_PREFIX, type SecretKind } from "./redact-patterns.ts";
+export { endsInSecretKey, REDACTION_PREFIX, type SecretKind } from "./redact-patterns.ts";
 
 export interface Redaction {
   readonly kind: SecretKind;

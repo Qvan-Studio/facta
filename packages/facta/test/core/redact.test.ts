@@ -110,6 +110,42 @@ describe("redactSecrets: negative near-misses", () => {
   });
 });
 
+// Made up, and built by concatenation so no scanner reads it as a credential.
+const PHRASE = ["correct", "horse", "made", "up"].join("-");
+
+describe("redactSecrets: what stands around an assignment", () => {
+  const hidden = mark("assignment");
+
+  it.each([
+    ["a parent key on the line before", `config:\npassword: ${PHRASE}`, `config:\npassword: ${hidden}`],
+    ["two-space YAML", `db:\n  password: ${PHRASE}`, `db:\n  password: ${hidden}`],
+    ["a word ending in a colon", `Here it is: password: ${PHRASE}`, `Here it is: password: ${hidden}`],
+    ["nested parents", `app:\n  database:\n    password: ${PHRASE}`, `app:\n  database:\n    password: ${hidden}`],
+    ["a secret-named parent", `secrets:\n  password: ${PHRASE}`, `secrets:\n  password: ${hidden}`],
+    ["a secret-named parent and a spaced separator", `credentials:\n  password = ${PHRASE}`, `credentials:\n  password = ${hidden}`],
+    ["a quoted key under a secret-named parent", `credentials:\n  "password": "${PHRASE}"`, `credentials:\n  "password": "${hidden}"`],
+    ["an indented value on the next line", `password:\n    ${PHRASE}\nnext`, `password:\n    ${hidden}\nnext`],
+    ["a CRLF before the value", `password:\r\n\t${PHRASE}`, `password:\r\n\t${hidden}`],
+    ["several spaces before the value", `password:        ${PHRASE}`, `password:        ${hidden}`],
+    ["a value alone on its line after a blank line", `password:\n\n${PHRASE}\n`, `password:\n\n${hidden}\n`],
+    ["a quoted value after a blank line", `password:\n\n"${PHRASE} and more" it says`, `password:\n\n"${hidden}" it says`],
+  ])("redacts the value after %s", (_name, input, expected) => {
+    expect(redactSecrets(input).text).toBe(expected);
+    expect(redactSecrets(expected)).toEqual({ text: expected, redactions: [] });
+  });
+
+  it.each([
+    "Set the password:\n\nThen restart the service and check the logs.",
+    "## Rotating the token:\n\nAsk whoever is on call, then redeploy.",
+    "secret:\r\n\r\nNothing here is filled in yet.",
+    "config: the file\nhost: example.test\nnote: see below",
+    "The token budget: a few thousand words.\nReason: the model is small.",
+    "function open(path: string,    mode: number): void {}",
+  ])("leaves ordinary text as it is: %s", (input) => {
+    expect(redactSecrets(input)).toEqual({ text: input, redactions: [] });
+  });
+});
+
 describe("redactSecrets: counting and ordering", () => {
   it("counts two secrets of the same kind", () => {
     const result = redactSecrets(`${githubToken()} and ${githubToken()}`);
@@ -178,6 +214,7 @@ describe("redactSecrets: idempotence", () => {
       fc.string(),
       fc.constantFrom(...fakeSecretBuilders.map((build) => build())),
       fc.constantFrom("password=", "token: ", "Bearer ", "Basic ", "://", ":", "@", '"', "'", "eyJ", "sk-", "[REDACTED:"),
+      fc.constantFrom("\n", "\n\n", "    ", "config:", "secrets:", "password:\n\n"),
     );
     await fc.assert(
       fc.property(fc.array(fragment, { maxLength: 12 }), (parts) => {

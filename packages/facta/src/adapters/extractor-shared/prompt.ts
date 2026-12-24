@@ -24,9 +24,13 @@ Most sessions hold nothing worth remembering. Then return an empty list.
 Answer with JSON that matches this schema:`;
 
 export function buildMessages(slice: TranscriptSlice): readonly ChatMessage[] {
-  const lines = slice.entries.map((entry) => `${entry.role === "user" ? "USER" : "ASSISTANT"}: ${toOneLine(entry.text)}`);
-  // The last look, on the exact text that is sent: joining entries or cutting one can create a match.
-  const transcript = redactSecrets(["<transcript>", ...lines, "</transcript>"].join("\n")).text;
+  // The last look, at each entry as it is sent: cutting one can create a match. Per entry, not on
+  // the joined text, where a key at the end of one entry would take the next role label as its value.
+  // A key and value in two entries are handled before slicing (core/extraction/sent-text.ts).
+  const lines = slice.entries.map(
+    (entry) => `${entry.role === "user" ? "USER" : "ASSISTANT"}: ${redactSecrets(toOneLine(entry.text)).text}`,
+  );
+  const transcript = ["<transcript>", ...lines, "</transcript>"].join("\n");
   return [
     { role: "system", content: `${INSTRUCTIONS}\n${JSON.stringify(EXTRACTION_JSON_SCHEMA)}` },
     { role: "user", content: transcript },

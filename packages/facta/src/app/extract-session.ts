@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { finalizeCandidates, type FactToRemember } from "../core/extraction/candidates.ts";
-import { redactForSending } from "../core/extraction/sent-text.ts";
+import { redactEntries } from "../core/extraction/sent-text.ts";
 import { sliceEntries } from "../core/extraction/slice.ts";
 import { ExtractorError } from "../core/ports/index.ts";
 import type { CandidateFact, ExtractionJob, ExtractionQueue, ExtractionSkipReason, Extractor } from "../core/ports/index.ts";
@@ -70,7 +70,8 @@ async function loadEntries(deps: ExtractSessionDeps, job: ExtractionJob): Promis
   if (!eligibility.eligible) return { skip: eligibility.reason };
   const { entries, dropped } = filterTranscript(lines);
   if (entries.length === 0 && dropped.non_interactive > 0) return { skip: "non_interactive" };
-  const fresh = entries.slice(job.entriesDone);
+  // Redacted as a whole session: the key for a fresh entry can sit in one already extracted.
+  const fresh = redactEntries(entries).slice(job.entriesDone);
   return fresh.length === 0 ? { skip: "no_new_entries" } : { skip: null, fresh, total: entries.length };
 }
 
@@ -80,8 +81,7 @@ async function extractAll(
   fresh: readonly TranscriptEntry[],
   signal: AbortSignal,
 ): Promise<readonly CandidateFact[]> {
-  const redacted = fresh.map((entry) => ({ ...entry, text: redactForSending(entry.text) }));
-  const { slices, skipped } = sliceEntries(redacted);
+  const { slices, skipped } = sliceEntries(fresh);
   deps.log("extracting", { jobId: job.id, slices: slices.length, skippedEntries: skipped });
   const answers: CandidateFact[] = [];
   for (const entries of slices) {

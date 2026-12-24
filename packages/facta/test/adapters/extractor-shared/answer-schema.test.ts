@@ -102,4 +102,10 @@ describe("buildMessages", () => {
     expect(system?.content).toContain(JSON.stringify(EXTRACTION_JSON_SCHEMA));
     expect(PROMPT_VERSION).toBe("facta-extract/v1");
   });
+
+  it("keeps the role label when an entry ends in a secret-named key", () => {
+    const entries = [entry("assistant", "I need the staging password:"), entry("user", "nothing yet")];
+    const [, user] = buildMessages({ ...slice, entries });
+    expect(user?.content).toContain("ASSISTANT: I need the staging password:\nUSER: nothing yet");
+  });
 });

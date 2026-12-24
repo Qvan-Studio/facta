@@ -395,8 +395,12 @@ in the daemon runs the jobs one at a time:
   the daemon down cannot do so forever.
 - Text is redacted in the form in which it is sent: a secret the patterns miss in the raw
   transcript can match once its lines are joined. That happens before slicing, so a cut cannot
-  leave part of a value, and once more on the finished request, because cutting and joining
-  entries can create a match.
+  leave part of a value, and once more on each cut entry, because a cut can create a match.
+- A key can end one entry and its value start the next ("I need the password:", then the reply).
+  The start of that next entry is then redacted as the value, and its role label stays. This runs
+  over the whole session, so it also holds across slices and across runs. It covers what the
+  assignment rule would take after the key (one word or one quoted phrase), so a secret further
+  into the reply is not caught.
 - Nothing is saved until every slice was answered, so a retry cannot save a fact twice.
 - Redirects are not followed, and an error never carries a response body or the API key.
 - The API key comes from an environment variable only.
@@ -526,6 +530,10 @@ in the daemon runs the jobs one at a time:
   - The property test delivers ops out of order and with missing dependencies.
 - **Redaction runs before an op is created.** A secret inside an op body would spread to every
   device.
+- The generic `key: value` rule matches secret-named keys only, so another key in front of one
+  (`config: password: …`) cannot take it as its value. The value may be indented on the next
+  line. After a blank line it counts only when it is quoted or alone on its line, so a sentence
+  in a later paragraph stays readable; an unquoted secret followed by more words there is missed.
 
 ### Component lifecycle
 

@@ -351,9 +351,26 @@ describe("runNextExtractionJob against a model endpoint", () => {
     expect(redactSecrets(sent).redactions).toEqual([]);
   });
 
-  it("sends nothing the redactor would catch across two joined entries", async () => {
-    const sent = await sentFor("what goes after password:", "nothing yet");
-    expect(sent).toContain("nothing yet");
-    expect(redactSecrets(sent).redactions).toEqual([]);
+  it("redacts the reply to an entry that ends in a secret-named key, and keeps who is speaking", async () => {
+    const sent = await sentFor("I need the staging password:", PASSPHRASE);
+    expect(sent).not.toContain(PASSPHRASE);
+    expect(sent).toContain("USER: I need the staging password:\nUSER: [REDACTED:assignment]");
+  });
+
+  it("does so when the key was in an entry an earlier run already extracted", async () => {
+    const llm = await fakeLlm();
+    llm.reply(ollamaReply(factsAnswer()));
+    llm.reply(ollamaReply(factsAnswer()));
+    const world = await makeWorld([userLine("I need the staging password:")]);
+    const deps: ExtractSessionDeps = { ...world.deps, extractor: createOllamaExtractor({ baseUrl: llm.url, model: "m" }) };
+    const run = async (): Promise<void> => {
+      await world.enqueue();
+      expect(await runNextExtractionJob(deps, new AbortController().signal)).toBe("done");
+    };
+    await run();
+    world.lines = [userLine("I need the staging password:"), userLine(PASSPHRASE)];
+    await run();
+    expect(llm.requests).toHaveLength(2);
+    expect(llm.requests[1]?.raw).not.toContain(PASSPHRASE);
   });
 });

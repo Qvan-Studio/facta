@@ -55,19 +55,41 @@ const keepPrefix =
   (match: string, groups: readonly string[]): string =>
     match.slice(0, match.length - (groups[valueGroup] ?? "").length) + marker(kind);
 
-// Step 1 of the generic assignment: any `key<sep>value`. Key characters never include ':', '=',
-// quotes or spaces, so key and separator cannot trade characters while backtracking. The separator
-// takes an optional closing quote so `"password": "..."` (JSON) matches. A quoted value runs to its
-// closing quote on the same line and may contain spaces and the other quote (pass phrases); an unquoted one stops at
-// whitespace. Either skips markers (idempotence), environment references, placeholders and masks.
-// Groups: 1 key, 2 separator, 3 quote (empty when unquoted), 4 value.
-const ASSIGNMENT =
-  /\b([A-Za-z][A-Za-z0-9_.-]{0,59})(["']?\s{0,3}[:=]\s{0,3})(?:(["'])((?!\[REDACTED:)(?![$<{*])(?:(?!\3)[^\n\r`]){4,512})\3|()((?!\[REDACTED:)(?![$<{*])[^\s"'`,;]{4,512}))/g;
+// The words that make a key name a secret. Substring match, deliberately broad: a false positive
+// costs a word in a memory, a false negative leaks a credential to every device.
+const SECRET_WORD = String.raw`(?i:password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credential)`;
+const KEY_CHAR = "[A-Za-z0-9_.-]";
 
-// Step 2: redact only when the key names a secret. Substring match, deliberately broad: a false
-// positive costs a word in a memory, a false negative leaks a credential to every device.
-const SECRET_KEY_WORDS =
-  /password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credential/i;
+// The assignment rule, `key<sep>value`, for secret-named keys only. The lookahead in front of the
+// key is what keeps another key from matching: in `config: password: x` a match on `config` would
+// consume `password:` as its value, and the real assignment would never be tried.
+// Key characters never include ':', '=', quotes or spaces, so key and separator cannot trade
+// characters while backtracking.
+const KEY = String.raw`\b(?=${KEY_CHAR}{0,59}?${SECRET_WORD})([A-Za-z]${KEY_CHAR}{0,59})`;
+// The separator takes an optional closing quote, so `"password": "..."` (JSON) matches. After it
+// comes either spaces and at most one line break with its indentation, or a few blank lines when
+// the value is quoted or alone on its line: a sentence in a later paragraph is not a value.
+const SEPARATOR =
+  String.raw`(["']?\s{0,3}[:=]` +
+  String.raw`(?:[^\S\r\n]{0,16}(?:\r?\n[^\S\r\n]{0,32})?|\s{0,3}(?=["']|\S{1,512}[^\S\r\n]{0,16}(?![^\r\n]))))`;
+// A value is never a marker (idempotence), an environment reference, a placeholder or a mask.
+const NOT_A_VALUE = String.raw`(?!\[REDACTED:)(?![$<{*])`;
+// Nor is it the next secret-named key, as in `secrets:` above `password: x`.
+const SECRET_NAME = `${KEY_CHAR}{0,59}?${SECRET_WORD}${KEY_CHAR}{0,59}`;
+const NOT_A_QUOTED_KEY = String.raw`(?!${SECRET_NAME}\3\s{0,3}[:=])`;
+const NOT_A_KEY = String.raw`(?!${SECRET_NAME}["']?(?:[^\S\r\n]{1,16}[:=]|[:=](?![^\s"'\x60,;])))`;
+// A quoted value runs to its closing quote on the same line and may contain spaces and the other
+// quote (pass phrases); an unquoted one stops at whitespace.
+const QUOTED = String.raw`(["'])${NOT_A_VALUE}${NOT_A_QUOTED_KEY}((?:(?!\3)[^\n\r\x60]){4,512})\3`;
+const UNQUOTED = String.raw`()${NOT_A_VALUE}${NOT_A_KEY}([^\s"'\x60,;]{4,512})`;
+// Groups: 1 key, 2 separator, 3 quote (empty when unquoted), 4 value.
+const ASSIGNMENT = new RegExp(`${KEY}${SEPARATOR}(?:${QUOTED}|${UNQUOTED})`, "g");
+
+// A secret-named key and separator with nothing after them but spaces and Markdown emphasis.
+const KEY_AT_END = new RegExp(String.raw`${SECRET_WORD}${KEY_CHAR}{0,59}["']?\s{0,3}[:=][\s*\x60]{0,8}$`);
+const KEY_AT_END_WINDOW = 160; // longer than the longest match, so the test stays constant time
+
+export const endsInSecretKey = (text: string): boolean => KEY_AT_END.test(text.slice(-KEY_AT_END_WINDOW));
 
 /** Private key blocks (row 1) are not a regex: see scanPrivateKeys in redact.ts. */
 export const SECRET_PATTERNS: readonly PatternRule[] = [
@@ -107,9 +129,9 @@ export const SECRET_PATTERNS: readonly PatternRule[] = [
   {
     kind: "assignment",
     regex: ASSIGNMENT,
-    rewrite: (match, g) => {
+    rewrite: (_match, g) => {
       const [key = "", sep = "", quote = ""] = g;
-      return SECRET_KEY_WORDS.test(key) ? `${key}${sep}${quote ?? ""}${marker("assignment")}${quote ?? ""}` : null;
+      return `${key}${sep}${quote ?? ""}${marker("assignment")}${quote ?? ""}`;
     },
   },
 ];
