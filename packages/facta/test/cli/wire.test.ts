@@ -1,14 +1,17 @@
 import { mkdtemp, realpath } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import os from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DAEMON_PROBE_MS } from "../../src/cli/daemon-probe.ts";
 import { DaemonRefusedError } from "../../src/cli/init-steps/index.ts";
-import { createInitContext } from "../../src/cli/wire.ts";
+import { createInitContext, createServiceFor } from "../../src/cli/wire.ts";
 import { installLayout } from "../../src/cli/install/layout.ts";
 import { isSelfContained, stableNodePath } from "../../src/cli/install/node-path.ts";
 import { nodeIn } from "../../src/home/install-paths.ts";
 import { writeDaemonInfo } from "../../src/home/daemon-info.ts";
+import { factaPaths } from "../../src/home/paths.ts";
 import { ensureToken } from "../../src/home/token.ts";
 import { encodeFrame } from "../../src/ipc/framing.ts";
 import { resultResponse } from "../../src/ipc/jsonrpc.ts";
@@ -121,5 +124,21 @@ describe("createInitContext", () => {
     const ctx = await context(daemon.home);
     await expect(ctx.daemon.version()).rejects.toThrow(DaemonRefusedError);
     await expect(ctx.daemon.version()).rejects.toMatchObject({ pid: process.pid });
+  });
+});
+
+// A container may run a uid without a passwd entry: `init` must still go on there.
+describe("createServiceFor without a user record", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    syncBuiltinESMExports();
+  });
+
+  it("still builds a manager", () => {
+    vi.spyOn(os, "userInfo").mockImplementation(() => {
+      throw new Error("uv_os_get_passwd returned ENOENT");
+    });
+    syncBuiltinESMExports();
+    expect(() => createServiceFor(factaPaths({ FACTA_HOME: join(os.tmpdir(), "f-none") }))).not.toThrow();
   });
 });

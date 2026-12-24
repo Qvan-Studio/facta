@@ -24,7 +24,7 @@ async function isUp(ctx: InitContext, service: ServiceManager): Promise<boolean>
 
 async function plan(ctx: InitContext): Promise<StepPlan> {
   const { service } = ctx;
-  if (!ctx.installService || service === null) return skipped("not installed; the daemon starts on demand");
+  if (!ctx.installService || service === null) return skipped("not set up by this run");
   const blocker = await service.blocker();
   if (blocker !== null) return skipped(blockedDetail(blocker));
   if (await isUp(ctx, service)) return { state: "present", detail: `${service.kind} runs the daemon` };

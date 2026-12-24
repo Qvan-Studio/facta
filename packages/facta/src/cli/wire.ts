@@ -49,6 +49,15 @@ function daemonAccess(paths: FactaPaths): InitContext["daemon"] {
   };
 }
 
+/** Only Windows' task definition uses the name; a uid without a user record must not stop `init`. */
+function currentUsername(): string {
+  try {
+    return userInfo().username;
+  } catch {
+    return process.env.USERNAME ?? process.env.USER ?? "user";
+  }
+}
+
 /** The user service of this home, or null on a platform without a service manager. */
 export function createServiceFor(paths: FactaPaths): ServiceManager | null {
   return createServiceManager(process.platform, {
@@ -56,7 +65,7 @@ export function createServiceFor(paths: FactaPaths): ServiceManager | null {
     fs: serviceFs,
     user: {
       uid: process.getuid?.() ?? -1,
-      username: userInfo().username,
+      username: currentUsername(),
       domain: process.env.USERDOMAIN ?? hostname(),
     },
     daemon: serviceDaemon(paths),

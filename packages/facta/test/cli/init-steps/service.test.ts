@@ -16,7 +16,7 @@ describe("the service step", () => {
   it("is skipped with --no-service, without asking the service manager", async () => {
     const world = await installed();
     const ctx = { ...world.ctx, installService: false, service: null };
-    expect(await runStep("service", ctx)).toMatchObject({ state: "skipped", detail: "not installed; the daemon starts on demand" });
+    expect(await runStep("service", ctx)).toMatchObject({ state: "skipped", detail: "not set up by this run" });
     expect(world.fake.service.calls).toEqual([]);
   });
 
