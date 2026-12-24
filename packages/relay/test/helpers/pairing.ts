@@ -13,8 +13,9 @@ export function slotBody(slot: PairingSlot, secret = "made-up secret", protect =
   const bodies: Record<PairingSlot, () => unknown> = {
     "j-commit": () => ({ v: 1, commitment: random(32) }),
     "a-reveal": () => ({ v: 1, nonce: random(32) }),
-    "j-reveal": () => ({ v: 1, kemPublicKey: random(1216), nonce: random(32) }),
+    "j-reveal": () => ({ v: 1, kemPublicKey: random(1216) }),
     "a-encap": () => ({ v: 1, cipherText: random(1120) }),
+    "j-nonce": () => ({ v: 1, nonce: random(32) }),
     "j-identity": sealed,
     "a-grant": sealed,
     "a-abort": () => abort,

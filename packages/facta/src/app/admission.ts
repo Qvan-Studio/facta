@@ -3,7 +3,7 @@ import type { Crypto, Store } from "../core/ports/index.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
 
 /*
- * Pairing's last check (docs/design.md, "Pairing", step 6): the group's log shows that a trusted
+ * Pairing's last check (docs/design.md, "Pairing", step 9): the group's log shows that a trusted
  * device added this one. The joiner makes it after its first pull, and the daemon after later
  * pulls while a join still waits for it.
  */

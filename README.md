@@ -25,8 +25,6 @@ Claude Code and Codex; Cursor, opencode and other MCP clients you add yourself.
   ciphertext, with end-to-end encryption and post-quantum key exchange.
 - **Free self-hosted sync.** You run the relay yourself and sync your own
   devices at no cost. Shared groups, planned after the first release, will use the same open protocol.
-  Until the open problem in [docs/design.md](docs/design.md) is fixed, pair only through a relay
-  that you run yourself.
 - **Transcript extraction, if you turn it on.** Facta can also save facts from your Claude Code
   sessions, with a local Ollama model or your own key: see
   [docs/extraction.md](docs/extraction.md).

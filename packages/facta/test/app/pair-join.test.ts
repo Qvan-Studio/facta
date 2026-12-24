@@ -78,7 +78,7 @@ describe("pairing two devices", () => {
     expect(atGrant).toEqual([0]); // nothing of A's was still waiting to be pushed
     expect(beforeAnswer).not.toContain("j-identity");
     expect(beforeAnswer).not.toContain("a-grant");
-    expect(written).toEqual(["j-commit", "a-reveal", "j-reveal", "a-encap", "j-identity", "a-grant"]);
+    expect(written).toEqual(["j-commit", "a-reveal", "j-reveal", "a-encap", "j-nonce", "j-identity", "a-grant"]);
   });
 
   it.each(["initiator", "joiner"] as const)("aborts both sides when the %s says the codes differ", async (who) => {
@@ -216,17 +216,25 @@ describe("pairing two devices", () => {
     expect(run.j).toEqual({ status: "aborted", reason: "cancelled" });
   });
 
-  it.each(["j-reveal", "j-commit"] as const)("aborts with protocol-error when %s does not fit the commitment", async (slot) => {
+  it.each([
+    ["the commitment", "j-commit"],
+    ["the key", "j-reveal"],
+    ["the nonce", "j-nonce"],
+  ] as const)("aborts with protocol-error when %s does not fit the commitment", async (_what, slot) => {
     const a = await world.host();
     const j = await world.side();
     const mailbox = a.deps().mailbox;
+    const before = await opIds(a);
+    const other = "B".repeat(43);
+    // A valid key, so that only the commitment check can refuse it.
+    const otherKey = j.replica.crypto.pairing.newEphemeral().kemPublicKey;
+    const changes = { "j-commit": { commitment: other }, "j-reveal": { kemPublicKey: otherKey }, "j-nonce": { nonce: other } };
     const altered: PairingMailbox = {
       ...mailbox,
       getSlot: async (id, name) => {
         const message = await mailbox.getSlot(id, name);
         if (name !== slot || message === null || typeof message === "string") return message;
-        const other = "B".repeat(43);
-        return (slot === "j-reveal" ? { ...message, nonce: other } : { ...message, commitment: other }) as never;
+        return { ...message, ...changes[slot] } as never;
       },
     };
     const written: string[] = [];
@@ -235,7 +243,9 @@ describe("pairing two devices", () => {
     expect(run.j).toEqual({ status: "aborted", reason: "protocol-error" });
     expect(run.screenA.sas).toEqual([]);
     expect(written).toContain("a-abort");
-    expect(written).not.toContain("a-encap");
+    expect(written).not.toContain("a-grant");
+    expect(await mailbox.getSlot(run.screenA.codes[0] as string, "a-abort")).toEqual({ v: 1, reason: "protocol-error" });
+    expect(await opIds(a)).toEqual(before);
   });
 
   it("takes nothing up from a grant whose signature does not check", async () => {

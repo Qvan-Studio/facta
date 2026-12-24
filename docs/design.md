@@ -963,9 +963,9 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
 - **Adding a device.** Run `facta pair` on an existing device and `facta join` on the new one.
   - `facta pair` opens a pairing mailbox on the relay (random 128-bit id, 10-minute TTL,
     size-capped; the only unsigned data endpoint of the relay) and shows a code.
-  - `facta join <code>` sends a hash commitment to its ephemeral X-Wing key first, then both
-    sides reveal. Each shows a 6-digit short authentication string derived from the transcript
-    hash. A mismatch aborts.
+  - `facta join <code>` sends a hash commitment to its ephemeral X-Wing key and a random nonce
+    first, and reveals the nonce last. Each side shows a 6-digit short authentication string
+    derived from the transcript hash. A mismatch aborts.
   - After the user confirms the string on both devices, the existing device emits
     `DeviceAdd{newKey}` and sends every epoch key it holds, wrapped to the new device's
     key-agreement key. The new device can therefore read memories written before earlier
@@ -974,18 +974,23 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   time and polls for the other's, every second, until the mailbox's 10 minutes are over.
   1. J: `j-commit`, `sha256(JCS({kemPublicKey, nonce}))` of its ephemeral X-Wing key. A taken slot
      means someone else answered first, and J stops.
-  2. A: `a-reveal`, a random nonce. J: `j-reveal`, the key and its nonce. A checks the commitment
-     in constant time.
-  3. A: `a-encap`, the X-Wing ciphertext. Both hash the transcript
+  2. A: `a-reveal`, a random nonce.
+  3. J: `j-reveal`, the key, without its nonce.
+  4. A: `a-encap`, the X-Wing ciphertext for that key, which is not checked yet: nothing is
+     derived from the shared secret or shown at this point.
+  5. J, only once it has read `a-encap` and decapsulated it: `j-nonce`, the nonce in the
+     commitment.
+  6. A checks the commitment over the key and the nonce in constant time, and stops on a mismatch,
+     before any digits. Both hash the transcript
      `{v, mailboxId, commitment, nonceA, kemPublicKey, nonceJ, cipherText}`; the six digits and the
      session key come from that hash (HKDF labels `facta/pair/sas/v1` and `facta/pair/key/v1`,
      frozen by a test vector).
-  4. J, once its user said the digits match: `j-identity`, its device id, long-term KEM key and
+  7. J, once its user said the digits match: `j-identity`, its device id, long-term KEM key and
      name, sealed with the session key.
-  5. A, once its user said so too: emits and pushes the `DeviceAdd`, then writes `a-grant`, sealed
+  8. A, once its user said so too: emits and pushes the `DeviceAdd`, then writes `a-grant`, sealed
      and signed with its device key: group id, recovery public keys and every epoch key it holds,
      wrapped to J.
-  6. J checks the signature, takes up the group, pulls, and checks that the named `DeviceAdd` adds
+  9. J checks the signature, takes up the group, pulls, and checks that the named `DeviceAdd` adds
      it and that the trust replay accepts its signer. A pull that fails for a passing reason is
      tried again a few times. Until the check passes, sync is in manual mode and `config.json`
      holds `sync.pendingJoin` (the `DeviceAdd` to look for and the mode to go back to), so a join
@@ -999,11 +1004,12 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
      up the group has to be run again; until then J syncs nothing, so that it does not register
      its own group on the new relay.
 
-  **Open problem, to be fixed before release.** The order above does not stop a relay in the
-  middle. A's `a-encap` is part of what the six digits come from, is sent after A has seen J's last
-  value, and nothing commits to it, so an attacker playing A towards J can try ciphertexts until
-  J's digits equal A's. The short string must not be relied on against an active relay until the
-  order of the messages is changed.
+  **Why this order.** A relay in the middle has to make the two screens show the same digits.
+  Each side's last value is fixed before it can learn the other's. Towards A, the attacker's key
+  and nonce are committed to before it sees A's nonce or ciphertext. Towards J, the attacker's
+  nonce and ciphertext are sent before J's nonce is out. So it cannot try values until the digits
+  agree: it gets one try in a million for each pairing the users run. The commitment does not give
+  J's nonce away early, because the nonce is 32 random bytes.
 
   **What can still stop it.** A looks for J's abort after opening the identity, and again for J's
   abort, its own interrupt and the mailbox's remaining life (at least 30 seconds) just before the

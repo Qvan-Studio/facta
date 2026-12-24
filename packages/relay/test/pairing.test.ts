@@ -45,6 +45,24 @@ describe("the pairing mailbox", () => {
     expect((await getSlot(relay, id, "j-commit")).status).toBe(404);
   });
 
+  it("takes the joiner's nonce in its own slot, once", async () => {
+    const relay = await startTestRelay();
+    const id = await mailbox(relay);
+    const body = slotBody("j-nonce");
+    expect((await putSlot(relay, id, "j-nonce", body)).status).toBe(201);
+    expect((await getSlot(relay, id, "j-nonce")).json()).toEqual(body);
+    expect(outcome(await putSlot(relay, id, "j-nonce", slotBody("j-nonce")))).toEqual([409, "slot-taken"]);
+  });
+
+  it("refuses a j-reveal that still carries the nonce, like any bad message", async () => {
+    const relay = await startTestRelay();
+    const id = await mailbox(relay);
+    const { nonce } = slotBody("j-nonce") as { nonce: string };
+    const body = { ...(slotBody("j-reveal") as object), nonce };
+    expect(outcome(await putSlot(relay, id, "j-reveal", body))).toEqual([400, "invalid-request"]);
+    expect((await getSlot(relay, id, "j-reveal")).status).toBe(404);
+  });
+
   // Checked on what the route hands to the mailbox: GET parses the bytes again, so the response alone
   // would hide raw bytes kept in memory.
   it("keeps only the message it validated, not other text sent with it", async () => {

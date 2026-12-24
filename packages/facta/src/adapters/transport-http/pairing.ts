@@ -29,6 +29,7 @@ const SCHEMAS = {
   "a-reveal": PairingNonceSchema,
   "j-reveal": PairingRevealSchema,
   "a-encap": PairingEncapSchema,
+  "j-nonce": PairingNonceSchema,
   "j-identity": PairingSealedSchema,
   "a-grant": PairingSealedSchema,
   "a-abort": PairingAbortSchema,

@@ -39,7 +39,7 @@ const CASES: readonly Case[] = [
   { name: "CreateMailboxResponse", schema: msg.CreateMailboxResponseSchema, valid: { mailboxId: "0123456789ABCDEFGHJKMNPQRS", expiresAtMs: 1 }, invalid: { mailboxId: "0123456789ABCDEFGHJKMNPQRI", expiresAtMs: 1 } },
   { name: "PairingCommit", schema: msg.PairingCommitSchema, valid: { v: 1, commitment: bytes(32, 1) }, invalid: { v: 1, commitment: bytes(16, 1) } },
   { name: "PairingNonce", schema: msg.PairingNonceSchema, valid: { v: 1, nonce: bytes(32, 2) }, invalid: { v: 2, nonce: bytes(32, 2) } },
-  { name: "PairingReveal", schema: msg.PairingRevealSchema, valid: { v: 1, kemPublicKey: bytes(1216, 3), nonce: bytes(32, 3) }, invalid: { v: 1, kemPublicKey: bytes(1120, 3), nonce: bytes(32, 3) } },
+  { name: "PairingReveal", schema: msg.PairingRevealSchema, valid: { v: 1, kemPublicKey: bytes(1216, 3) }, invalid: { v: 1, kemPublicKey: bytes(1120, 3) } },
   { name: "PairingEncap", schema: msg.PairingEncapSchema, valid: { v: 1, cipherText: bytes(1120, 4) }, invalid: { v: 1, cipherText: bytes(1216, 4) } },
   { name: "PairingSealed", schema: msg.PairingSealedSchema, valid: { v: 1, nonce: bytes(24, 5), ciphertext: "abc" }, invalid: { v: 1, nonce: bytes(12, 5), ciphertext: "abc" } },
   { name: "PairingAbort", schema: msg.PairingAbortSchema, valid: { v: 1, reason: "timeout" }, invalid: { v: 1, reason: "bored" } },
@@ -99,7 +99,21 @@ describe("limits", () => {
   });
 
   it("lists the pairing slots in protocol order", () => {
-    expect(msg.PAIRING_SLOTS).toEqual(["j-commit", "a-reveal", "j-reveal", "a-encap", "j-identity", "a-grant", "a-abort", "j-abort"]);
+    expect(msg.PAIRING_SLOTS).toEqual(["j-commit", "a-reveal", "j-reveal", "a-encap", "j-nonce", "j-identity", "a-grant", "a-abort", "j-abort"]);
+  });
+
+  it("reveals the joiner's key in j-reveal and takes no nonce with it", () => {
+    const kemPublicKey = b64uEncode(new Uint8Array(1216));
+    const nonce = b64uEncode(new Uint8Array(32));
+    expect(msg.PairingRevealSchema.safeParse({ v: 1, kemPublicKey }).success).toBe(true);
+    expect(msg.PairingRevealSchema.safeParse({ v: 1, kemPublicKey, nonce }).success).toBe(false);
+  });
+
+  it("takes a 32-byte nonce and nothing else in a nonce message (a-reveal and j-nonce)", () => {
+    const nonce = b64uEncode(new Uint8Array(32));
+    expect(msg.PairingNonceSchema.safeParse({ v: 1, nonce }).success).toBe(true);
+    expect(msg.PairingNonceSchema.safeParse({ v: 1, nonce: b64uEncode(new Uint8Array(31)) }).success).toBe(false);
+    expect(msg.PairingNonceSchema.safeParse({ v: 1, nonce, kemPublicKey: "made-up" }).success).toBe(false);
   });
 
   it("lists every error code", () => {

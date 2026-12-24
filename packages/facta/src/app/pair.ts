@@ -22,7 +22,7 @@ import {
 } from "./pairing-channel.ts";
 
 /*
- * The existing device's half of pairing (docs/design.md, "Pairing"): steps 1, 3, 5, 6 and 8.
+ * The existing device's half of pairing (docs/design.md, "Pairing"): steps 2, 4, 6 and 8.
  * Nothing long-term and no key leaves before the user confirmed the digits.
  */
 
@@ -56,16 +56,20 @@ async function requireGroup(deps: PairingDeps): Promise<void> {
   if (deps.crypto.pendingBootstrap() !== null) throw new PairingRefusedError(NOT_REGISTERED);
 }
 
-/** Steps 1 to 5: the commitment, the reveals and the encapsulation. */
+/**
+ * Steps 1 to 6: the commitment, the reveals and the encapsulation. The key is checked against the
+ * commitment only with J's nonce, which J sends once it has our ciphertext; no digits before that.
+ */
 async function exchange(deps: PairingDeps, channel: Channel) {
   const { pairing } = deps.crypto;
   const { commitment } = await channel.receive("j-commit");
   const nonceA = pairing.newNonce();
   await channel.send("a-reveal", { v: 1, nonce: nonceA });
-  const { kemPublicKey, nonce: nonceJ } = await channel.receive("j-reveal");
-  if (!pairing.checkCommitment(commitment, kemPublicKey, nonceJ)) throw new PairingStop("protocol-error");
+  const { kemPublicKey } = await channel.receive("j-reveal");
   const { cipherText, secret } = trusting(() => pairing.encapsulate(kemPublicKey));
   await channel.send("a-encap", { v: 1, cipherText });
+  const { nonce: nonceJ } = await channel.receive("j-nonce");
+  if (!pairing.checkCommitment(commitment, kemPublicKey, nonceJ)) throw new PairingStop("protocol-error");
   const transcript: PairingTranscript = {
     v: 1,
     mailboxId: channel.mailboxId,

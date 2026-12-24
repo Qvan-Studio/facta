@@ -16,7 +16,7 @@ import {
 import { clearRegisteredOrigin, saveRegisteredOrigin } from "./sync/relay-origin.ts";
 
 /*
- * The new device's half of pairing (docs/design.md, "Pairing"): steps 2, 4, 6, 7 and 9. Its own
+ * The new device's half of pairing (docs/design.md, "Pairing"): steps 1, 3, 5, 7 and 9. Its own
  * unregistered group, if it has one, is held back from registration once the user agreed to give
  * it up, and discarded only once a verified grant has arrived. From the moment `j-identity` may
  * have left, the other device may add this one, so sync stays paused however the pairing ends.
@@ -91,7 +91,10 @@ async function discardOwnGroup(deps: JoinerDeps): Promise<void> {
   await deps.crypto.abandonUnregisteredGroup();
 }
 
-/** Steps 2 and 4: commit to an ephemeral key, then reveal it, then decapsulate. */
+/**
+ * Steps 1, 3 and 5: commit to an ephemeral key, reveal it, decapsulate, and only then send the
+ * nonce: nothing A sends before the digits can depend on it.
+ */
 async function exchange(deps: JoinerDeps, ui: PairUi, channel: Channel) {
   const { pairing } = deps.crypto;
   const { kemPublicKey, handle } = pairing.newEphemeral();
@@ -104,9 +107,10 @@ async function exchange(deps: JoinerDeps, ui: PairUi, channel: Channel) {
     throw error;
   }
   const { nonce: nonceA } = await channel.receive("a-reveal");
-  await channel.send("j-reveal", { v: 1, kemPublicKey, nonce: nonceJ });
+  await channel.send("j-reveal", { v: 1, kemPublicKey });
   const { cipherText } = await channel.receive("a-encap");
   const secret = trusting(() => pairing.decapsulate(handle, cipherText));
+  await channel.send("j-nonce", { v: 1, nonce: nonceJ });
   const transcript: PairingTranscript = {
     v: 1,
     mailboxId: channel.mailboxId,
@@ -203,7 +207,7 @@ async function offerIdentity(deps: JoinerDeps, channel: Channel, session: Pairin
   }
 }
 
-/** Steps 2 to 9, and what the group's log then said. */
+/** Steps 1 to 9, and what the group's log then said. */
 async function joinOver(deps: JoinerDeps, ui: PairUi, channel: Channel, attempt: Attempt) {
   let verdict: Verdict = "admitted";
   const result = await runHandshake(channel, async () => {

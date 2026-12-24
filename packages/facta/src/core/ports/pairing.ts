@@ -26,6 +26,7 @@ export interface PairingMessages {
   "a-reveal": PairingNonce;
   "j-reveal": PairingReveal;
   "a-encap": PairingEncap;
+  "j-nonce": PairingNonce;
   "j-identity": PairingSealed;
   "a-grant": PairingSealed;
   "a-abort": PairingAbort;

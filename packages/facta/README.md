@@ -152,10 +152,9 @@ slower connection the upload is tried once a day, five times, and then left alon
 
 Install on the new device with `facta init`, then run `facta pair` on a device that already syncs
 and the command it prints on the new one, within 10 minutes. Both show six digits: **answer yes
-only when they are the same on both screens.** Anything else aborts the pairing. Until the open
-problem in [docs/design.md](../../docs/design.md) is fixed, pair only through a relay that you run
-yourself. The new device then has every memory, older ones included. If `init` made it sync keys of
-its own that no relay knows, `join` asks before discarding them and their recovery phrase.
+only when they are the same on both screens.** Anything else aborts the pairing. The new device
+then has every memory, older ones included. If `init` made it sync keys of its own that no relay
+knows, `join` asks before discarding them and their recovery phrase.
 
 If `join` could not check the group's log, automatic sync stays paused, nothing is pushed and
 `facta status` says what to do: usually `facta sync`, which checks again and restores your sync
