@@ -72,4 +72,40 @@ describe("a key epoch dated ahead of this device", () => {
     expect({ epochs: await epochs(b), held: b.crypto.epochIds().length }).toEqual(before);
     expect(b.logs.filter((e) => e.event === "rekey-skipped").length).toBeGreaterThan(0);
   });
+
+  /** N was paired while its clock and its host's read an hour ahead, then got its clock right. */
+  async function addedAhead() {
+    const [{ a, b }, c, n] = [await world.pair(), await world.replica(), await world.replica()];
+    await enroll(a, c);
+    for (const on of [a, b, c]) await on.sync.syncOnce();
+    for (const on of [a, n]) on.clock.setWallMs(START + HOUR);
+    await enroll(a, n);
+    await n.sync.pull();
+    n.clock.reset(NOW);
+    n.clock.setWallMs(NOW);
+    b.clock.setWallMs(NOW);
+    await removal(b, c);
+    await b.sync.push();
+    return { b, c, n };
+  }
+
+  it("does not make an epoch every cycle on a device whose own DeviceAdd is dated ahead", async () => {
+    const { n } = await addedAhead();
+    await n.sync.pull();
+    const before = { epochs: await epochs(n), held: n.crypto.epochIds().length };
+
+    for (let cycle = 0; cycle < 8; cycle++) await n.sync.syncOnce();
+
+    expect({ epochs: await epochs(n), held: n.crypto.epochIds().length }).toEqual(before);
+  });
+
+  it("refuses a removal on such a device before it makes a key", async () => {
+    const { b, n } = await addedAhead();
+    await n.sync.pull();
+    const held = n.crypto.epochIds().length;
+
+    await expect(removal(n, b)).rejects.toThrow("dated ahead of this device's clock");
+
+    expect(n.crypto.epochIds()).toHaveLength(held);
+  });
 });

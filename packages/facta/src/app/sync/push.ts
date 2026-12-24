@@ -5,7 +5,7 @@ import { absorbKeyEpochs } from "../key-epochs.ts";
 import { NEVER_UPLOADED } from "../retention.ts";
 import { isTrust, nextUnit } from "./push-cut.ts";
 import { settleRefusal, type Settled } from "./push-refused.ts";
-import { sealOp } from "./seal.ts";
+import { sealer } from "./seal.ts";
 import type { PushSummary, SyncDeps } from "./types.ts";
 
 /*
@@ -24,12 +24,14 @@ type Sealed = OutboxEntry & { readonly envelope: NonNullable<OutboxEntry["envelo
 
 async function sealAll(deps: SyncDeps, entries: readonly OutboxEntry[]): Promise<Sealed[]> {
   const sealed: Sealed[] = [];
+  let seal: ((op: OutboxEntry["op"]) => Sealed["envelope"]) | undefined;
   for (const entry of entries) {
     if (entry.state !== "unsealed" && entry.envelope !== null) {
       sealed.push({ ...entry, envelope: entry.envelope });
       continue;
     }
-    const envelope = sealOp(deps, entry.op);
+    seal ??= await sealer(deps);
+    const envelope = seal(entry.op);
     await deps.store.transact((tx) => {
       tx.sync.saveEnvelope(entry.opId, envelope);
       tx.sync.setPushState([entry.opId], "sealed");

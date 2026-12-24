@@ -11,6 +11,7 @@ import { buildOp } from "./build-op.ts";
 import { DeviceCommandError } from "./device-errors.ts";
 import { WritesBlockedError } from "./errors.ts";
 import type { KeyEpochEvent } from "./key-epochs.ts";
+import { heldChanges, type HeldChanges } from "./sync/trust.ts";
 
 /* A device-trust op of this device, for pairing (#36) and device management (#37). */
 
@@ -27,6 +28,11 @@ const MAX_EPOCH_DEVICES = 63;
 export interface EpochOpDeps extends TrustOpDeps {
   readonly crypto: Crypto;
   readonly log: (event: KeyEpochEvent) => void;
+}
+
+/** `heldChanges` over what this device holds back now. */
+export async function pendingChanges(store: Store, ops: readonly Op[], genesisKey: string): Promise<HeldChanges> {
+  return heldChanges((await store.sync.pending()).map((entry) => entry.header), ops, genesisKey);
 }
 
 /**
@@ -77,11 +83,14 @@ function wrapFor(deps: Pick<EpochOpDeps, "crypto" | "log">, epochId: string, dev
   }
 }
 
-/** Recipients: every trusted device of `ops`, plus the current recovery key. */
+const NONE: ReadonlySet<string> = new Set();
+
+/** Recipients: every trusted device of `ops`, plus the current recovery key, but none of `leaving`. */
 export function keyEpochStructure(
   deps: Pick<EpochOpDeps, "crypto" | "log">,
   ops: readonly Op[],
   epochId: string,
+  leaving: ReadonlySet<string> = NONE,
 ): KeyEpochStructure {
   const { trust, given } = replay(deps.crypto, ops);
   const devices = deviceDirectory(ops, trust).filter((device) => device.status === "trusted");
@@ -89,10 +98,12 @@ export function keyEpochStructure(
     throw new DeviceCommandError("This group has more devices than one key epoch can hold (63).");
   }
   const recovery = currentRecovery(ops, trust, given);
-  const wrappedKeys = [
-    ...devices.flatMap((device) => wrapFor(deps, epochId, device) ?? []),
-    { recipient: recovery.signPublicKey, wrapped: deps.crypto.wrapKey(epochId, recovery.kemPublicKey) },
-  ];
+  const wrappedKeys = devices
+    .filter((device) => !leaving.has(device.deviceId))
+    .flatMap((device) => wrapFor(deps, epochId, device) ?? []);
+  if (!leaving.has(recovery.signPublicKey)) {
+    wrappedKeys.push({ recipient: recovery.signPublicKey, wrapped: deps.crypto.wrapKey(epochId, recovery.kemPublicKey) });
+  }
   return { type: "key-epoch/v1", epochId, wrappedKeys };
 }
 
@@ -111,15 +122,19 @@ export function recoveryWraps(crypto: Crypto, ops: readonly Op[], recovery: Reco
 /**
  * One KeyEpoch per accepted epoch this device holds that another trusted device or the current
  * recovery key has no wrap of. Only a wrap counts: a DeviceAdd does not show what its signer handed over, and
- * an epoch made while a device was joining, restoring or resetting was never wrapped to it.
+ * an epoch made while a device was joining, restoring or resetting was never wrapped to it. None of
+ * `leaving` gets one.
  */
 export function missingWraps(
   deps: Pick<EpochOpDeps, "crypto" | "log">,
   ops: readonly Op[],
   self: string,
+  leaving: ReadonlySet<string> = NONE,
 ): readonly KeyEpochStructure[] {
   const { trust, given } = replay(deps.crypto, ops);
-  const others = deviceDirectory(ops, trust).filter((d) => d.status === "trusted" && d.deviceId !== self);
+  const others = deviceDirectory(ops, trust).filter(
+    (d) => d.status === "trusted" && d.deviceId !== self && !leaving.has(d.deviceId),
+  );
   const recovery = currentRecovery(ops, trust, given);
   const held = new Set(deps.crypto.epochIds());
   return [...recipientsByEpoch(ops, trust)].flatMap(([epochId, to]) => {
@@ -127,7 +142,7 @@ export function missingWraps(
     const wrappedKeys = others
       .filter((device) => !to.has(device.deviceId))
       .flatMap((device) => wrapFor(deps, epochId, device) ?? []);
-    if (!to.has(recovery.signPublicKey)) {
+    if (!to.has(recovery.signPublicKey) && !leaving.has(recovery.signPublicKey)) {
       const wrapped = deps.crypto.wrapKey(epochId, recovery.kemPublicKey);
       wrappedKeys.push({ recipient: recovery.signPublicKey, wrapped });
     }

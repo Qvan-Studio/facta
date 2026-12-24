@@ -1,7 +1,7 @@
 import type { OpHeader } from "../../../src/core/op/header.ts";
 import { describe, expect, it } from "vitest";
 import { applyOpsInTx } from "../../../src/app/apply-ops.ts";
-import { sealOp } from "../../../src/app/sync/seal.ts";
+import { sealer } from "../../../src/app/sync/seal.ts";
 import { buildTrustOp } from "../../../src/app/trust-ops.ts";
 import type { Op, Structure } from "../../../src/core/op/types.ts";
 import { TransportError, type Transport } from "../../../src/core/ports/index.ts";
@@ -108,7 +108,7 @@ describe("pushing trust ops", () => {
     const genesis = a.crypto.group()!.recovery.signPublicKey;
     // An unsent op of this device that another key signed, as a lost rotation leaves one.
     const foreign = await commit(a, { type: "device-remove/v1", key: genesis });
-    const envelope = sealOp(a.deps(), foreign);
+    const envelope = (await sealer(a.deps()))(foreign);
     await a.store.transact((tx) => {
       // Sealed as it would have been by that key: the memory relay checks no signature.
       tx.sync.saveEnvelope(foreign.opId, { ...envelope, header: { ...envelope.header, signerKey: genesis } });

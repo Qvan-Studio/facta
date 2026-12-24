@@ -14,7 +14,7 @@ import { DATED_AHEAD, DeviceCommandError } from "./device-errors.ts";
 import { applySealed, sealWith } from "./sealed-trust-op.ts";
 import { stampingFrom } from "./stamp-clock.ts";
 import type { SyncParts } from "./sync-parts.ts";
-import { buildTrustOp, keyEpochStructure } from "./trust-ops.ts";
+import { buildTrustOp, pendingChanges, keyEpochStructure } from "./trust-ops.ts";
 
 /*
  * The trust ops of `facta device reset`: DeviceAdd{new} signed by the old key, DeviceRemove{old} and
@@ -127,11 +127,17 @@ interface Built {
 }
 
 /** Wraps again what removing the old id would drop, then the new epoch, which has to come last. */
-function epochStructures(parts: Parts, group: Group, after: readonly Op[], epochId: string): readonly KeyEpochStructure[] {
+async function epochStructures(
+  parts: Parts,
+  group: Group,
+  after: readonly Op[],
+  epochId: string,
+): Promise<readonly KeyEpochStructure[]> {
   const trust = reduceGroup(after, group.genesisKey).trust;
   const held = new Set(parts.crypto.epochIds());
   const dropped = epochsToRewrap(after, group.trust, trust).filter((id) => held.has(id));
-  return [...dropped, epochId].map((id) => keyEpochStructure(parts, after, id));
+  const { leaving } = await pendingChanges(parts.store, group.ops, group.genesisKey);
+  return [...dropped, epochId].map((id) => keyEpochStructure(parts, after, id, leaving));
 }
 
 async function build(parts: Parts, group: Group, session: DeviceResetSession, epochId: string): Promise<Built> {
@@ -144,7 +150,7 @@ async function build(parts: Parts, group: Group, session: DeviceResetSession, ep
   const envelope = sealWith(crypto, group.syncGroupId, add, (unsigned) => session.signHeaderAsOld(unsigned));
   const remove = await buildTrustOp(deps, { type: "device-remove/v1", key: oldDeviceId });
   const epochs: Op[] = [];
-  for (const structure of epochStructures(parts, group, [...group.ops, add, remove], epochId)) {
+  for (const structure of await epochStructures(parts, group, [...group.ops, add, remove], epochId)) {
     epochs.push(await buildTrustOp(deps, structure));
   }
   const removal = sealWith(crypto, group.syncGroupId, remove, (unsigned) => crypto.signHeader(unsigned));

@@ -1,18 +1,18 @@
 import { trustFieldsFor } from "../core/op/header.ts";
 import type { KeyEpochStructure, Op } from "../core/op/types.ts";
 import { ClockAheadError, type Clock } from "../core/ports/index.ts";
-import { epochDatedAhead, needsRekey } from "../core/trust/epochs.ts";
+import { needsRekey, newEpochWouldNotCount } from "../core/trust/epochs.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
 import { WritesBlockedError } from "./errors.ts";
 import { replayKeyEpochs, type KeyEpochDeps, type KeyEpochReplay } from "./key-epochs.ts";
 import { clockBeforeUnsent } from "./trust-stamp.ts";
-import { buildTrustOp, keyEpochStructure, missingWraps } from "./trust-ops.ts";
+import { buildTrustOp, keyEpochStructure, pendingChanges, missingWraps } from "./trust-ops.ts";
 
 /*
  * The automatic re-key and the repair (docs/design.md, "Devices and keys"): when the current epoch can
  * be opened by a key that has no say any more, this device introduces a new one, and it wraps every
- * epoch it holds to whoever should have it and does not. It cannot loop: the new epoch is introduced
- * last, only the trusted devices and the recovery key hold it, and a wrap once made is not missing.
+ * epoch it holds to whoever should have it and does not. A change held for its body counts too: else
+ * this device wraps to a key that the others see on its way out, they re-key, and it wraps again.
  */
 
 export interface RekeyDeps extends KeyEpochDeps {
@@ -55,21 +55,24 @@ export async function rekeyIfNeeded(deps: RekeyDeps): Promise<readonly string[]>
   if (replayed === null) return [];
   const { crypto, store } = deps;
   const { ops, group } = replayed;
-  // Waits for no DeviceAdd still held: anyone can make a header that looks like one, and the repair
-  // below wraps to a late device once its add applies.
-  const dirty = dirtyEpoch(deps, replayed);
+  const genesisKey = group.recovery.signPublicKey;
+  const { leaving, coming } = await pendingChanges(store, ops, genesisKey);
+  // Waits for no held op. What a held header brings in has a say for this test only; the repair below
+  // wraps to a late device once its add applies.
+  const trust = { ...replayed.trust, trusted: [...replayed.trust.trusted, ...coming] };
+  const dirty = dirtyEpoch(deps, { ...replayed, trust });
   // A wrap has no quota reserve: behind unsent ops it could hold them back in a full group, and a
   // removal behind it. So the repair waits until they have left.
   const idle = (await store.sync.outboxCount(deps.localDeviceId)) === 0;
-  const wraps = idle ? missingWraps(deps, ops, deps.localDeviceId) : [];
+  const wraps = idle ? missingWraps(deps, ops, deps.localDeviceId, leaving) : [];
   if (dirty === null && wraps.length === 0) return [];
   // Asked before an epoch key is made: skipped every cycle, they would pile up in the key file.
-  if (epochDatedAhead(replayed.views, deps.clock.wallMs())) {
+  if (newEpochWouldNotCount(ops, genesisKey, deps.localDeviceId, deps.clock.wallMs())) {
     deps.log({ event: "rekey-skipped", why: "clock-ahead" });
     return [];
   }
   const epochId = dirty === null ? null : await crypto.createEpoch();
-  const introduced = epochId === null ? [] : [keyEpochStructure(deps, ops, epochId)];
+  const introduced = epochId === null ? [] : [keyEpochStructure(deps, ops, epochId, leaving)];
   const structures = [...introduced, ...wraps];
   const built = await buildOps(deps, structures, group.syncGroupId);
   if (built === null) return [];

@@ -1,5 +1,6 @@
 import { TransportError, type OutboxEntry } from "../../core/ports/index.ts";
 import { reduceGroup } from "../../core/reduce/reduce-group.ts";
+import { discardRefused } from "./discard.ts";
 import { isTrust } from "./push-cut.ts";
 import type { SyncDeps } from "./types.ts";
 
@@ -44,28 +45,32 @@ async function forbiddenForGood(deps: SyncDeps, refused: OutboxEntry): Promise<b
 }
 
 async function drop(deps: SyncDeps, opId: string): Promise<void> {
+  await discardRefused(deps, [opId]);
   const at = deps.clock.wallMs();
-  await deps.store.transact((tx) => {
-    tx.ops.discardUnpushed([opId]);
-    tx.sync.recordRejected({ opId, deviceId: deps.localDeviceId, why: "conflict", at });
-  });
+  await deps.store.transact((tx) => tx.sync.recordRejected({ opId, deviceId: deps.localDeviceId, why: "conflict", at }));
   deps.log({ event: "push-conflict", opId });
 }
 
 /**
- * The wraps of epochs that an op outside this request introduced, ahead of any DeviceRemove: the
- * relay keeps no room for them, and they are made again when there is some (`rekeyIfNeeded`).
+ * The KeyEpochs ahead of any DeviceRemove that a full group may do without, since the relay keeps no
+ * room for them and `rekeyIfNeeded` makes them again: wraps of epochs that an op outside this request
+ * introduced, and, while a DeviceRemove waits behind them, an automatic re-key's own new epoch too.
+ * Not in a request with a RecoveryRotate: its epoch is part of the rotation.
  */
-async function rewrapsOf(deps: SyncDeps, request: readonly OutboxEntry[]): Promise<readonly string[]> {
+async function dispensable(deps: SyncDeps, request: readonly OutboxEntry[]): Promise<readonly string[]> {
+  const { store, localDeviceId } = deps;
   const sending = new Set(request.map((entry) => entry.opId));
   const known = new Set(
-    (await deps.store.ops.groupOps()).flatMap((op) =>
+    (await store.ops.groupOps()).flatMap((op) =>
       op.structure.type === "key-epoch/v1" && !sending.has(op.opId) ? [op.structure.epochId] : [],
     ),
   );
+  const waiting = await store.sync.outbox(localDeviceId, Math.max(1, await store.sync.outboxCount(localDeviceId)));
+  const rotating = request.some((entry) => entry.op.structure.type === "recovery-rotate/v1");
+  const removing = !rotating && waiting.some((entry) => entry.op.structure.type === "device-remove/v1");
   const firstRemove = request.findIndex((entry) => entry.op.structure.type === "device-remove/v1");
   return request.slice(0, firstRemove === -1 ? request.length : firstRemove).flatMap(({ opId, op }) =>
-    op.structure.type === "key-epoch/v1" && known.has(op.structure.epochId) ? [opId] : [],
+    op.structure.type === "key-epoch/v1" && (removing || known.has(op.structure.epochId)) ? [opId] : [],
   );
 }
 
@@ -73,9 +78,9 @@ async function rewrapsOf(deps: SyncDeps, request: readonly OutboxEntry[]): Promi
 export async function settleRefusal(deps: SyncDeps, request: readonly OutboxEntry[], error: unknown): Promise<Settled> {
   if (!(error instanceof TransportError)) return null;
   if (error.kind === "over-quota") {
-    const rewraps = await rewrapsOf(deps, request);
-    if (rewraps.length === 0) return null;
-    await deps.store.transact((tx) => tx.ops.discardUnpushed(rewraps));
+    const spare = await dispensable(deps, request);
+    if (spare.length === 0) return null;
+    await discardRefused(deps, spare);
     deps.log({ event: "rekey-skipped", why: "over-quota" });
     return { kind: "dropped", rejected: 0 };
   }

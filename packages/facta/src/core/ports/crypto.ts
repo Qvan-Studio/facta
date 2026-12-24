@@ -28,6 +28,8 @@ export interface SealInput {
   readonly opId: string;
   readonly part: PartName;
   readonly plaintext: Uint8Array;
+  /** For `seal`: a held epoch other than the current one. */
+  readonly epochId?: string;
 }
 export interface OpenInput {
   readonly opId: string;
@@ -118,7 +120,7 @@ export interface Crypto {
   /** base64url SHA-256. */
   hash(bytes: Uint8Array): string;
 
-  /** With the current epoch key. */
+  /** With the current epoch key, or with that of `input.epochId`. */
   seal(input: SealInput): Uint8Array;
   /** Padded but not encrypted: for the parts of a KeyEpoch op only. */
   sealClear(input: SealInput): Uint8Array;

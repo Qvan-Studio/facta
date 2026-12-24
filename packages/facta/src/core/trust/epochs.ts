@@ -1,7 +1,7 @@
 import { decodeHlc, isAheadOfLocal } from "../hlc.ts";
-import { sortByOrderKey, type OrderKeyed } from "../op/order.ts";
+import { compareOrderKey, sortByOrderKey, type OrderKeyed } from "../op/order.ts";
 import type { Op } from "../op/types.ts";
-import type { TrustState } from "../trust.ts";
+import { buildTrustedDevices, type TrustState } from "../trust.ts";
 
 /*
  * Which epoch new ops are sealed with (docs/design.md, "Devices and keys"). Pure: the caller
@@ -59,6 +59,41 @@ export function epochDatedAhead(
   leaving: readonly string[] = [],
 ): boolean {
   return views.some((view) => !leaving.includes(view.deviceId) && isAheadOfLocal(decodeHlc(view.hlc), wallMs));
+}
+
+/**
+ * A KeyEpoch that `self` stamped now would be ignored, or would not stay current: an accepted one is
+ * dated ahead, or `self` is trusted only by a DeviceAdd that is.
+ */
+export function newEpochWouldNotCount(
+  ops: readonly Op[],
+  genesisKey: string,
+  self: string,
+  wallMs: number,
+  leaving: readonly string[] = [],
+): boolean {
+  const trust = buildTrustedDevices(ops, genesisKey);
+  if (epochDatedAhead(keyEpochViews(ops, trust), wallMs, leaving)) return true;
+  const soFar = ops.filter((op) => !isAheadOfLocal(decodeHlc(op.hlc), wallMs));
+  return trust.trusted.includes(self) && !buildTrustedDevices(soFar, genesisKey).trusted.includes(self);
+}
+
+/**
+ * The epoch to seal the op at `entry` of `self` with: `current`, unless a KeyEpoch of `self` that
+ * introduces it is ordered after the op. That one has not left yet, and may never leave: the relay
+ * may refuse it, and nobody else could then open the op.
+ */
+export function sealingEpoch(
+  keyEpochs: readonly KeyEpochView[],
+  self: string,
+  entry: OrderKeyed,
+  current: string,
+  canOpen: (epochId: string) => boolean,
+): string {
+  const waiting = (view: KeyEpochView): boolean => view.deviceId === self && compareOrderKey(view, entry) > 0;
+  const introducer = sortByOrderKey(keyEpochs).find((view) => view.epochId === current);
+  if (introducer === undefined || !waiting(introducer)) return current;
+  return currentEpoch(keyEpochs.filter((view) => !waiting(view)), canOpen) ?? current;
 }
 
 /**

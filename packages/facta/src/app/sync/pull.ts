@@ -109,7 +109,8 @@ export async function pullToEnd(deps: SyncDeps, opts: { readonly dryRun?: boolea
   if (group === null || deps.crypto.pendingBootstrap() !== null) {
     return { summary: dryRun ? { ...NOTHING, preview: [] } : NOTHING, complete: false };
   }
-  const admission = createAdmission(await deps.store.ops.groupOps(), group.recovery.signPublicKey);
+  const held = (await deps.store.sync.pending()).map((entry) => entry.header);
+  const admission = createAdmission(await deps.store.ops.groupOps(), group.recovery.signPublicKey, held);
   const run: Run = { admission, created: new Set(), fetched: new Set() };
   const { summary, complete } = await pullPages(deps, run, dryRun);
   if (dryRun) return { summary, complete };

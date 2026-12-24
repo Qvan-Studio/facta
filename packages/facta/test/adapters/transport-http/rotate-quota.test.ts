@@ -64,10 +64,23 @@ describe("recovery rotate that the relay cuts off, over the real relay", { timeo
     expect(await restores(inForce ? phrase : old, replica, url)).toEqual([LONG]);
   });
 
+  it("refuses while the relay has no room for what already waits", async () => {
+    const { a, relay } = await alone();
+    const url = await nearlyFull(relay.dataDir, 3_000);
+    await remember(a, "y".repeat(4000));
+
+    const { outcome } = await rotate(a, { url });
+
+    expect((outcome as Error).message).toContain("Nothing was rotated");
+    expect((outcome as Error).message).toContain("Forget");
+    const waiting = await a.store.sync.outbox(a.deviceId, 10);
+    expect(waiting.map((entry) => entry.op.structure.type)).toEqual(["remember/v1"]);
+  });
+
   /*
-   * Not covered: around 3,000 to 4,000 bytes. The wraps of step 1 fit and stay, the rest does not, and
-   * what is left holds neither a Forget nor the re-key that the unused phrase then calls for, whose
-   * KeyEpoch has no reserve and goes first.
+   * Only with nothing waiting and no sync between the rotation and the Forget. A rotation takes a few
+   * KB of room and a Forget has no reserve. Measured with one sync in between: the Forget never left
+   * with 1,000 to 1,750 bytes of room, with 2,500 to 7,000 or with 10,000; it did with 2,000 and 8,000.
    */
   it.each([1_500, 8_000])("does not hold a Forget back, with %i bytes of room", async (left) => {
     const { a, id, relay } = await alone();

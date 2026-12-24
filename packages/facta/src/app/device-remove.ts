@@ -1,7 +1,7 @@
 import type { KeyEpochStructure, Op } from "../core/op/types.ts";
 import { TransportError, type Clock } from "../core/ports/index.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
-import { epochDatedAhead, keyEpochViews } from "../core/trust/epochs.ts";
+import { newEpochWouldNotCount } from "../core/trust/epochs.ts";
 import { epochsToRewrap } from "../core/trust/recovery.ts";
 import type { TrustState } from "../core/trust.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
@@ -10,7 +10,7 @@ import type { SyncService } from "./sync/index.ts";
 import { DeviceRefusedError } from "./sync/refused.ts";
 import { applySealed, sealWith } from "./sealed-trust-op.ts";
 import { clockBeforeUnsent } from "./trust-stamp.ts";
-import { buildTrustOp, keyEpochStructure, type EpochOpDeps } from "./trust-ops.ts";
+import { buildTrustOp, pendingChanges, keyEpochStructure, type EpochOpDeps } from "./trust-ops.ts";
 
 /*
  * Removing devices (docs/design.md, "Devices and keys"): a DeviceRemove per device and a new epoch
@@ -80,12 +80,12 @@ async function removals(deps: DeviceRemoveDeps, clock: Clock, group: Group, devi
 function epochStructures(
   deps: DeviceRemoveDeps,
   group: Group,
-  after: { readonly ops: readonly Op[]; readonly trust: TrustState },
+  after: { readonly ops: readonly Op[]; readonly trust: TrustState; readonly leaving: ReadonlySet<string> },
   epochId: string,
 ): readonly KeyEpochStructure[] {
   const held = new Set(deps.crypto.epochIds());
   const dropped = epochsToRewrap(after.ops, group.trust, after.trust).filter((id) => held.has(id));
-  return [...dropped, epochId].map((id) => keyEpochStructure(deps, after.ops, id));
+  return [...dropped, epochId].map((id) => keyEpochStructure(deps, after.ops, id, after.leaving));
 }
 
 /** Commits the removals and the new epoch in one transaction; the ids of the ops. */
@@ -94,13 +94,14 @@ async function commitRemoval(deps: DeviceRemoveDeps, deviceIds: readonly string[
   // Ahead of the unsent ops only when the log is current: clockBeforeUnsent relies on it.
   const stamp = fresh ? await clockBeforeUnsent(deps) : null;
   const clock = stamp ?? deps.clock;
-  const after = await removals(deps, clock, group, deviceIds);
-  if (epochDatedAhead(keyEpochViews(group.ops, group.trust), deps.clock.wallMs(), deviceIds)) {
+  if (newEpochWouldNotCount(group.ops, group.genesisKey, deps.deviceId, deps.clock.wallMs(), deviceIds)) {
     throw new DeviceCommandError(DATED_AHEAD);
   }
+  const after = await removals(deps, clock, group, deviceIds);
+  const { leaving } = await pendingChanges(deps.store, group.ops, group.genesisKey);
   const epochId = await deps.crypto.createEpoch();
   const epochs: Op[] = [];
-  for (const structure of epochStructures(deps, group, after, epochId)) {
+  for (const structure of epochStructures(deps, group, { ...after, leaving }, epochId)) {
     epochs.push(await buildTrustOp({ ...deps, clock }, structure));
   }
   // Sealed now, with the epoch the group already holds: a device that joins meanwhile has no wrap of

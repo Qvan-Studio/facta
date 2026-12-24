@@ -11,18 +11,23 @@ import { applyOpsInTx } from "./apply-ops.ts";
 
 type UnsignedOpHeader = Parameters<Crypto["signHeader"]>[0];
 
-/** `sign` makes the header's signature: with this device's key, the recovery key or the old device key. */
+/**
+ * `sign` makes the header's signature: with this device's key, the recovery key or the old device key.
+ * `epochId` seals with that epoch instead of the current one.
+ */
 export function sealWith(
   crypto: Crypto,
   syncGroupId: string,
   op: Op,
   sign: (unsigned: UnsignedOpHeader) => OpHeader,
+  epochId?: string,
 ): Envelope {
   const parts = opToParts(op);
   // A KeyEpoch's keys are already wrapped, and a new device needs it before it has any key.
   const clear = op.structure.type === "key-epoch/v1";
   const seal = (part: PartName, value: unknown): Uint8Array => {
-    const input = { opId: op.opId, part, plaintext: new TextEncoder().encode(JSON.stringify(value)) };
+    const plaintext = new TextEncoder().encode(JSON.stringify(value));
+    const input = { opId: op.opId, part, plaintext, ...(epochId === undefined ? {} : { epochId }) };
     return clear ? crypto.sealClear(input) : crypto.seal(input);
   };
   const structureCiphertext = seal("structure", parts.structure);

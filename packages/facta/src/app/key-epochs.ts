@@ -3,6 +3,7 @@ import type { TrustState } from "../core/trust.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
 import { currentEpoch, keyEpochViews, type KeyEpochView } from "../core/trust/epochs.ts";
 import type { Op } from "../core/op/types.ts";
+import { heldAdds } from "./sync/trust.ts";
 
 /*
  * The key-epoch intake (docs/design.md, "Devices and keys"): unwraps the epoch keys wrapped to
@@ -81,12 +82,21 @@ export async function replayKeyEpochs({ store, crypto }: KeyEpochDeps): Promise<
   return { group, ops, trust, views: keyEpochViews(ops, trust) };
 }
 
+/** For unwrapping only: a key whose DeviceAdd is held may still send this device what opens it. */
+async function withHeldAdds({ store }: KeyEpochDeps, replayed: KeyEpochReplay): Promise<KeyEpochReplay> {
+  const { group, ops } = replayed;
+  const genesisKey = group.recovery.signPublicKey;
+  const headers = (await store.sync.pending()).map((entry) => entry.header);
+  const { trust } = reduceGroup([...ops, ...heldAdds(headers)], genesisKey);
+  return { ...replayed, trust, views: keyEpochViews(ops, trust) };
+}
+
 export async function absorbKeyEpochs(deps: KeyEpochDeps): Promise<{ unwrapped: number }> {
   const { crypto } = deps;
   const replayed = await replayKeyEpochs(deps);
   if (replayed === null) return { unwrapped: 0 };
   const { ops, views: authorized } = replayed;
-  const unwrapped = await unwrapMine(deps, replayed);
+  const unwrapped = await unwrapMine(deps, await withHeldAdds(deps, replayed));
 
   const held = new Set(crypto.epochIds());
   const next = currentEpoch(authorized, (epochId) => held.has(epochId));

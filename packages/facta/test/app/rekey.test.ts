@@ -146,7 +146,8 @@ describe("the automatic re-key", () => {
     expect((await holdersOfCurrent(b)).holders).not.toContain(c.deviceId);
   });
 
-  it("re-keys while a DeviceAdd is held for its body, and wraps to that device once it applies", async () => {
+  /** A adds a device and wraps the current epoch to it; the add's body does not arrive. */
+  async function addWithheld() {
     const { a, b, c } = await group(3);
     const late = makeKey().publicKey;
     const added = await commit(a, {
@@ -167,13 +168,30 @@ describe("the automatic re-key", () => {
       },
     };
     await a.restart(withheld).push();
+    return { a, b, c, late, added, current, send: () => a.transport.putBody(added.opId, "structure", body!) };
+  }
+
+  it("makes no epoch for an added device whose DeviceAdd is held, however many cycles run", async () => {
+    const { a, b } = await addWithheld();
+    await b.sync.syncOnce();
+    const before = await epochCount(b);
+
+    for (let cycle = 0; cycle < 10; cycle++) for (const on of [a, b]) await on.sync.syncOnce();
+
+    expect(await epochCount(b)).toBe(before);
+  });
+
+  it("re-keys while a DeviceAdd is held for its body, and wraps to that device once it applies", async () => {
+    const { a, b, c, late, current, send } = await addWithheld();
+    await remove(a, c);
+    await a.sync.push();
 
     await b.sync.syncOnce();
     const next = b.crypto.currentEpochId() as string;
     expect(next).not.toBe(current);
     expect(await recipientsOf(b, next)).not.toContain(late);
 
-    await a.transport.putBody(added.opId, "structure", body!);
+    await send();
     b.clock.advance(TEN_MINUTES);
     await b.sync.syncOnce();
     expect(await recipientsOf(b, next)).toContain(late);
