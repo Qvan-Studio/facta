@@ -5,27 +5,37 @@ const tooLarge = (): RelayError => new RelayError("payload-too-large", "The requ
 // The client went away: its doing, not a relay failure.
 const cutOff = (): RelayError => new RelayError("invalid-request", "The request body was cut off");
 
-/** The raw bytes, at most `cap`. Over the cap it rejects and stops reading. */
+const ignore = (): void => undefined;
+
+/**
+ * The raw bytes, at most `cap`. Over the cap it rejects and stops reading. A body that ends early
+ * drops its chunks and listeners first: the upload slot is given back while the request lives on.
+ */
 export function readBody(req: IncomingMessage, cap: number): Promise<Uint8Array> {
   if (Number(req.headers["content-length"] ?? 0) > cap) return Promise.reject(tooLarge());
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
+    const abandon = (error: RelayError): void => {
+      chunks.length = 0;
+      req.off("data", onData).off("end", onEnd).off("error", onError).off("close", onClose);
+      req.on("error", ignore); // a later one must still have a listener
+      reject(error);
+    };
     const onData = (chunk: Buffer): void => {
       size += chunk.length;
       if (size <= cap) {
         chunks.push(chunk);
         return;
       }
-      req.off("data", onData);
       req.pause();
-      reject(tooLarge());
+      abandon(tooLarge());
     };
-    req.on("data", onData);
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", () => reject(cutOff())); // ECONNRESET, emitted before "close"
-    req.on("close", () => {
-      if (!req.complete) reject(cutOff());
-    });
+    const onEnd = (): void => resolve(Buffer.concat(chunks));
+    const onError = (): void => abandon(cutOff()); // ECONNRESET, emitted before "close"
+    const onClose = (): void => {
+      if (!req.complete) abandon(cutOff());
+    };
+    req.on("data", onData).on("end", onEnd).on("error", onError).on("close", onClose);
   });
 }
