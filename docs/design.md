@@ -630,9 +630,15 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   a structure part can never be removed.
 - **Snapshots.** A trusted device uploads only its own (`producerDeviceId` is the request signer).
   The relay checks the ids, keeps the two newest by upload order and verifies neither the signature
-  nor the Merkle root. The stored manifest is at most 64 KiB of JSON and 8 levels deep, because
-  every listing sends it whole. An upload counts against the quota, blob and stored manifest, net of
-  the snapshot it replaces, and has no reserve.
+  nor the Merkle root. The manifest is at most 64 KiB of JSON, as sent and as stored, and 8 levels
+  deep, because every listing sends it whole. An upload counts against the quota, blob and stored
+  manifest, net of the snapshot it replaces, and has no reserve.
+- **Reading an upload.** The relay never parses the whole blob: a few bytes of JSON can expand to
+  hundreds of bytes of heap. One pass finds the top-level `manifest` and `signature`, without
+  building objects and giving the event loop a turn every 4 MiB, and only those two are parsed. The
+  blob must be UTF-8 and one JSON object, its strings and brackets closed, with neither member named
+  twice (also with escapes), so the relay and a client never read two different manifests. The rest
+  is opaque to the relay, not even checked to be valid JSON: the receiving client verifies it.
 - **Admitting an upload.** The relay holds a whole snapshot in memory, so before it reads one the
   auth headers must be complete, well formed and inside the time window and name a key of the group,
   a token is taken from a per-group upload limit (apart from the limit on signed requests, so this

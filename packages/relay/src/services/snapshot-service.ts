@@ -59,17 +59,11 @@ function evictOld(db: SqliteDriver, group: string): string[] {
     });
 }
 
-/** Stops `levels` down, so it cannot overflow the stack, whatever was sent. */
-function isNestedPast(value: unknown, levels: number): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  return levels === 0 || Object.values(value).some((each) => isNestedPast(each, levels - 1));
-}
-
-/** The manifest as it is stored, or the error for one that is too deep or too long. */
+/**
+ * The manifest as it is stored, which can be longer than what was sent (`1e20` is written out in
+ * full). The route has already checked its depth: JSON.stringify recurses.
+ */
 function manifestJsonOf({ manifest }: SnapshotUploadHead): string {
-  if (isNestedPast(manifest, MAX_MANIFEST_DEPTH)) {
-    throw new RelayError("invalid-request", "The manifest is nested too deeply");
-  }
   const json = JSON.stringify(manifest);
   if (Buffer.byteLength(json) > MAX_MANIFEST_BYTES) {
     throw new RelayError("payload-too-large", "The manifest is too large");

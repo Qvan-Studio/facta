@@ -1,8 +1,7 @@
-import { SnapshotUploadHeadSchema } from "@qvan-studio/facta-protocol";
 import type { SignedRoute } from "../http/router.ts";
 import type { RelayContext } from "../services/context.ts";
 import { latestSnapshots, openSnapshot, putSnapshot } from "../services/snapshot-service.ts";
-import { parseJson } from "./parse.ts";
+import { readSnapshotHead } from "./snapshot-head.ts";
 
 const BASE = "/v1/groups/:g/snapshots";
 
@@ -14,7 +13,7 @@ export const snapshotRoutes = (context: RelayContext): SignedRoute[] => [
     pattern: `${BASE}/:id`,
     auth: { ...device, maxBody: context.maxSnapshotBytes, admitFirst: true },
     async handle({ signer, params, body }) {
-      const head = parseJson(SnapshotUploadHeadSchema, body);
+      const head = await readSnapshotHead(body);
       await putSnapshot(context, { group: params.g ?? "", id: params.id ?? "", signer, head, bytes: body });
       return { status: 201, json: {} };
     },

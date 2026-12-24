@@ -67,8 +67,15 @@ They all share the same 64 KiB; what does not fit waits until content is deleted
 does not use the reserve.
 
 A group keeps the two newest snapshots, each at most `--max-snapshot-bytes`. The manifest inside is
-stored a second time for listings: at most 64 KiB of JSON (413) and 8 objects and arrays deep (400).
-An upload, blob and stored manifest, is checked against the quota net of the snapshot it replaces.
+stored a second time for listings: at most 64 KiB of JSON (413), as sent and as stored, and 8
+objects and arrays deep (400). An upload, blob and stored manifest, is checked against the quota net
+of the snapshot it replaces.
+
+Of an uploaded blob the relay parses only the `manifest` and `signature` members. It checks that the
+blob is UTF-8 and one JSON object with nothing but whitespace around it, that its strings and
+brackets close, and that neither member is named twice (400). **It does not check the rest**, which
+need not even be valid JSON inside another member: the receiving client must verify the whole
+snapshot.
 
 The relay holds a whole snapshot in memory while it takes it, so it decides from the headers whether
 to read one at all: 401 unless the four `facta-*` headers are complete, well formed, inside the time
