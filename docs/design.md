@@ -1193,6 +1193,11 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   group can leave one that forgetting does not free, whether the new phrase came into force or not:
   syncing again does not help, only a larger `--max-group-bytes` does. The command cannot see how
   much room is left when nothing waits.
+
+  A device that is cut off after the `RecoveryRotate` header and never comes back leaves the others
+  with a rotation they hold for its body. The relay takes only the new phrase from then on, and
+  they do not have its key, so what they write is wrapped to no recovery key: no phrase recovers
+  it. `facta status` says so, and `facta recovery rotate` on one of them ends it.
 - **Resetting a device (`facta device reset`).** For a device that the drift cap stopped from
   writing (`--force` otherwise). It gets a new signing key, so a new id; its memories, KEM key and
   epoch keys stay. Everything the old id wrote is pushed first, or nothing is changed. Then the key

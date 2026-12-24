@@ -212,7 +212,9 @@ If one of them is killed or loses the network:
   not say which, or said the relay does not know yet, keep both phrases and run `facta sync`; then
   `rotate` again if you want to be sure. If the relay's storage is full, syncing does not help:
   make room or raise the relay's limit first. `rotate` itself takes some of that room, so make
-  room before you rotate in a nearly full group.
+  room before you rotate in a nearly full group. If the device that rotated cannot come back,
+  `facta status` on the others says that no phrase recovers what they write now: run `rotate` on
+  one of them.
 - `remove`: run `facta sync`, or remove it again if `facta device list` still shows it.
 
 `init --relay` needs sync keys, which `init` makes in a terminal. It saves the URL and registers

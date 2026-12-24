@@ -21,6 +21,7 @@ import {
 } from "./sync-errors.ts";
 import { checkingJoin, joinNotice, refuseCutShortJoin } from "./sync-join.ts";
 import { refuseUnfinishedReset, resetNotice } from "./sync-reset.ts";
+import { rotationNotice } from "./sync-rotation.ts";
 import { createSyncLoop, type CycleResult, type RunKind, type SyncLoop } from "./sync-loop.ts";
 
 /*
@@ -162,7 +163,7 @@ async function status(deps: DaemonSyncDeps, state: State, loop: SyncLoop): Promi
     mode: relay === null ? "off" : sync.mode,
     loop: await loopState(deps, crypto, relay?.url, loop),
   });
-  const notice = resetNotice(crypto) ?? joinNotice(crypto, sync.pendingJoin);
+  const notice = resetNotice(crypto) ?? joinNotice(crypto, sync.pendingJoin) ?? (await rotationNotice(store, crypto));
   return { sync: notice === undefined ? read : { ...read, notice }, heads: await readHeads({ store, crypto }) };
 }
 
