@@ -13,11 +13,20 @@ export function shellWord(word: string, platform: NodeJS.Platform): string {
  */
 const WINDOWS_BARE_PATH = /^[\p{L}\p{M}\p{N}_.:\\/@+~-]+$/u;
 
+/** PowerShell ends a single-quoted string at any of these, and reads it doubled as itself. */
+const POWERSHELL_QUOTE = /['\u2018\u2019\u201a\u201b]/g;
+
+/** The start of a command line that runs a program: one for any shell, or one for each on Windows. */
+export type ShellCommand = string | { readonly powershell: string; readonly cmd: string };
+
 /**
- * The start of a command line that runs `path`. Windows: a path that needs quotes goes through
- * `cmd /c`, which both shells run. A path with a character cmd.exe reads (`&()^`) still breaks there.
+ * How to run `path`. No quoted form means the same in cmd.exe and PowerShell for every path, so a
+ * Windows path that needs quotes gets one of each. Not tried on Windows: with no space in such a
+ * path, PowerShell's may still fail, as Windows runs a batch file through `cmd /c`, which can drop
+ * the quotes. cmd.exe also expands `%NAME%` inside quotes.
  */
-export function shellCommand(path: string, platform: NodeJS.Platform): string {
+export function shellCommand(path: string, platform: NodeJS.Platform): ShellCommand {
   if (platform !== "win32") return shellWord(path, platform);
-  return WINDOWS_BARE_PATH.test(path) ? path : `cmd /c "${path}"`;
+  if (WINDOWS_BARE_PATH.test(path)) return path;
+  return { powershell: `& '${path.replaceAll(POWERSHELL_QUOTE, "$&$&")}'`, cmd: `"${path}"` };
 }
