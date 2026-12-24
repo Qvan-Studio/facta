@@ -28,7 +28,16 @@ export type SnapshotListing = Omit<LatestSnapshotsResponse["snapshots"][number],
   readonly manifest: SnapshotManifest;
 };
 
+export interface RequestSigner {
+  readonly publicKey: string;
+  sign(message: Uint8Array): string;
+}
+
 export interface Transport {
+  /** The same group, with requests signed by `signer`. */
+  as(signer: RequestSigner): Transport;
+  /** The groups whose current recovery key is `signer`; [] when the relay knows none. */
+  lookupGroups(signer: RequestSigner): Promise<readonly string[]>;
   createGroup(request: CreateGroupRequest): Promise<"created" | "exists">;
   pushHeaders(headers: readonly OpHeader[]): Promise<PushResult>;
   pullHeaders(since: Frontier, limit: number): Promise<PullPage>;

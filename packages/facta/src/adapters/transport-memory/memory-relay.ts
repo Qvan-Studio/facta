@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { canonicalize, compareOrderKey, type CreateGroupRequest, type OpHeader } from "@qvan-studio/facta-protocol";
+import { canonicalize, compareOrderKey, replayAccess, type CreateGroupRequest, type OpHeader } from "@qvan-studio/facta-protocol";
 import {
   TransportError,
   type BodyPart,
@@ -22,6 +22,7 @@ import { createMemoryPairing } from "./pairing.ts";
 const KEPT_SNAPSHOTS = 2;
 
 interface Group {
+  readonly genesisKey: string;
   readonly headers: Map<string, OpHeader>;
   readonly newest: Map<string, string>; // deviceId -> hlc
   readonly bodies: Map<string, Uint8Array>; // `${opId}:${part}`
@@ -113,10 +114,18 @@ interface State {
 
 function createGroup({ groups }: State, { genesis, headers }: CreateGroupRequest): "created" | "exists" {
   if (groups.has(genesis.syncGroupId)) return "exists";
-  const group: Group = { headers: new Map(), newest: new Map(), bodies: new Map(), gone: new Set(), snapshots: [] };
+  const group: Group = { genesisKey: genesis.recoverySignKey, headers: new Map(), newest: new Map(), bodies: new Map(), gone: new Set(), snapshots: [] };
   addHeaders(group, headers);
   groups.set(genesis.syncGroupId, group);
   return "created";
+}
+
+/** As the relay finds them: by the recovery key the stored trust headers end with. */
+function groupsOf({ groups }: State, key: string): string[] {
+  return [...groups].flatMap(([id, group]) => {
+    const { recoveryKey } = replayAccess({ recoveryKey: group.genesisKey }, [...group.headers.values()]);
+    return recoveryKey === key ? [id] : [];
+  });
 }
 
 function transportOf(state: State, syncGroupId: string): Transport {
@@ -132,8 +141,10 @@ function transportOf(state: State, syncGroupId: string): Transport {
       if (group === undefined) throw fail("unauthorized");
       return run(group);
     });
-  return {
+  const transport: Transport = {
     pairing: state.pairing,
+    as: () => transport, // no signature is checked here
+    lookupGroups: (signer) => call("lookupGroups", () => groupsOf(state, signer.publicKey)),
     createGroup: (request) => call("createGroup", () => createGroup(state, request)),
     pushHeaders: (headers) => inGroup("pushHeaders", (g) => addHeaders(g, headers)),
     pullHeaders: (since, limit) => inGroup("pullHeaders", (g) => page(g, since, limit)),
@@ -144,6 +155,7 @@ function transportOf(state: State, syncGroupId: string): Transport {
     latestSnapshots: () => inGroup("latestSnapshots", (g) => g.snapshots.map((s) => structuredClone(s.listing))),
     getSnapshot: (id) => inGroup("getSnapshot", (g) => getSnapshot(g, id)),
   };
+  return transport;
 }
 
 export function createMemoryRelay({ now = Date.now }: { readonly now?: () => number } = {}): MemoryRelay {
