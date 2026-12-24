@@ -1,7 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { TranscriptJob } from "../../../../src/daemon/extraction-handoff.ts";
+import { factsAnswer, ollamaReply, useFakeLlm } from "../../../support/fake-llm-server.ts";
 import { bearer } from "../../../helpers/http-client.ts";
 import { useHookDaemons } from "./support.ts";
 
@@ -56,6 +57,28 @@ describe("POST /hooks/session-end", () => {
         at: "2026-01-01T00:00:00.000Z",
       },
     ]);
+  });
+});
+
+describe("POST /hooks/session-end with extraction on", () => {
+  const { start, repo, dir } = useHookDaemons();
+  const fakeLlm = useFakeLlm();
+
+  it("ends with a saved memory and a done job", async () => {
+    const llm = await fakeLlm();
+    llm.reply(ollamaReply(factsAnswer({ text: "Use pnpm in this repo", kind: "convention", scope: "repo", tags: [] })));
+    const transcripts = await dir();
+    const path = join(transcripts, "s-1.jsonl");
+    const record = { type: "user", entrypoint: "cli", message: { role: "user", content: "Use pnpm in this repo." } };
+    await writeFile(path, `${JSON.stringify(record)}\n`);
+    const extraction = { enabled: true, provider: "ollama" as const, baseUrl: llm.url, transcriptRoots: [transcripts] };
+    const daemon = await start({ config: { extraction } });
+    const body = { sessionId: "s-1", cwd: await repo(), transcriptPath: path, event: "session-end" };
+    expect((await daemon.post(END, body)).json).toEqual({ queued: true });
+    await vi.waitFor(async () => {
+      const [memory] = (await daemon.deps.store.memories.heads({}, { limit: 10 })).items;
+      expect(memory).toMatchObject({ source: "extracted", content: { scope: "repo:acme/widgets" } });
+    });
   });
 });
 

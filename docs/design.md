@@ -331,7 +331,8 @@ however many agent tools are open.
     connections are closed and, as long as `daemon.json` (removed just before the lock) is there,
     starts its daemon again every second, all within the same 5 seconds.
   - At session end a hook hands the daemon the transcript's path, never its content. The daemon
-    takes it only from a repository with a remote, and drops it while extraction is off.
+    takes it only from a repository with a remote, and drops it while extraction is off (see
+    [Extraction](#extraction)).
   - Shim and daemon exchange a protocol version on connect. The daemon accepts any shim with the
     same protocol major version. Otherwise the shim gets an error telling the user to run
     `facta upgrade`.
@@ -369,6 +370,25 @@ is read-only. In the paid tier it is where approvals are made.
   does not stop the daemon; the install end-to-end test checks that an installed copy serves them all.
 - The launch URL, code included, is printed and is an argument of the platform's opener, so another
   local user who can list processes can see it. It works once and for 60 seconds.
+
+### Extraction
+
+Opt-in ([how to turn it on](extraction.md)). While on, the handoff writes one job row and a worker
+in the daemon runs the jobs one at a time:
+
+```
+ hook route ──► ExtractionQueue ──► worker ──► read (allowed roots only) ──► filter ──► redact
+                                                                                         │
+ memory service (source: extracted) ◄── redact again ◄── validate ◄── Extractor ◄── slices
+```
+
+- A job is device-local housekeeping behind its own port: never synced, never part of an op
+  transaction, and it holds the transcript's path, never its text. There is one job per session;
+  it remembers how many entries are done, so a later handoff sends only what is new. A handoff
+  that arrives while the job runs is ignored.
+- Nothing is saved until every slice was answered, so a retry cannot save a fact twice.
+- Redirects are not followed, and an error never carries a response body or the API key.
+- The API key comes from an environment variable only.
 
 ### Security summary
 
@@ -927,6 +947,9 @@ None at the moment.
   local viewer and the CLI, where the keys already are. The Facta Cloud console shows metadata,
   routes approvals and sends notifications, and never holds keys. A browser UI that decrypts on
   the client comes later, if users ask for it.
+- **Ollama context size.** Extraction sends `num_ctx: 16384`. Ollama's default below 24 GiB of
+  VRAM is [4k](https://docs.ollama.com/context-length), and it cuts a longer prompt silently,
+  while a slice is up to 24,000 characters.
 - **Query instruction.** None. Prefixing queries with the model card's "Represent this sentence
   for searching relevant passages: " left dev recall@5 unchanged and lowered MRR (0.657 to 0.653)
   in the calibration of 2026-12-22, so the `Embedder` port gets no query mode.
