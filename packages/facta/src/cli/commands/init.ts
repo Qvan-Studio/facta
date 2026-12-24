@@ -1,12 +1,13 @@
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { INIT_STEPS, type InitContext } from "../init-steps/index.ts";
+import { relayOrigin } from "../../home/config.ts";
+import { INIT_STEPS, relay, type InitContext } from "../init-steps/index.ts";
 import { unsupportedNodeMessage, unsupportedPlatformMessage } from "../init-steps/preflight.ts";
 import { nextSteps } from "../next-steps.ts";
 import { applySteps, line, messageOf, planSteps, type Planned } from "../step-runner.ts";
 
 /*
- * `facta init [--yes] [--no-service] [--system-node]`: flags, the platform and Node checks, then every step's plan, one
+ * `facta init [--yes] [--no-service] [--system-node] [--relay <url>]`: flags, the platform and Node checks, then every step's plan, one
  * confirmation and the applies. Exit 0 done, 1 failed, 2 usage or not confirmed.
  */
 
@@ -20,7 +21,7 @@ export interface InitIo {
   readonly confirm: (question: string) => Promise<boolean>;
   readonly createContext: (
     output: Pick<InitContext, "print" | "progress">,
-    options: { readonly systemNode: boolean; readonly noService: boolean },
+    options: { readonly systemNode: boolean; readonly noService: boolean; readonly relayUrl: string | null },
   ) => Promise<InitContext>;
 }
 
@@ -28,14 +29,22 @@ interface Flags {
   readonly yes: boolean;
   readonly systemNode: boolean;
   readonly noService: boolean;
+  /** The relay's origin, or null. */
+  readonly relayUrl: string | null;
 }
+
+/** Never echoes the value: a URL can carry a password. */
+const BAD_RELAY = "--relay must be https://host[:port] (http: only for this machine)";
 
 function parseFlags(args: readonly string[]): Flags | { error: string } {
   try {
     const boolean = { type: "boolean" } as const;
-    const options = { yes: boolean, "no-service": boolean, "system-node": boolean };
+    const options = { yes: boolean, "no-service": boolean, "system-node": boolean, relay: { type: "string" } } as const;
     const { values } = parseArgs({ args: [...args], options, allowPositionals: false, strict: true });
+    const relayUrl = values.relay === undefined ? null : relayOrigin(values.relay);
+    if (values.relay !== undefined && relayUrl === null) return { error: BAD_RELAY };
     return {
+      relayUrl,
       yes: values.yes === true,
       systemNode: values["system-node"] === true,
       noService: values["no-service"] === true,
@@ -60,13 +69,15 @@ const AGENT_STEPS: ReadonlySet<string> = new Set(["claude-code", "codex"]);
 const agentsChanged = (planned: readonly Planned[]): boolean =>
   planned.some((item) => "plan" in item && item.plan.state === "change" && AGENT_STEPS.has(item.step.name));
 
-async function runSteps({ yes, systemNode, noService }: Flags, io: InitIo): Promise<number> {
+async function runSteps({ yes, systemNode, noService, relayUrl }: Flags, io: InitIo): Promise<number> {
   // An empty text only erases the line.
   const progress = process.stdout.isTTY
     ? (text: string) => void process.stdout.write(`\r\u001b[K${text === "" ? "" : `  ${text}`}`)
     : null;
-  const ctx = await io.createContext({ print: (text) => io.out(`  ${text}`), progress }, { systemNode, noService });
-  const planned = await planSteps(INIT_STEPS, ctx);
+  const output = { print: (text: string) => io.out(`  ${text}`), progress };
+  const ctx = await io.createContext(output, { systemNode, noService, relayUrl });
+  // Last, so it finds the sync keys and the daemon the earlier steps made.
+  const planned = await planSteps(relayUrl === null ? INIT_STEPS : [...INIT_STEPS, relay], ctx);
   if (!yes && !(await confirmed(planned, io))) {
     io.err("Nothing was changed.");
     return 2;

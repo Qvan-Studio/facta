@@ -1,9 +1,12 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { createSystemClock } from "../adapters/clock-system/index.ts";
 import { createNobleCrypto, KeyFileError, readKeyFile } from "../adapters/crypto-noble/index.ts";
 import { checkModelFiles, ensureModel } from "../adapters/embedder-onnx/model-files.ts";
+import { createHttpTransport } from "../adapters/transport-http/transport-http.ts";
 import { draftSyncIdentity, repairBootstrapOps, type SyncIdentityDeps } from "../app/sync-identity.ts";
+import { createSyncService } from "../app/sync/index.ts";
 import { latestHlc } from "../core/hlc.ts";
 import type { Store } from "../core/ports/index.ts";
 import { readDaemonInfo } from "../home/daemon-info.ts";
@@ -13,7 +16,7 @@ import { DaemonHandshakeTimeoutError } from "../ipc/client.ts";
 import { FACTA_VERSION } from "../ipc/version.ts";
 import { openDaemon, within } from "./daemon-probe.ts";
 import { exec } from "./exec.ts";
-import { DaemonRefusedError, type InitContext, type SyncSetup } from "./init-steps/contract.ts";
+import { DaemonRefusedError, type InitContext, type RelaySetup, type SyncSetup } from "./init-steps/contract.ts";
 import { installLayout } from "./install/layout.ts";
 import { chooseNode } from "./install/node-path.ts";
 import { terminalPrompt } from "./prompts/terminal.ts";
@@ -101,6 +104,63 @@ export function createSyncSetup(paths: FactaPaths, deviceName: string = hostname
   };
 }
 
+/** Registration without a daemon: the same service the daemon runs, over the same store. */
+async function registerHere(paths: FactaPaths, url: string): Promise<void> {
+  await withSyncDeps(paths, async ({ crypto, store, clock, device }) => {
+    const syncGroupId = (): string => crypto.group()?.syncGroupId ?? device.syncGroupId;
+    const transport = createHttpTransport({
+      baseUrl: url,
+      syncGroupId: syncGroupId(),
+      deviceId: device.deviceId,
+      sign: (message) => crypto.sign(message),
+      nowMs: () => clock.wallMs(),
+      nonce: () => randomBytes(16).toString("base64url"),
+    });
+    const service = createSyncService({
+      store,
+      transport,
+      crypto,
+      clock,
+      localDeviceId: device.deviceId,
+      currentSyncGroupId: syncGroupId,
+      // Registration applies nothing and logs nothing.
+      afterCommit: () => undefined,
+      log: () => undefined,
+    });
+    await service.registerGroup();
+  });
+}
+
+export function createRelaySetup(paths: FactaPaths, url: string): RelaySetup {
+  return {
+    url,
+    state: async () => {
+      const keys = peekKeys(paths.home)?.state;
+      if (keys === undefined || keys.recovery === null) return "no-keys";
+      return keys.bootstrap ? "unregistered" : "registered";
+    },
+    async register() {
+      const client = await openDaemon(paths);
+      if (client === null) return registerHere(paths, url);
+      try {
+        await client.call("sync.register", {});
+      } finally {
+        client.close();
+      }
+    },
+    async requestSync() {
+      const client = await openDaemon(paths);
+      if (client === null) return "no-daemon";
+      try {
+        await client.call("sync.run", {});
+        return "done";
+      } finally {
+        client.close();
+      }
+    },
+  };
+}
+
 function daemonAccess(paths: FactaPaths): InitContext["daemon"] {
   return {
     async version() {
@@ -133,7 +193,11 @@ function daemonAccess(paths: FactaPaths): InitContext["daemon"] {
 
 export async function createInitContext(
   output: Pick<InitContext, "print" | "progress">,
-  { systemNode = false, noService = false }: { readonly systemNode?: boolean; readonly noService?: boolean } = {},
+  {
+    systemNode = false,
+    noService = false,
+    relayUrl = null,
+  }: { readonly systemNode?: boolean; readonly noService?: boolean; readonly relayUrl?: string | null } = {},
 ): Promise<InitContext> {
   const paths = factaPaths();
   const layout = installLayout(paths.home);
@@ -171,6 +235,7 @@ export async function createInitContext(
     startTimeoutMs: START_WAIT_MS,
     prompt: terminalPrompt(process.stdin, process.stdout),
     sync: createSyncSetup(paths),
+    ...(relayUrl === null ? {} : { relay: createRelaySetup(paths, relayUrl) }),
     ...output,
   };
 }

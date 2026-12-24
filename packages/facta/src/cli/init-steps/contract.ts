@@ -65,10 +65,24 @@ export interface InitContext {
   readonly prompt: Prompt;
   /** The sync keys of this home (#29). */
   readonly sync: SyncSetup;
+  /** Set only by `--relay`. */
+  readonly relay?: RelaySetup;
   /** A line of output about the step that is running. */
   readonly print: (line: string) => void;
   /** Overwrites a progress line, "" erases it; null without a terminal. */
   readonly progress: ((text: string) => void) | null;
+}
+
+/** The relay named by `facta init --relay`. */
+export interface RelaySetup {
+  /** Its origin, already validated. */
+  readonly url: string;
+  /** From the key file. `unregistered`: the relay does not have this device's sync group yet. */
+  state(): Promise<"no-keys" | "unregistered" | "registered">;
+  /** Through the daemon when one runs, else in this process. */
+  register(): Promise<void>;
+  /** Asks a running daemon for a cycle. */
+  requestSync(): Promise<"done" | "no-daemon">;
 }
 
 export interface SyncSetup {

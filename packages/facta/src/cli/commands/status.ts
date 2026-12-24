@@ -29,7 +29,8 @@ export async function runStatus(args: readonly string[], io: StatusIo): Promise<
     return 2;
   }
   try {
-    const report = await gatherStatus(io.facts);
+    // Only a person has seen the forks: a script that reads --json marks nothing.
+    const report = await gatherStatus(io.facts, { markSeen: !json });
     io.out(json ? JSON.stringify(report) : renderStatus(report));
     return 0;
   } catch (error) {
