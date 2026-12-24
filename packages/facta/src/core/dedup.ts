@@ -47,6 +47,11 @@ export function decideRemember(
   return { kind: "new", related, similar };
 }
 
+/** Whether a `next` write may revise a memory from `prev`: a fact from a transcript never replaces the user's own. */
+export function mayRevise(prev: MemorySource, next: MemorySource): boolean {
+  return !(prev === "manual" && next === "extracted");
+}
+
 export const MAX_TAGS = 16; // the content schema's limit (core/op/schemas.ts)
 export const MAX_TAG_CHARS = 48;
 

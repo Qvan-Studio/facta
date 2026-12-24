@@ -19,7 +19,7 @@ describe("startExtractionWorker", () => {
       queue,
       extractor: { id: "x", extract: async () => [] },
       readTranscriptLines: async (path) => (paths.push(path), []),
-      memory: { remember: async () => Promise.reject(new Error("unused")) },
+      memory: { rememberExtracted: async () => Promise.reject(new Error("unused")) },
       now: () => Date.now(),
       log: (event) => void logs.push(event),
     };

@@ -10,12 +10,14 @@ import { pin, type PinInput, type PinResult } from "./pin.ts";
 import { promptRecall, type PromptRecallInput, type PromptRecallResult } from "./prompt-recall.ts";
 import { recall, type RecallInput, type RecallResult } from "./recall.ts";
 import { prune, type PruneResult } from "./prune.ts";
-import { remember, type RememberInput, type RememberResult } from "./remember.ts";
+import { remember, rememberExtracted, type ExtractedInput, type RememberInput, type RememberResult } from "./remember.ts";
 import { surfaceMemories } from "./touch.ts";
 import { update, type UpdateInput, type UpdateResult } from "./update.ts";
 
 export interface MemoryService {
   remember(ctx: CallContext, input: RememberInput): Promise<RememberResult>;
+  /** null: a memory the user wrote already covers the fact; nothing was written. */
+  rememberExtracted(ctx: CallContext, input: ExtractedInput): Promise<RememberResult | null>;
   update(ctx: CallContext, input: UpdateInput): Promise<UpdateResult>;
   forget(ctx: CallContext, input: ForgetInput): Promise<ForgetResult>;
   pin(ctx: CallContext, input: PinInput): Promise<PinResult>;
@@ -34,6 +36,7 @@ export interface MemoryService {
 export function createMemoryService(deps: AppDeps): MemoryService {
   return {
     remember: (ctx, input) => remember(deps, ctx, input),
+    rememberExtracted: (ctx, input) => rememberExtracted(deps, ctx, input),
     update: (ctx, input) => update(deps, ctx, input),
     forget: (ctx, input) => forget(deps, ctx, input),
     pin: (ctx, input) => pin(deps, ctx, input),

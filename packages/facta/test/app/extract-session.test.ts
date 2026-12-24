@@ -111,16 +111,45 @@ describe("runNextExtractionJob", () => {
     expect(await counts(world)).toMatchObject({ done: 1, failed: 0 });
   });
 
-  it("revises an existing memory instead of duplicating it", async () => {
+  it("revises a memory an agent saved instead of duplicating it", async () => {
     const world = await makeWorld();
-    const manual = { text: PNPM.text, scope: SCOPE, source: "manual" } as const;
-    const first = await world.service.remember({ agent: "cli" }, manual);
+    const agent = { text: PNPM.text, scope: SCOPE, source: "agent" } as const;
+    const first = await world.service.remember({ agent: "cli" }, agent);
     world.script = [[PNPM]];
     await world.enqueue();
     await world.run();
     const memories = await world.memories();
     expect(memories).toHaveLength(1);
     expect(memories[0]?.id).not.toBe(first.id);
+  });
+
+  it("counts only saved facts, and leaves a memory the user wrote alone on every run", async () => {
+    const world = await makeWorld();
+    const first = await world.service.remember({ agent: "cli" }, { text: PNPM.text, scope: SCOPE, source: "manual" });
+    const other: CandidateFact = { ...PNPM, text: "Release on Tuesdays after the standup" };
+    const saved: number[] = [];
+    const deps: ExtractSessionDeps = {
+      ...world.deps,
+      queue: {
+        ...world.deps.queue,
+        complete: (id, result) => (saved.push(result.factsSaved), world.deps.queue.complete(id, result)),
+      },
+    };
+    const signal = new AbortController().signal;
+    for (const line of ["Release on Tuesdays.", "Still on Tuesdays."]) {
+      world.script = [[PNPM, other]];
+      world.lines = [...world.lines, userLine(line)];
+      await world.enqueue();
+      expect(await runNextExtractionJob(deps, signal)).toBe("done");
+    }
+    expect(saved).toEqual([1, 1]);
+    const memories = await world.memories();
+    expect(memories.map((m) => m.text).sort()).toEqual([other.text, PNPM.text].sort());
+    expect(memories.find((m) => m.text === PNPM.text)?.id).toBe(first.id);
+    const done = world.logs.filter((line) => line.includes("job_done"));
+    expect(done.map((line) => JSON.parse(line) as unknown)).toEqual(
+      Array.from({ length: 2 }, () => ({ event: "job_done", jobId: JOB_ID, factsSaved: 1, keptUserMemory: 1 })),
+    );
   });
 
   it("sends only user prompts and assistant prose to the model", async () => {
@@ -308,7 +337,7 @@ describe("runNextExtractionJob against a model endpoint", () => {
     const deps: ExtractSessionDeps = {
       ...world.deps,
       extractor: createOllamaExtractor({ baseUrl: llm.url, model: "m" }),
-      memory: { remember: (ctx, input) => (handed.push(input), world.service.remember(ctx, input)) },
+      memory: { rememberExtracted: (ctx, input) => (handed.push(input), world.service.rememberExtracted(ctx, input)) },
     };
     await world.enqueue();
     expect(await runNextExtractionJob(deps, new AbortController().signal)).toBe("done");

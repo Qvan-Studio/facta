@@ -102,8 +102,9 @@ The model's answer is untrusted. Each fact is validated against a schema, redact
 saved with the source `extracted`, so it goes through the same dedup as any other memory and
 [prune](design.md#prune) may expire it. At most 20 facts are saved for one handoff.
 
-Because dedup applies, an extracted fact that is close to an existing memory replaces its text,
-also one you wrote yourself. The old text stays in that memory's history.
+Because dedup applies, an extracted fact that is close to a memory saved by an agent or by an
+earlier extraction replaces its text. The old text stays in that memory's history. It never
+changes a memory you wrote yourself or asked an agent to save: then the fact is dropped.
 
 ## When the answer cannot be used
 

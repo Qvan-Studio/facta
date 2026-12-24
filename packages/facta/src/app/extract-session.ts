@@ -13,8 +13,9 @@ import type { MemoryService } from "./memory-service.ts";
  * filtered and redacted entries reach the extractor, and nothing is logged but counts, codes and
  * the job id. Nothing is saved until every slice was answered, so a failed extraction leaves no
  * facts behind. A run that fails or stops while saving can be run again: its facts are then saved
- * again, and only the duplicate check in `remember` keeps them from doubling. That check needs an
- * embedding, so without one a second copy is stored.
+ * again, and only the duplicate check in `rememberExtracted` keeps them from doubling. That check
+ * needs an embedding, so without one a second copy is stored. A fact that would replace a memory
+ * the user wrote is dropped.
  */
 
 export type TranscriptReadCode = "transcript_missing" | "transcript_outside_root" | "transcript_too_large";
@@ -34,7 +35,7 @@ export interface ExtractSessionDeps {
   readonly extractor: Extractor;
   /** Throws TranscriptReadError. */
   readonly readTranscriptLines: (path: string) => Promise<readonly string[]>;
-  readonly memory: Pick<MemoryService, "remember">;
+  readonly memory: Pick<MemoryService, "rememberExtracted">;
   readonly now: () => number;
   readonly log: (event: string, fields: Record<string, string | number>) => void;
 }
@@ -95,11 +96,14 @@ async function extractAll(
   return answers;
 }
 
-async function saveFacts(deps: ExtractSessionDeps, job: ExtractionJob, facts: readonly FactToRemember[]): Promise<void> {
+/** Returns how many facts were saved; the others are already covered by a memory the user wrote. */
+async function saveFacts(deps: ExtractSessionDeps, job: ExtractionJob, facts: readonly FactToRemember[]): Promise<number> {
   const call = { agent: AGENT, sessionId: job.sessionId };
+  let saved = 0;
   for (const fact of facts) {
-    await deps.memory.remember(call, { ...fact, tags: [...fact.tags], source: "extracted" });
+    if ((await deps.memory.rememberExtracted(call, { ...fact, tags: [...fact.tags] })) !== null) saved += 1;
   }
+  return saved;
 }
 
 async function runJob(deps: ExtractSessionDeps, job: ExtractionJob, signal: AbortSignal): Promise<"done"> {
@@ -110,9 +114,9 @@ async function runJob(deps: ExtractSessionDeps, job: ExtractionJob, signal: Abor
     return "done";
   }
   const facts = finalizeCandidates(await extractAll(deps, job, loaded.fresh, signal), job.repoScope);
-  await saveFacts(deps, job, facts);
-  await deps.queue.complete(job.id, { entriesDone: loaded.total, factsSaved: facts.length, skipReason: null, now: deps.now() });
-  deps.log("job_done", { jobId: job.id, factsSaved: facts.length });
+  const saved = await saveFacts(deps, job, facts);
+  await deps.queue.complete(job.id, { entriesDone: loaded.total, factsSaved: saved, skipReason: null, now: deps.now() });
+  deps.log("job_done", { jobId: job.id, factsSaved: saved, keptUserMemory: facts.length - saved });
   return "done";
 }
 

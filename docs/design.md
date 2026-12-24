@@ -862,7 +862,8 @@ phrase is not kept.
   That cut p95 to about a third on an Apple silicon Mac. The price: a disk read error ends the
   daemon instead of failing one call. The shim starts it again on the next call.
 - **Dedup and similarity thresholds.** On remember, a new memory with cosine similarity of at
-  least 0.97 to an existing one in the same scope revises it instead of creating a duplicate.
+  least 0.97 to an existing one in the same scope revises it instead of creating a duplicate. A
+  fact read from a transcript is dropped instead when that memory's chain has a `manual` version.
   Similarity of at least 0.53 marks memories as related. Recall discards vector matches below
   0.46. Per-prompt recall (the hook that injects memories for each prompt) requires at least 0.68
   and additionally a margin of 0.065 over the next-best candidate, because a single absolute
