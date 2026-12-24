@@ -14,6 +14,7 @@ import { factaPaths, type FactaPaths } from "../../src/home/paths.ts";
 import { ensurePrivateDir } from "../../src/home/secure-fs.ts";
 import { ensureToken } from "../../src/home/token.ts";
 import { FACTA_VERSION } from "../../src/ipc/version.ts";
+import type { ViewerAssets } from "../../src/viewer/assets.ts";
 import { FakeClock } from "../support/fake-clock.ts";
 
 export interface TestDaemon {
@@ -36,6 +37,7 @@ export interface StartTestDaemonOptions {
   services?: Partial<MemoryService>; // override single services (slow or failing fakes)
   config?: Partial<FactaConfig>;
   handoff?: TranscriptHandoff; // default: the disabled one wire.ts sets
+  viewerAssets?: ViewerAssets; // default: none (tests run from source, where nothing is built)
   log?: Logger; // capture what the daemon logs; default is silent
   /** Replaces process.exit for the hard shutdown deadline. */
   exit?: (code: number) => void;
@@ -77,7 +79,7 @@ export async function startTestDaemon(opts: StartTestDaemonOptions = {}): Promis
       paths,
       config,
       log: opts.log ?? silent,
-      overrides: { store: createMemoryStore(), embedder: createFakeEmbedder(), clock: new FakeClock(START_WALL_MS) },
+      overrides: { store: createMemoryStore(), embedder: createFakeEmbedder(), clock: new FakeClock(START_WALL_MS), viewerAssets: opts.viewerAssets ?? new Map() },
     });
     const runtime = {
       ...wired,

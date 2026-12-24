@@ -10,7 +10,7 @@ export interface RouteResponse {
 
 const JSON_CSP = "default-src 'none'; frame-ancestors 'none'";
 
-/** On every response, success or failure. The viewer (#25) sets its own CSP for HTML. */
+/** On every response, success or failure. Under /viewer the viewer's headers replace some of these. */
 const SECURITY_HEADERS = {
   "cache-control": "no-store",
   "x-content-type-options": "nosniff",
@@ -27,7 +27,8 @@ function sendJson(res: ServerResponse, status: number, json: unknown): void {
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(body),
-    "content-security-policy": JSON_CSP,
+    // Under /viewer the viewer's policy is already set.
+    ...(res.hasHeader("content-security-policy") ? {} : { "content-security-policy": JSON_CSP }),
   });
   res.end(body);
 }

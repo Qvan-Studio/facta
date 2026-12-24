@@ -99,6 +99,11 @@ describe("dependency boundaries", () => {
     ["cli-wire-static-relay", ["relay-dynamic-only"]],
     ["relay-route-to-storage", ["relay-routes-no-storage"]],
     ["relay-storage-to-service", ["relay-storage-no-upper-layers"]],
+    ["viewer-web-to-app", ["viewer-web-imports"]],
+    ["viewer-web-value-from-api-types", ["viewer-web-api-types-only"]],
+    ["viewer-server-to-cli", ["viewer-server-imports"]],
+    ["viewer-to-daemon-value", ["viewer-server-daemon-types-only"]],
+    ["daemon-to-viewer", ["viewer-only-from-routes-and-wire"]],
     ["unresolvable", ["not-to-unresolvable"]],
   ])("fixture %s reports exactly %j", async (fixture, rules) => {
     const violations = await cruiseFixture(fixture);

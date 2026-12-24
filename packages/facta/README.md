@@ -123,6 +123,20 @@ Starts a self-hosted relay on `127.0.0.1:8710`, with its data in `$FACTA_HOME/re
 flags of [`@qvan-studio/facta-relay`](../relay/README.md). Devices cannot sync through it yet: the
 client half is not built.
 
+## Viewer
+
+```
+facta viewer            # opens the page in your browser
+facta viewer --no-open  # only prints the URL
+```
+
+The page lists what your agents remember by scope, searches it, shows each memory's history and
+who learned it, and lets you pin, unpin or forget. It needs a running daemon and does not start
+one. The URL works once, for 60 seconds. The session ends after 30 idle minutes, after 8 hours,
+or when the daemon restarts; run `facta viewer` again. `init` does not put `facta` on your `PATH`,
+so run it as [Cursor and opencode](#cursor-and-opencode) describes: the Node that `facta status`
+shows, then `<home>/current/node_modules/@qvan-studio/facta/bin/facta.js viewer`.
+
 ## `@qvan-studio/facta/eval` (unstable)
 
 This subpath exists for the recall eval and the latency bench. It builds the SQLite store and the

@@ -21,6 +21,7 @@ export const RecallInputSchema = z.strictObject({
   currentScope: memoryScopeSchema.nullable(),
   scopes: z.array(memoryScopeSchema).min(1).max(RECALL_MAX_SCOPES).optional(),
   limit: z.number().int().min(1).max(RECALL_MAX_LIMIT).optional(),
+  recordUse: z.boolean().optional(), // false for browsing (the viewer): no Touch and no usage
 });
 export type RecallInput = z.infer<typeof RecallInputSchema>;
 
@@ -73,6 +74,7 @@ export async function recall(deps: AppDeps, ctx: CallContext, input: RecallInput
   if (keywordOnly) warnings.push("keyword_only");
   if (usageUnreadable) warnings.push("usage_not_recorded");
   const memories = await loadMemories(deps, ranked);
+  if (parsed.recordUse === false) return { memories, warnings };
   const useCounts = new Map(ranked.map((candidate) => [candidate.id, candidate.useCount] as const));
   const firstUse = memories.filter((memory) => useCounts.get(memory.id) === 0).map((memory) => memory.id);
   const touchWarnings = await emitUsedTouches(deps, firstUse);

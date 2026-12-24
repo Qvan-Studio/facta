@@ -27,7 +27,7 @@ export function createHttpListener(env: ListenerEnv): Listener {
   let drained: (() => void) | undefined;
 
   const routes = buildRoutes(env);
-  const router = createRouter(routes, [createTokenAuth(env.token)], env.log, {
+  const router = createRouter(routes, [createTokenAuth(env.token), env.runtime.viewer.auth], env.log, {
     protocolVersion: env.protocolVersion,
     onWrite: () => env.embedWorker.kick(),
   });
@@ -39,6 +39,7 @@ export function createHttpListener(env: ListenerEnv): Listener {
 
   function onRequest(req: IncomingMessage, res: ServerResponse): void {
     applySecurityHeaders(res);
+    env.runtime.viewer.applyHeaders(req.url ?? "/", res);
     const refused = guard(req);
     if (refused !== null) {
       if (stopping) res.setHeader("connection", "close");

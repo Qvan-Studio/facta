@@ -151,6 +151,11 @@ export async function startDaemon(opts: StartDaemonOptions, extraListeners: Arra
       deviceId: runtime.deps.device.deviceId,
       memories: await runtime.memoryCounts(),
     }),
+    viewerLaunch: async () => {
+      await startup; // the port is known only once the HTTP server listens
+      if (httpPort === null) throw new Error("no HTTP listener");
+      return runtime.viewer.launch(httpPort);
+    },
     // Deferred, so the `daemon.shutdown` response is written before the connections close, and held until
     // startup is done: a shutdown that ran during it would leave the later listeners and daemon.json behind.
     requestShutdown: () => void setImmediate(() => void startup.then(() => shutdown.stop("daemon.shutdown"))),

@@ -7,6 +7,10 @@
   "engines": { "node": ">=24.12.0" },
   "bin": { "facta": "./bin/facta.js" },
   "files": ["bin", "dist", "README.md"],
+  "scripts": {
+    "build": "tsc -b tsconfig.viewer.json && node scripts/copy-viewer-static.mjs",
+    "build:viewer": "tsc -b tsconfig.viewer.json && node scripts/copy-viewer-static.mjs"
+  },
   "exports": {
     ".": {
       "facta-source": "./src/index.ts",

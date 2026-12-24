@@ -68,6 +68,7 @@ describe("buildMethodHandlers", () => {
       services,
       embedWorker: { kick },
       status: () => Promise.reject(new Error("not used")),
+      viewerLaunch: () => Promise.reject(new Error("not used")),
       requestShutdown: shutdown,
     });
     return { handlers, calls, kick, shutdown };
@@ -147,6 +148,7 @@ describe("buildMethodHandlers", () => {
       services: { remember: () => Promise.reject(new ConflictError()) } as unknown as MemoryService,
       embedWorker: { kick },
       status: () => Promise.reject(new Error("not used")),
+      viewerLaunch: () => Promise.reject(new Error("not used")),
       requestShutdown: () => undefined,
     });
     await expect(handlers["memory.remember"]({ ctx: CTX, text: "x" })).rejects.toBeInstanceOf(ConflictError);
@@ -164,6 +166,7 @@ describe("buildMethodHandlers", () => {
       } as unknown as MemoryService,
       embedWorker: { kick: () => undefined },
       status: () => Promise.reject(new Error("not used")),
+      viewerLaunch: () => Promise.reject(new Error("not used")),
       requestShutdown: () => undefined,
     });
     await handlers["memory.pin"]({ ctx: CTX, id: ID, pinned: false });

@@ -8,13 +8,15 @@ import { sendFailure, sendRouteResponse, type RouteResponse } from "./respond.ts
 
 export type { RouteResponse } from "./respond.ts";
 
-export type RouteAuth = "token" | "session" | "public"; // 'session' is implemented by #25
+export type RouteAuth = "token" | "session" | "public"; // 'session' is the viewer's (viewer/runtime.ts)
 
 export interface RouteRequest<B> {
   body: B;
   params: Record<string, string>;
   query: URLSearchParams;
   headers: IncomingHttpHeaders;
+  /** The port the request arrived on: the daemon's own. */
+  localPort: number;
   /** Aborted when the client goes away before the response is written. */
   signal: AbortSignal;
   log: Logger;
@@ -26,6 +28,8 @@ export interface RouteDef<S extends z.ZodType = z.ZodType> {
   auth: RouteAuth;
   body?: S; // required for POST/PUT
   maxBodyBytes?: number; // default DEFAULT_MAX_BODY_BYTES
+  /** A refusal that comes before auth, whoever is asking. */
+  guard?: (headers: IncomingHttpHeaders) => HttpFailure | null;
   handler: (req: RouteRequest<z.infer<S>>) => Promise<RouteResponse>;
 }
 
@@ -49,6 +53,7 @@ export function createTokenAuth(token: string): AuthStrategy {
 const NOT_FOUND: HttpFailure = { status: 404, code: "not_found", message: "No such route" };
 const METHOD_NOT_ALLOWED: HttpFailure = { status: 405, code: "method_not_allowed", message: "Method not allowed" };
 const UNAUTHORIZED: HttpFailure = { status: 401, code: "unauthorized", message: "A valid Authorization: Bearer token is required" };
+const NO_SESSION: HttpFailure = { status: 401, code: "unauthorized", message: "A valid viewer session is required" };
 
 interface Match {
   route: RouteDef;
@@ -115,7 +120,9 @@ export function createRouter(routes: RouteDef[], auth: AuthStrategy[], log: Logg
     const found = findRoute(routes, req.method ?? "GET", path);
     if (!isMatch(found)) return sendFailure(res, found);
     const { route, params } = found;
-    if (!(await authorize(route, auth, req))) return sendFailure(res, UNAUTHORIZED);
+    const refused = route.guard?.(req.headers) ?? null;
+    if (refused !== null) return sendFailure(res, refused);
+    if (!(await authorize(route, auth, req))) return sendFailure(res, route.auth === "session" ? NO_SESSION : UNAUTHORIZED);
     const protocol = checkProtocol(req.headers, opts.protocolVersion);
     if (protocol !== null) return sendFailure(res, protocol);
 
@@ -130,7 +137,7 @@ export function createRouter(routes: RouteDef[], auth: AuthStrategy[], log: Logg
       body = read.value;
     }
     const query = new URLSearchParams(split === -1 ? "" : raw.slice(split + 1));
-    const response = await route.handler({ body, params, query, headers: req.headers, signal: abortOnClose(res), log });
+    const response = await route.handler({ body, params, query, headers: req.headers, localPort: req.socket.localPort ?? 0, signal: abortOnClose(res), log });
     sendRouteResponse(res, response);
     if (route.method !== "GET" && response.status < 400) opts.onWrite?.();
   }

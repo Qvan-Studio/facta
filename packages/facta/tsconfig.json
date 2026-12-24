@@ -7,5 +7,6 @@
     "tsBuildInfoFile": ".tsbuild/src.tsbuildinfo"
   },
   "include": ["src"],
+  "exclude": ["src/viewer/web"],
   "references": [{ "path": "../protocol" }, { "path": "../relay" }]
 }
