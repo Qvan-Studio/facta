@@ -96,7 +96,8 @@ export function applyHeaders(deps: PushDeps, input: PushInput, reserveBytes = QU
   let reserveOpen = false;
   for (const header of input.headers) {
     const outcome = pushOne(deps, input, header, { trust, reserveOpen, reserveBytes });
-    reserveOpen ||= outcome === "opened-reserve";
+    // Group creation gets no reserve, so its key-epoch is an ordinary op, body included.
+    reserveOpen ||= reserveBytes > 0 && outcome === "opened-reserve";
     (outcome === "duplicate" ? duplicate : accepted).push(header.opId);
   }
   trust.save();
