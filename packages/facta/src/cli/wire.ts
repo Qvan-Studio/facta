@@ -97,7 +97,7 @@ async function holdsPhrase(paths: FactaPaths, phrase: string): Promise<boolean> 
     session.dispose();
   }
 }
-const deviceNameFrom = (host: string): string => Array.from(host).slice(0, MAX_DEVICE_NAME).join("") || "device";
+export const deviceNameFrom = (host: string): string => Array.from(host).slice(0, MAX_DEVICE_NAME).join("") || "device";
 
 export function createSyncSetup(paths: FactaPaths, deviceName: string = hostname()): SyncSetup {
   const name = deviceNameFrom(deviceName);

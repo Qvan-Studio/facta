@@ -51,10 +51,12 @@ async function openParts(paths: FactaPaths) {
   return { device, crypto, store, clock: createSystemClock() };
 }
 
-/** The first device of a group: recovery keys and the bootstrap, not yet registered. */
-export const startGroupIn = (paths: FactaPaths): Promise<void> =>
+/** The first device of a group: recovery keys and the bootstrap, not yet registered. Its phrase. */
+export const startGroupIn = (paths: FactaPaths): Promise<string> =>
   withKeys(paths, async ({ device, crypto, store, clock }) => {
-    await draftSyncIdentity({ crypto, store, clock, device }, { deviceName: "laptop" }).commit();
+    const draft = draftSyncIdentity({ crypto, store, clock, device }, { deviceName: "laptop" });
+    await draft.commit();
+    return draft.phrase;
   });
 
 /** What pairing (#36) will do: trust the peer, and hand it the group and the epoch key. */

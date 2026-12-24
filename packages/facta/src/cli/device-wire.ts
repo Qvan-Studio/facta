@@ -1,11 +1,13 @@
+import { createNobleCrypto } from "../adapters/crypto-noble/index.ts";
 import { acquireProcessLock, LockHeldError, type ProcessLock } from "../adapters/sqlite/process-lock.ts";
 import { removeDevices } from "../app/device-remove.ts";
 import { planReset, resetDevice, type ResetOptions, type ResetPlan, type ResetResult } from "../app/device-reset.ts";
+import { restoreGroup, type RestoreResult, type RestoreUi } from "../app/recovery-restore.ts";
 import type { SyncParts } from "../app/sync-parts.ts";
 import { DeviceCommandError } from "../app/device-errors.ts";
 import { JOIN_UNCHECKED_MESSAGE } from "../daemon/sync-errors.ts";
 import { joinNotice } from "../daemon/sync-join.ts";
-import { loadConfig } from "../home/config.ts";
+import { loadConfig, saveRelayUrl } from "../home/config.ts";
 import type { FactaPaths } from "../home/paths.ts";
 import { DaemonConnectionError, type DaemonClient } from "../ipc/client.ts";
 import { serviceDaemon } from "./daemon-control.ts";
@@ -13,7 +15,7 @@ import { openDaemon } from "./daemon-probe.ts";
 import { LEFT_STOPPED, withExclusive, type DaemonControl } from "./exclusive.ts";
 import { NO_RELAY } from "./pairing-exit.ts";
 import { startInstalledService } from "./service-access.ts";
-import { httpTransportFor, peekKeys, syncServiceFor, withSyncDeps } from "./wire.ts";
+import { deviceNameFrom, httpTransportFor, peekKeys, syncServiceFor, withSyncDeps } from "./wire.ts";
 
 /*
  * The composition root of the device commands, beside `wire.ts`. A removal is the daemon's while one
@@ -137,5 +139,38 @@ export const resetDeviceAt = (paths: FactaPaths, opts: ResetOptions, how: Exclus
     withParts(paths, null, async (opened) => {
       await checkReset(opened, opts.force);
       return resetDevice(opened.parts, opts);
+    }),
+  );
+
+export const isValidPhraseAt = (paths: FactaPaths): ((phrase: string) => boolean) =>
+  createNobleCrypto({ factaHome: paths.home }).recovery.isValidPhrase;
+
+function refuseJoin({ parts, pendingJoin }: Opened): void {
+  const notice = joinNotice(parts.crypto, pendingJoin);
+  if (notice !== undefined) throw new DeviceCommandError(notice);
+}
+
+export const planRestoreAt = (paths: FactaPaths, relayUrl: string): Promise<void> =>
+  withParts(paths, relayUrl, async (opened) => refuseJoin(opened));
+
+export interface RestoreRequest {
+  readonly relayUrl: string;
+  readonly group: string | null;
+  readonly phrase: string;
+  readonly deviceName: string;
+}
+
+export const restoreAt = (paths: FactaPaths, request: RestoreRequest, ui: RestoreUi, how: Exclusive): Promise<RestoreResult> =>
+  exclusively(paths, how, () =>
+    withParts(paths, request.relayUrl, async (opened) => {
+      refuseJoin(opened);
+      const session = opened.parts.crypto.recovery.open(request.phrase);
+      try {
+        const deps = { ...opened.parts, saveRelay: (url: string) => saveRelayUrl(paths, url) };
+        const input = { session, group: request.group, deviceName: deviceNameFrom(request.deviceName) };
+        return await restoreGroup(deps, ui, input);
+      } finally {
+        session.dispose();
+      }
     }),
   );
