@@ -1,18 +1,76 @@
 import { readFile } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { z } from "zod";
 import type { FactaPaths } from "./paths.ts";
+
+export const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b-instruct";
+export const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
+
+const KEY_FIELDS = ["apiKey", "key", "token", "secret"];
+const KEY_ADVICE =
+  "extraction: put the key in an environment variable and set apiKeyEnv; Facta never stores API keys in config.json";
+const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
+
+export const isLoopbackUrl = (url: string): boolean => LOOPBACK_HOSTS.includes(new URL(url).hostname);
+
+/** An http(s) URL that carries no credential: those belong in the environment. */
+function isPlainHttpUrl(url: string): boolean {
+  const { protocol, username, password, search, hash } = new URL(url);
+  return (protocol === "http:" || protocol === "https:") && `${username}${password}${search}${hash}` === "";
+}
+
+const extractionFields = z
+  .strictObject({
+    enabled: z.boolean().default(false),
+    provider: z.enum(["ollama", "openai-compatible"]).default("ollama"),
+    model: z.string().min(1).max(200).optional(),
+    baseUrl: z.url().optional(),
+    apiKeyEnv: z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/).optional(),
+    transcriptRoots: z.array(z.string().min(1).refine(isAbsolute, "must be an absolute path")).max(8).optional(),
+  })
+  .superRefine((config, ctx) => {
+    const fail = (path: string, message: string): void => void ctx.addIssue({ code: "custom", path: [path], message });
+    if (config.baseUrl !== undefined && URL.canParse(config.baseUrl) && !isPlainHttpUrl(config.baseUrl)) {
+      fail("baseUrl", "must be an http or https URL without credentials, query or fragment");
+      return;
+    }
+    if (config.provider !== "openai-compatible") return;
+    for (const field of ["baseUrl", "model", "apiKeyEnv"] as const) {
+      if (config[field] === undefined) fail(field, `openai-compatible needs ${field}`);
+    }
+    const url = config.baseUrl;
+    if (url !== undefined && URL.canParse(url) && new URL(url).protocol !== "https:" && !isLoopbackUrl(url)) {
+      fail("baseUrl", "must use https unless the host is 127.0.0.1, localhost or [::1]");
+    }
+  });
+
+/** The key check runs first, so a pasted key gets advice instead of "unrecognized key". */
+export const ExtractionConfigSchema = z.preprocess((raw, ctx) => {
+  if (typeof raw === "object" && raw !== null && KEY_FIELDS.some((field) => field in raw)) {
+    ctx.addIssue({ code: "custom", message: KEY_ADVICE });
+    return z.NEVER;
+  }
+  return raw;
+}, extractionFields);
+export type ExtractionConfig = z.infer<typeof extractionFields>;
 
 /** A loose object on purpose: an older daemon must not reject a config.json a newer `init` wrote. */
 export const FactaConfigSchema = z.looseObject({
   daemon: z.object({ httpPort: z.number().int().min(0).max(65535).default(0) }).default({ httpPort: 0 }),
   logLevel: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  extraction: ExtractionConfigSchema.optional(),
 });
 export type FactaConfig = z.infer<typeof FactaConfigSchema>;
 
-/** `extraction` is #24's and not in the schema yet, so only an explicit `enabled: true` counts. */
+/** Off unless the user turned it on. */
 export function extractionEnabled(config: FactaConfig): boolean {
-  const { extraction } = config;
-  return typeof extraction === "object" && extraction !== null && "enabled" in extraction && extraction.enabled === true;
+  return config.extraction?.enabled === true;
+}
+
+/** A custom message is one of ours and fixed; zod's own could name what the file holds. */
+function describeIssue(issue: z.core.$ZodIssue): string {
+  const path = issue.path.length === 0 ? "(root)" : issue.path.join(".");
+  return issue.code === "custom" ? `${path} (${issue.message})` : path;
 }
 
 /** Missing file gives the defaults. An invalid known key fails and names the key's path, never its value. */
@@ -32,6 +90,6 @@ export async function loadConfig(paths: FactaPaths): Promise<FactaConfig> {
   }
   const parsed = FactaConfigSchema.safeParse(json);
   if (parsed.success) return parsed.data;
-  const where = parsed.error.issues.map((issue) => (issue.path.length === 0 ? "(root)" : issue.path.join("."))).join(", ");
+  const where = parsed.error.issues.map(describeIssue).join(", ");
   throw new Error(`config.json is invalid at: ${where}`);
 }
