@@ -2,11 +2,14 @@ import { createNobleCrypto } from "../adapters/crypto-noble/index.ts";
 import { acquireProcessLock, LockHeldError, type ProcessLock } from "../adapters/sqlite/process-lock.ts";
 import { removeDevices } from "../app/device-remove.ts";
 import { planReset, resetDevice, type ResetOptions, type ResetPlan, type ResetResult } from "../app/device-reset.ts";
+import { requireMember, rotateRecovery, type Rotation } from "../app/recovery-rotate.ts";
 import { restoreGroup, type RestoreResult, type RestoreUi } from "../app/recovery-restore.ts";
+import { pickPositions } from "../app/sync-identity.ts";
 import type { SyncParts } from "../app/sync-parts.ts";
 import { DeviceCommandError } from "../app/device-errors.ts";
 import { JOIN_UNCHECKED_MESSAGE } from "../daemon/sync-errors.ts";
 import { joinNotice } from "../daemon/sync-join.ts";
+import { refuseUnfinishedReset } from "../daemon/sync-reset.ts";
 import { loadConfig, saveRelayUrl } from "../home/config.ts";
 import type { FactaPaths } from "../home/paths.ts";
 import { DaemonConnectionError, type DaemonClient } from "../ipc/client.ts";
@@ -169,6 +172,35 @@ export const restoreAt = (paths: FactaPaths, request: RestoreRequest, ui: Restor
         const deps = { ...opened.parts, saveRelay: (url: string) => saveRelayUrl(paths, url) };
         const input = { session, group: request.group, deviceName: deviceNameFrom(request.deviceName) };
         return await restoreGroup(deps, ui, input);
+      } finally {
+        session.dispose();
+      }
+    }),
+  );
+
+/** What a rotation needs here; throws what must be said before a phrase is shown. */
+async function checkRotation(opened: Opened): Promise<void> {
+  refuseJoin(opened);
+  refuseUnfinishedReset(opened.parts.crypto);
+  if (opened.parts.relayUrl === "") throw new DeviceCommandError(NO_RELAY);
+  await requireMember(opened.parts);
+}
+
+/** A new phrase, not yet in force, and the words of it to ask back. */
+export const draftRotationAt = (paths: FactaPaths): Promise<{ phrase: string; confirmPositions: readonly number[] }> =>
+  withParts(paths, null, async (opened) => {
+    await checkRotation(opened);
+    const { crypto, clock } = opened.parts;
+    return { phrase: crypto.recovery.generatePhrase(), confirmPositions: pickPositions(clock) };
+  });
+
+export const rotateAt = (paths: FactaPaths, phrase: string, how: Exclusive): Promise<Rotation> =>
+  exclusively(paths, how, () =>
+    withParts(paths, null, async (opened) => {
+      await checkRotation(opened);
+      const session = opened.parts.crypto.recovery.open(phrase);
+      try {
+        return await rotateRecovery(opened.parts, session);
       } finally {
         session.dispose();
       }

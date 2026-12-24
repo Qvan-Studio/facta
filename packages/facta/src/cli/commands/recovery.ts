@@ -4,7 +4,7 @@ import { loadConfig, relayOrigin } from "../../home/config.ts";
 import { factaPaths, type FactaPaths } from "../../home/paths.ts";
 import type { DaemonControl } from "../exclusive.ts";
 import { failed } from "../pairing-exit.ts";
-import { PromptClosedError } from "../prompts/recovery-phrase.ts";
+import { CLEAR_SCREEN, confirmPhrase, PromptClosedError } from "../prompts/recovery-phrase.ts";
 import { restoreUi } from "../prompts/recovery-restore.ts";
 import { terminalPrompt, type TerminalPrompt } from "../prompts/terminal.ts";
 
@@ -17,6 +17,7 @@ const USAGE = "usage: facta recovery restore [--relay <url>] [--group <id>] | fa
 /** Never echoes the value: a URL can carry a password. */
 const BAD_RELAY = "--relay must be https://host[:port] (http: only for this machine)";
 const NEEDS_RELAY = "--relay <url> is needed";
+const NOTHING_ROTATED = "Nothing was changed. Your old recovery phrase still works.";
 const NEEDS_TERMINAL = "Run this in a terminal: the recovery phrase is only typed or shown there.";
 const NOT_A_PHRASE = "That is not a valid 24-word recovery phrase.";
 const ATTEMPTS = 3;
@@ -80,12 +81,39 @@ async function restore(io: RecoveryIo, relay: string | null, group: string | nul
   return 0;
 }
 
+/** Shows the new phrase and has it typed back; false when nothing is to happen. */
+async function confirmed(prompt: TerminalPrompt, phrase: string, confirmPositions: readonly number[]): Promise<boolean> {
+  const draft = { phrase, confirmPositions, commit: async () => undefined, discard: () => undefined };
+  try {
+    return await confirmPhrase(prompt, draft);
+  } catch (error) {
+    if (error instanceof PromptClosedError) return false;
+    throw error;
+  } finally {
+    prompt.write(CLEAR_SCREEN);
+  }
+}
+
+async function rotate(io: RecoveryIo): Promise<number> {
+  if (!io.prompt.isInteractive) return failed(io, "recovery", new Error(NEEDS_TERMINAL));
+  const { draftRotationAt, rotateAt } = await import("../device-wire.ts");
+  const { phrase, confirmPositions } = await draftRotationAt(io.paths);
+  if (!(await confirmed(io.prompt, phrase, confirmPositions))) return failed(io, "recovery", new Error(NOTHING_ROTATED));
+  const { notSent } = await rotateAt(io.paths, phrase, { control: io.control, say: io.out });
+  if (notSent !== null) {
+    io.err(`The relay does not know yet: ${notSent}. Keep both phrases until "facta sync" has worked.`);
+  }
+  io.out("The new recovery phrase is in force. The old one no longer adds devices.");
+  io.out("Anyone who has the old phrase and a copy of the relay's data can still read what was written before now.");
+  return notSent === null ? 0 : 1;
+}
+
 export async function runRecovery(args: readonly string[], io: RecoveryIo): Promise<number> {
   const command = parse(args);
   if ("error" in command) return failed(io, "recovery", new Error(command.error), 2);
   try {
-    if (command.kind === "restore") return await restore(io, command.relay, command.group);
-    return failed(io, "recovery", new Error(USAGE), 2);
+    if (command.kind === "rotate") return await rotate(io);
+    return await restore(io, command.relay, command.group);
   } catch (error) {
     const closed = error instanceof PromptClosedError;
     return failed(io, "recovery", closed ? new Error("Nothing was changed.") : error);

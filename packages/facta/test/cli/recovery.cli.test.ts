@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { runRecovery } from "../../src/cli/commands/recovery.ts";
+import { CLEAR_SCREEN } from "../../src/cli/prompts/recovery-phrase.ts";
 import { createRelaySetup, listDevicesAt } from "../../src/cli/wire.ts";
 import { loadConfig } from "../../src/home/config.ts";
 import { acquireProcessLock } from "../../src/adapters/sqlite/process-lock.ts";
@@ -159,5 +160,87 @@ describe("facta recovery restore", { timeout: 60_000 }, () => {
 
   it("says how the command is used", async () => {
     expect((await run(await fresh(), [], typing(null))).err).toEqual([USAGE]);
+  });
+});
+
+describe("facta recovery rotate", { timeout: 60_000 }, () => {
+  const relays = useRelays();
+  const { home, daemon } = useSyncHomes();
+  const NOTHING = "Nothing was changed. Your old recovery phrase still works.";
+  const DONE = "The new recovery phrase is in force. The old one no longer adds devices.";
+
+  async function group() {
+    const { url } = await relays();
+    const a = await home({ relay: { url }, sync: { mode: "manual" } });
+    const old = await startGroupIn(a);
+    await createRelaySetup(a, url).register();
+    return { a, url, old };
+  }
+
+  /** Reads the words off the screen and types back the ones asked for. */
+  async function rotate(paths: FactaPaths, { typed }: { typed?: string | null } = {}) {
+    const words: string[] = [];
+    const made = recoveryTerminal(paths, {
+      answer: (question) => {
+        if (typed !== undefined) return typed;
+        for (const [, position, word] of made.screen.join("").matchAll(/(\d+)\. ([a-z]+)/g)) {
+          words[Number(position) - 1] = word as string;
+        }
+        return words[Number(/Word (\d+)/.exec(question)?.[1]) - 1] ?? "";
+      },
+    });
+    const exit = await runRecovery(["rotate"], made.io);
+    const phrase = () => words.join(" ");
+    return { exit, phrase, ...made };
+  }
+
+  async function restore(url: string, phrase: string) {
+    const c = await home({ sync: { mode: "manual" } });
+    await loadOrCreateDeviceIdentity(c);
+    const made = recoveryTerminal(c, typing(phrase));
+    return { exit: await runRecovery(["restore", "--relay", url], made.io), ...made };
+  }
+
+  it.each([
+    ["without a daemon", false],
+    ["with a daemon", true],
+  ])("puts a new phrase in force, %s", async (_name, withDaemon) => {
+    const { a, url, old } = await group();
+    if (withDaemon) await daemon(a);
+
+    const done = await rotate(a);
+
+    expect(done.err).toEqual([]);
+    expect(done.exit).toBe(0);
+    expect(done.out).toContain(DONE);
+    expect(done.screen.at(-1)).toBe(CLEAR_SCREEN);
+    expect(done.control.starts).toBe(withDaemon ? 1 : 0);
+    acquireProcessLock(a.lock).release();
+    expect((await restore(url, old)).exit).toBe(1);
+    expect((await restore(url, done.phrase())).exit).toBe(0);
+  });
+
+  it.each([["three wrong words", "zebra"], ["a closed input", null]])("changes nothing on %s", async (_name, typed) => {
+    const { a, url, old } = await group();
+    await daemon(a);
+
+    const done = await rotate(a, { typed });
+
+    expect([done.exit, done.err]).toEqual([1, [`facta recovery: ${NOTHING}`]]);
+    expect(done.screen.at(-1)).toBe(CLEAR_SCREEN);
+    expect(done.control.starts).toBe(0);
+    expect((await restore(url, old)).exit).toBe(0);
+  });
+
+  it("needs a terminal and a group on a relay", async () => {
+    const alone = await home({ sync: { mode: "manual" } });
+    await loadOrCreateDeviceIdentity(alone);
+    const piped = recoveryTerminal(alone, { answer: () => null, isTTY: false });
+
+    expect(await runRecovery(["rotate"], piped.io)).toBe(1);
+    expect(piped.err).toEqual([TTY]);
+    const none = await rotate(alone);
+    expect([none.exit, none.err]).toEqual([1, ["facta recovery: no relay configured; run facta init --relay <url>"]]);
+    expect(none.screen).toEqual([]);
   });
 });

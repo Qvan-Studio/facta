@@ -80,6 +80,7 @@ async function sendAll(parts: SyncParts): Promise<void> {
   await service.push().catch((error: unknown) => {
     throw unsent(why(error));
   });
+  // A guard only: no push that returns is known to leave something behind.
   if ((await parts.store.sync.outboxCount(deviceId)) > 0) throw unsent("the relay has not taken them");
 }
 

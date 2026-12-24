@@ -105,7 +105,10 @@ async function commitRemoval(deps: DeviceRemoveDeps, deviceIds: readonly string[
 }
 
 /** Why the relay does not have `opIds` after a push, or null when it does. */
-async function send(deps: DeviceRemoveDeps, opIds: readonly string[]): Promise<string | null> {
+export async function whyNotSent(
+  deps: Pick<DeviceRemoveDeps, "store" | "deviceId" | "sync">,
+  opIds: readonly string[],
+): Promise<string | null> {
   if (deps.sync === null) return "no relay configured";
   try {
     await deps.sync.push();
@@ -123,5 +126,5 @@ async function send(deps: DeviceRemoveDeps, opIds: readonly string[]): Promise<s
 export async function removeDevices(deps: DeviceRemoveDeps, deviceIds: readonly string[]): Promise<Removal> {
   const fresh = await pulled(deps);
   const opIds = await commitRemoval(deps, deviceIds, fresh);
-  return { removed: deviceIds, notSent: await send(deps, opIds) };
+  return { removed: deviceIds, notSent: await whyNotSent(deps, opIds) };
 }

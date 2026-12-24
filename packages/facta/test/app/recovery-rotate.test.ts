@@ -1,0 +1,192 @@
+import { describe, expect, it } from "vitest";
+import { rotateRecovery } from "../../src/app/recovery-rotate.ts";
+import { restoreGroup, type RestoreUi } from "../../src/app/recovery-restore.ts";
+import { draftSyncIdentity } from "../../src/app/sync-identity.ts";
+import type { Transport } from "../../src/core/ports/index.ts";
+import { memoryOf, partsOf } from "./command-parts.ts";
+import { CTX, enroll, SCOPE, START, type Replica } from "./sync/replica.ts";
+import { offline, useWorld, write } from "./sync/world.ts";
+
+/* `facta recovery rotate`: a new phrase that restores, and an old one that no longer does. */
+
+const NOW = START + 1_000;
+const NOTHING = "Nothing was changed. Your old recovery phrase still works.";
+const NO_GROUP = "No sync group on this relay uses this recovery phrase.";
+
+const keep: RestoreUi = { confirmDiscard: async () => true, confirmRemoval: async () => false, write: () => undefined };
+
+const textsOn = async (on: Replica) =>
+  (await on.store.memories.heads({}, { limit: 50 })).items.map((m) => m.content?.text).sort();
+
+describe("facta recovery rotate", () => {
+  const world = useWorld();
+
+  /** A with a phrase and a memory, and B. */
+  async function group() {
+    const [a, b] = [await world.replica(), await world.replica()];
+    const device = { deviceId: a.deviceId, syncGroupId: a.syncGroupId() };
+    const draft = draftSyncIdentity({ crypto: a.crypto, store: a.store, clock: a.clock, device }, { deviceName: "laptop" });
+    await draft.commit();
+    await a.sync.registerGroup();
+    await enroll(a, b);
+    for (const on of [a, b]) await on.sync.syncOnce();
+    a.clock.setWallMs(NOW);
+    b.clock.setWallMs(NOW);
+    await write(a, "before the rotation");
+    await a.sync.syncOnce();
+    return { a, b, old: draft.phrase };
+  }
+
+  /** Rotates on `on`; the new phrase and what was not sent. */
+  async function rotate(on: Replica, extra: Parameters<typeof partsOf>[2] = {}) {
+    const phrase = on.crypto.recovery.generatePhrase();
+    const session = on.crypto.recovery.open(phrase);
+    try {
+      return { phrase, ...(await rotateRecovery(partsOf(on, world.relay(), extra), session)) };
+    } finally {
+      session.dispose();
+    }
+  }
+
+  async function restore(phrase: string): Promise<Replica> {
+    const on = await world.replica();
+    on.clock.setWallMs(NOW + 2_000);
+    const session = on.crypto.recovery.open(phrase);
+    try {
+      const deps = { ...partsOf(on, world.relay()), saveRelay: async () => undefined };
+      await restoreGroup(deps, keep, { session, group: null, deviceName: "new laptop" });
+      return on;
+    } finally {
+      session.dispose();
+    }
+  }
+
+  async function syncAll(...replicas: readonly Replica[]) {
+    for (const on of replicas) {
+      await on.sync.syncOnce();
+      expect(await on.store.sync.rejected(5)).toEqual([]);
+    }
+  }
+
+  it("makes the new phrase restore, and the old one open nothing", async () => {
+    const { a, b, old } = await group();
+
+    const done = await rotate(a);
+
+    expect(done.notSent).toBeNull();
+    await write(a, "after the rotation");
+    await syncAll(a, b);
+    expect(await textsOn(b)).toEqual(["after the rotation", "before the rotation"]);
+    await expect(restore(old)).rejects.toThrow(NO_GROUP);
+    const c = await restore(done.phrase);
+    expect(await textsOn(c)).toEqual(["after the rotation", "before the rotation"]);
+    await syncAll(a, b);
+  });
+
+  it("restores after two rotations, and keeps the genesis key the group's root", async () => {
+    const { a, b } = await group();
+    const genesis = a.crypto.group()!.recovery.signPublicKey;
+
+    const first = await rotate(a);
+    a.clock.advance(1_000);
+    const second = await rotate(a);
+    await write(a, "after two rotations");
+    await syncAll(a, b);
+
+    await expect(restore(first.phrase)).rejects.toThrow(NO_GROUP);
+    const c = await restore(second.phrase);
+    expect(await textsOn(c)).toEqual(["after two rotations", "before the rotation"]);
+    for (const on of [a, b, c]) expect(on.crypto.group()!.recovery.signPublicKey).toBe(genesis);
+  });
+
+  it("puts the rotation ahead of ops that are waiting", async () => {
+    const { a, b } = await group();
+    a.clock.advance(1_000);
+    await write(a, "waiting");
+
+    expect((await rotate(a)).notSent).toBeNull();
+
+    await syncAll(a, b);
+    expect(await textsOn(b)).toContain("waiting");
+  });
+
+  it("seals the rotation and the proof with the epoch the peers already have", async () => {
+    const { a, b } = await group();
+    const before = a.crypto.currentEpochId();
+
+    await rotate(a);
+
+    const { headers } = await b.transport.pullHeaders({}, 1000);
+    const trust = headers.filter((h) => h.trustType === "recovery-rotate" || h.trustType === "device-remove");
+    expect(trust).toHaveLength(2);
+    for (const header of trust) {
+      const body = await b.transport.getBody(header.opId, "structure");
+      if (body.kind !== "ok") throw new Error(`no body: ${body.kind}`);
+      // B holds no epoch made by the rotation yet.
+      expect(b.crypto.open({ opId: header.opId, part: "structure", blob: body.bytes }).byteLength).toBeGreaterThan(0);
+    }
+    expect(a.crypto.currentEpochId()).not.toBe(before);
+  });
+
+  it("changes nothing while offline", async () => {
+    const { a } = await group();
+    const before = [(await a.store.ops.groupOps()).length, a.crypto.currentEpochId()];
+    world.relay().failNext("pullHeaders", offline());
+
+    await expect(rotate(a)).rejects.toThrow(NOTHING);
+
+    expect([(await a.store.ops.groupOps()).length, a.crypto.currentEpochId()]).toEqual(before);
+  });
+
+  const boom = async (): Promise<never> => Promise.reject(new Error("killed"));
+
+  it("leaves only an unused key when killed after step 2, the new epoch", async () => {
+    const { a, old } = await group();
+    const crypto = {
+      ...a.crypto,
+      wrapKey: (): never => {
+        throw new Error("killed");
+      },
+    };
+
+    await expect(rotate(a, { crypto })).rejects.toThrow("killed");
+
+    await syncAll(a);
+    expect(await textsOn(await restore(old))).toEqual(["before the rotation"]);
+  });
+
+  it("is sent by the next cycle when killed after step 3 or 4, the commit", async () => {
+    const { a, b, old } = await group();
+    const crypto = { ...a.crypto, setCurrentEpoch: boom };
+    const phrase = a.crypto.recovery.generatePhrase();
+    const session = a.crypto.recovery.open(phrase);
+
+    await expect(rotateRecovery(partsOf(a, world.relay(), { crypto }), session)).rejects.toThrow("killed");
+    await a.restart().syncOnce();
+
+    await syncAll(a, b);
+    expect(b.crypto.currentEpochId()).toBe(a.crypto.currentEpochId());
+    await expect(restore(old)).rejects.toThrow(NO_GROUP);
+    expect(await textsOn(await restore(phrase))).toEqual(["before the rotation"]);
+  });
+
+  it("says why the relay does not know yet, when the push fails", async () => {
+    const { a, b } = await group();
+    const connect = (id: string): Transport => {
+      const real = partsOf(a, world.relay()).connect(id);
+      return { ...real, pushHeaders: async () => Promise.reject(offline()) };
+    };
+
+    const done = await rotate(a, { connect });
+
+    expect(done.notSent).toBe("made up outage");
+    await a.restart().syncOnce();
+    await syncAll(b);
+  });
+
+  it("is refused on a device that is in no group on a relay, or not in it any more", async () => {
+    const a = await world.replica();
+
+    await expect(rotate(a)).rejects.toThrow("This device has no sync group on a relay yet.");
+  });
+});

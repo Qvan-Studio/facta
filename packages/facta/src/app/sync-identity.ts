@@ -34,7 +34,8 @@ export interface SyncIdentityDraft {
 const PHRASE_WORDS = 24;
 const UNBIASED_LIMIT = 256 - (256 % PHRASE_WORDS);
 
-function pickPositions(clock: Clock): [number, number, number] {
+/** Three distinct words of a phrase to ask back. */
+export function pickPositions(clock: Clock): [number, number, number] {
   const picked = new Set<number>();
   while (picked.size < 3) {
     const [byte = 0] = clock.randomBytes(1);
