@@ -2,7 +2,8 @@ import type { TranscriptEntry } from "../transcript-filter.ts";
 
 /*
  * Cuts a session into pieces a local model can read, one request each. Pure. Callers redact
- * before slicing: a cut through a secret could leave a part no pattern matches.
+ * before slicing (a cut through a secret could leave a part no pattern matches) and again on what
+ * they send (a cut can also create a match).
  */
 
 export const SLICE_MAX_CHARS = 24_000;

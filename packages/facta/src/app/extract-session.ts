@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { finalizeCandidates, type FactToRemember } from "../core/extraction/candidates.ts";
+import { redactForSending } from "../core/extraction/sent-text.ts";
 import { sliceEntries } from "../core/extraction/slice.ts";
 import { ExtractorError } from "../core/ports/index.ts";
 import type { CandidateFact, ExtractionJob, ExtractionQueue, ExtractionSkipReason, Extractor } from "../core/ports/index.ts";
-import { redactSecrets } from "../core/redact.ts";
 import { sessionEligibility } from "../core/session-eligibility.ts";
 import { filterTranscript, type TranscriptEntry } from "../core/transcript-filter.ts";
 import type { MemoryService } from "./memory-service.ts";
@@ -80,8 +80,7 @@ async function extractAll(
   fresh: readonly TranscriptEntry[],
   signal: AbortSignal,
 ): Promise<readonly CandidateFact[]> {
-  // Redacted before slicing: a cut through a secret could leave a part no pattern matches.
-  const redacted = fresh.map((entry) => ({ ...entry, text: redactSecrets(entry.text).text }));
+  const redacted = fresh.map((entry) => ({ ...entry, text: redactForSending(entry.text) }));
   const { slices, skipped } = sliceEntries(redacted);
   deps.log("extracting", { jobId: job.id, slices: slices.length, skippedEntries: skipped });
   const answers: CandidateFact[] = [];

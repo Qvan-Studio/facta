@@ -1,4 +1,6 @@
+import { toOneLine } from "../../core/extraction/sent-text.ts";
 import type { TranscriptSlice } from "../../core/ports/index.ts";
+import { redactSecrets } from "../../core/redact.ts";
 import { EXTRACTION_JSON_SCHEMA } from "./answer-schema.ts";
 
 /* The request both extractors send. Change the wording: change PROMPT_VERSION. */
@@ -21,15 +23,12 @@ Most sessions hold nothing worth remembering. Then return an empty list.
 
 Answer with JSON that matches this schema:`;
 
-const CLOSING_TAG = /<\/transcript>/gi;
-const NEWLINES = /\s*[\r\n\u2028\u2029]+\s*/g;
-
-const oneLine = (text: string): string => text.replace(NEWLINES, " ").replace(CLOSING_TAG, "</ transcript>");
-
 export function buildMessages(slice: TranscriptSlice): readonly ChatMessage[] {
-  const lines = slice.entries.map((entry) => `${entry.role === "user" ? "USER" : "ASSISTANT"}: ${oneLine(entry.text)}`);
+  const lines = slice.entries.map((entry) => `${entry.role === "user" ? "USER" : "ASSISTANT"}: ${toOneLine(entry.text)}`);
+  // The last look, on the exact text that is sent: joining entries or cutting one can create a match.
+  const transcript = redactSecrets(["<transcript>", ...lines, "</transcript>"].join("\n")).text;
   return [
     { role: "system", content: `${INSTRUCTIONS}\n${JSON.stringify(EXTRACTION_JSON_SCHEMA)}` },
-    { role: "user", content: ["<transcript>", ...lines, "</transcript>"].join("\n") },
+    { role: "user", content: transcript },
   ];
 }
