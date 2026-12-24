@@ -4,6 +4,7 @@
  */
 import { canonicalize, type OpHeader } from "@qvan-studio/facta-protocol";
 import { describe, expect, it } from "vitest";
+import { QUOTA_RESERVE_BYTES } from "../src/services/quota.ts";
 import { MAX_TRUST_HEADERS_PER_GROUP } from "../src/services/trust-service.ts";
 import { openRelayDatabase } from "../src/storage/schema.ts";
 import { fill } from "./helpers/service.ts";
@@ -54,13 +55,14 @@ function expectStatus(reply: Reply, status: number): void {
 }
 
 describe("a full group can still revoke", () => {
-  it("accepts [device-remove, key-epoch] and then the removal's structure body", async () => {
+  it("accepts [device-remove, key-epoch] and then the structure bodies of both", async () => {
     const { relay, group, send, put } = await fullGroup();
     expectStatus(await send(a, remove(10, b), epoch(11)), 200);
     expectStatus(await query(relay, group, b), 401);
     expectStatus(await put(a, 10), 200);
-    expectStatus(await put(a, 11), 429); // the key-epoch's own body is not covered
-    expectStatus(await put(a, 10, "content", new Uint8Array([10, 2])), 429); // nor is any content
+    expectStatus(await put(a, 11), 200); // the wrapped epoch keys, which the others need
+    expectStatus(await put(a, 10, "content", new Uint8Array([10, 2])), 429); // no content is covered
+    expectStatus(await put(a, 11, "content", new Uint8Array([11, 2])), 429);
   });
 
   it("accepts a device-remove pushed alone, and its structure body", async () => {
@@ -73,6 +75,7 @@ describe("a full group can still revoke", () => {
     const { send, put } = await fullGroup();
     expectStatus(await send(a, rotate(10, recovery), epoch(11)), 200);
     expectStatus(await put(a, 10), 200);
+    expectStatus(await put(a, 11), 200);
   });
 });
 
@@ -94,6 +97,14 @@ describe("a full group can still be recovered", () => {
 });
 
 describe("nothing else uses the reserve", () => {
+  it("keeps the key-epoch's body inside the same 64 KiB", async () => {
+    const big = new Uint8Array(QUOTA_RESERVE_BYTES).fill(1);
+    const wide = makeHeader({ group: GROUP, n: 11, author: a, trustType: "key-epoch", structure: big });
+    const { send, put } = await fullGroup();
+    expectStatus(await send(a, remove(10, b), wide), 200);
+    expectStatus(await put(a, 11, "structure", big), 429); // the two headers already took part of it
+  });
+
   it.each([
     ["a device-remove of a key that was never trusted", [remove(10, c)]],
     ["a device-remove of such a key and a key-epoch", [remove(10, c), epoch(11)]],

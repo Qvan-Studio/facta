@@ -60,11 +60,11 @@ headers over:
 
 - a `device-remove` of a currently trusted key;
 - a `recovery-rotate` or a `device-add` signed by the current recovery key;
-- the structure body of any of those;
-- a `key-epoch` after one of them in the same push batch (not one after a `duplicate`).
+- a `key-epoch` after one of them in the same push batch (not one after a `duplicate`);
+- the structure body of any op accepted this way, the `key-epoch`'s wrapped epoch keys included.
 
-The `key-epoch`'s own structure body is not covered: on a full group it waits until content is
-deleted. Creating a group does not use the reserve.
+They all share the same 64 KiB; what does not fit waits until content is deleted. Creating a group
+does not use the reserve.
 
 A group keeps the two newest snapshots, each at most `--max-snapshot-bytes`. The manifest inside is
 stored a second time for listings: at most 64 KiB of JSON (413) and 8 objects and arrays deep (400).

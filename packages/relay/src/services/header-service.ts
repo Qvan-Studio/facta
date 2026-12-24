@@ -82,7 +82,7 @@ function pushOne(deps: PushDeps, input: PushInput, header: OpHeader, batch: Batc
     throw new RelayError("forbidden", "The author is not a trusted device", { opId });
   }
   assertWithinQuota(deps, group, { bytes: json.length, opId, reserve: reserved ? reserveBytes : 0 });
-  const row = { group, opId, deviceId, hlc, trustType: header.trustType ?? null, structureReserve: opens };
+  const row = { group, opId, deviceId, hlc, trustType: header.trustType ?? null, structureReserve: reserved };
   insertHeader(db, { ...row, json, receivedAtMs: deps.now() });
   addBytesUsed(db, group, json.length); // canonical header JSON is ASCII: characters are bytes
   return opens ? "opened-reserve" : "stored";

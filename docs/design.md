@@ -612,15 +612,16 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   - a `device-remove` whose subject is a currently trusted key;
   - a `recovery-rotate` signed by the current recovery key;
   - a `device-add` signed by the current recovery key;
-  - the structure body of any of those three, once its header is stored;
   - a `key-epoch` that comes after one of the three in the same push batch. A header that was
-    already stored (`duplicate`) does not count.
+    already stored (`duplicate`) does not count;
+  - the structure body of any op accepted through this reserve, those four alike, once its header is
+    stored. The `key-epoch`'s holds the wrapped epoch keys, which the other devices need.
 
   So a full group can still revoke a device, and a user who lost every device can enroll a new one,
   which can then free space with `deleteBodies`. A client must push a revocation and its
-  `key-epoch` in one batch. The reserve does not cover the `key-epoch`'s own structure body (the
-  wrapped epoch keys): on a full group it gets 429 until content is deleted. Group creation does
-  not use the reserve. A trusted device can use the reserve up too.
+  `key-epoch` in one batch. Headers and bodies share the same 64 KiB, and a body that does not fit
+  gets 429 until content is deleted. Group creation does not use the reserve. A trusted device can
+  use the reserve up too.
 - **Order per device.** A new header's `hlc` must be greater than the newest stored `hlc` of its
   `deviceId`, so a frontier pull never misses a header behind the frontier. A batch is all or
   nothing.
