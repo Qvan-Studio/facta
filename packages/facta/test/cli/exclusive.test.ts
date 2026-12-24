@@ -97,7 +97,7 @@ describe("withExclusive", () => {
   });
 
   it("gives up after 20 seconds, and changes nothing", async () => {
-    const made = fake({ busy: Number.POSITIVE_INFINITY });
+    const made = fake({ busy: Number.POSITIVE_INFINITY, stops: async () => false });
     const work = vi.fn(async () => undefined);
 
     await expect(run(made, work)).rejects.toThrow(
@@ -108,5 +108,20 @@ describe("withExclusive", () => {
     expect(work).not.toHaveBeenCalled();
     expect(made.calls).not.toContain("start");
     expect(made.calls.length).toBeGreaterThan(10);
+  });
+
+  const IN_USE = "Another Facta command or the daemon is using this home";
+
+  it.each([
+    ["starts the daemon it stopped again", true, []],
+    ["says that the daemon stays stopped when it cannot start it", false, ["left stopped"]],
+  ])("%s, when it gives up on another holder of the lock", async (_, starts, said) => {
+    const made = fake({ busy: Number.POSITIVE_INFINITY, starts });
+
+    await expect(run(made, async () => undefined)).rejects.toThrow(IN_USE);
+
+    expect(made.calls.filter((call) => call === "start")).toEqual(["start"]);
+    expect(made.calls.at(-1)).toBe("start");
+    expect(left).toEqual(said);
   });
 });

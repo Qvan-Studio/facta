@@ -861,7 +861,8 @@ commit as pulled ones, which `app/sync` passes in: `app/snapshot` never imports 
 The daemon runs the client; the CLI only asks it (`facta push`, `pull`, `sync`, `status`) over the
 socket, so two processes never push. `facta device reset`, `facta recovery restore` and `facta
 recovery rotate` change keys, so they stop a running daemon, hold its lock until they are done and
-start it again. `facta pair` and `facta join` are the exception to "the CLI
+start it again. They also start it again when they give up because another command holds the lock.
+`facta pair` and `facta join` are the exception to "the CLI
 only asks": they write the `DeviceAdd`, or drop an unregistered bootstrap, themselves, and still
 leave every push and pull to the daemon when one runs. `config.json` holds `relay: {url}` (set by
 `facta init --relay`) and `sync: {mode, intervalSeconds}` (`auto` and 30 by default; 1 to 86400).

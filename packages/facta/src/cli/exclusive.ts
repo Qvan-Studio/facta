@@ -24,13 +24,25 @@ const STOP_WAIT_MS = 5_000;
 /** A service manager may start the daemon again at once. */
 const RETRY_MS = 200;
 
-async function takeLock(control: DaemonControl): Promise<{ release(): void; readonly stopped: boolean }> {
+/** Best effort: the daemon that was stopped is started again, or the user is told. */
+async function startAgain(control: DaemonControl, onLeftStopped: () => void): Promise<void> {
+  if (!(await control.start().catch(() => false))) onLeftStopped();
+}
+
+async function takeLock(
+  control: DaemonControl,
+  onLeftStopped: () => void,
+): Promise<{ release(): void; readonly stopped: boolean }> {
   const deadline = Date.now() + GIVE_UP_AFTER_MS;
   let stopped = false;
   for (;;) {
     const lock = control.lock();
     if (lock !== null) return { release: () => lock.release(), stopped };
-    if (Date.now() >= deadline) throw new DeviceCommandError(IN_USE);
+    if (Date.now() >= deadline) {
+      // Another command holds it now, and the daemon stopped here would stay stopped.
+      if (stopped) await startAgain(control, onLeftStopped);
+      throw new DeviceCommandError(IN_USE);
+    }
     // A daemon that is slow to leave is asked again until the deadline, which says so. One that fails
     // to stop was running; another command that holds the lock is no daemon to start again.
     const running = await control.stop(STOP_WAIT_MS).catch(() => true);
@@ -44,12 +56,12 @@ export async function withExclusive<T>(
   run: () => Promise<T>,
   onLeftStopped: () => void,
 ): Promise<T> {
-  const lock = await takeLock(control);
+  const lock = await takeLock(control, onLeftStopped);
   try {
     return await run();
   } finally {
     lock.release();
     // After the release: the daemon that starts now takes the lock itself.
-    if (lock.stopped && !(await control.start().catch(() => false))) onLeftStopped();
+    if (lock.stopped) await startAgain(control, onLeftStopped);
   }
 }
