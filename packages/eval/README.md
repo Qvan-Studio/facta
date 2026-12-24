@@ -22,7 +22,7 @@ bun run --cwd packages/eval calibrate                     # tune the ranking con
 Flags of `eval`: `--backend <name>` (default `bm25`), `--seed <n>`, `--size <n>`, `--out <path>`
 (default `packages/eval/out/eval-<backend>.json`), `--per-query`, `--split dev|test|all` (default `all`), `--summary-file <path>` (appends the Markdown
 summary, for `$GITHUB_STEP_SUMMARY`), `--check-baseline <file>` and `--write-baseline <file>` (both need
-`--split test`; see [Baseline](#baseline)). Unknown flags fail. The script runs
+`--split test` and record per-question scores as `--per-query` does; see [Baseline](#baseline)). Unknown flags fail. The script runs
 with `packages/eval` as its working directory, so a relative `--out`, `--check-baseline`,
 `--write-baseline` or `FACTA_EVAL_CACHE` is resolved from there, not from the repository root
 (write `--check-baseline baseline.json`, not `packages/eval/baseline.json`); keep reports under an `out/` directory (any `out/` or
@@ -38,8 +38,17 @@ baseline.
 
 `baseline.json` holds the test-split recall@5 and MRR that CI defends (plus the dev numbers for
 reference). The `eval` job fails when either drops by more than one test query (`1 / testQueries`),
-or when the dataset, the embedder fingerprint, the split version or the set of test questions differ. Raising it, or recording a
-new one after a deliberate change, is a reviewed commit; nothing rewrites it.
+or when the dataset, the backend, the embedder fingerprint, the split version or the set of test
+questions differ. Raising it, or recording a new one after a deliberate change, is a reviewed commit;
+nothing rewrites it. A tolerance above `1 / testQueries`, or question ids that do not match
+`testQueries` and `testIdsSha256`, make the file invalid.
+
+It also holds `testQuestions`, the recall@5 of every test question by id: ids and numbers only, as in
+the calibration file, never question, answer or memory text. After the comparison, the `eval` job
+summary lists the questions that scored lower ("lost") and higher ("gained") than in the baseline,
+with both values, because questions that move in opposite directions can cancel out in the averages.
+The list never fails the job, and expect a few entries on a runner unlike the recording one (see
+below) with no code change. A baseline without `testQuestions` is compared on the averages only.
 
 **Record it on the CI runner, never on your own machine.** The q8 model's vectors differ slightly by
 CPU. On the same commit and dataset, dev split, with the pre-calibration constants:
@@ -74,7 +83,7 @@ While `baseline.json` is missing, `--check-baseline` fails and writes the baseli
 that run to `out/eval-facta-sqlite-onnx-baseline.json`, which the job uploads in its `eval-report`
 artifact: commit that file as `packages/eval/baseline.json`. To record a new one while a baseline
 exists, delete the file in the same pull request, take the artifact of the failing run, and explain
-why in the description.
+why in the description. The `ci` job fails too until the file is back, because a test reads it.
 
 ## Calibration
 
@@ -149,7 +158,7 @@ overall and per question type.
 
 `out/eval-<backend>.json` is an `EvalReport` (`schema: "facta-eval-report/v1"`, see `src/report.ts`):
 `createdAt`, `gitSha`, `dataset` (name, revision, `fileSha256`, `derivedSha256`, seed, counts), `backend`,
-`params`, `metrics.overall`, `metrics.byQuestionType`, `timingMs`, `perQuery` with `--per-query`, and `split`
+`params`, `metrics.overall`, `metrics.byQuestionType`, `timingMs`, `perQuery` with `--per-query` or a baseline flag, and `split`
 (`version`, `name`, `queries`, `idsSha256`) when `--split` is `dev` or `test`; `dataset.queries` stays
 the count of the whole dataset.
 Numbers are unrounded; the stdout Markdown summary rounds to 4 decimals. A change to `EvalBackend`, or to

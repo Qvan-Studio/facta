@@ -83,6 +83,14 @@ describe("--write-baseline", () => {
     expect(read(join(dir, "out", "eval-fake.json")).split?.name).toBe("test");
     expect(read(join(dir, "out", "eval-fake-dev.json")).split?.name).toBe("dev");
   });
+
+  it("records every test question's score without --per-query", async () => {
+    const { deps } = harness(true);
+    const writeBaseline = join(dir, "baseline.json");
+    await runEvalCommand(options({ writeBaseline, perQuery: false }), deps);
+    const { testQuestions } = baselineSchema.parse(JSON.parse(readFileSync(writeBaseline, "utf8")));
+    expect(Object.values(testQuestions!)).toEqual([1, 1, 1, 1]);
+  });
 });
 
 describe("--check-baseline", () => {
@@ -105,7 +113,10 @@ describe("--check-baseline", () => {
     const outPath = join(dir, "regressed.json");
     expect(await runEvalCommand(options({ checkBaseline, outPath, summaryFile }), harness(false).deps)).toBe(1);
     expect(read(outPath).split?.name).toBe("test");
-    expect(readFileSync(summaryFile, "utf8")).toContain("| recallAt5 |");
+    const summary = readFileSync(summaryFile, "utf8");
+    expect(summary).toContain("| recallAt5 |");
+    expect(summary).toContain("4 lost, 0 gained");
+    expect(summary).toMatch(/\| q\d \| 1\.0000 \| 0\.0000 \| lost \|/);
   });
 
   it("writes the report before failing on a file that is not a baseline", async () => {

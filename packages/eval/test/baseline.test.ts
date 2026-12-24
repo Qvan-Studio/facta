@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { baselineSchema, compareToBaseline, renderComparison, toBaseline } from "../src/baseline.ts";
-import { FINGERPRINT, makeReport } from "./support/reports.ts";
+import { baselineSchema, compareToBaseline, movedQuestions, renderComparison, toBaseline } from "../src/baseline.ts";
+import type { EvalReport } from "../src/report.ts";
+import { FINGERPRINT, idsSha256, makeReport, queryIds } from "./support/reports.ts";
 
 const COMMITTED = fileURLToPath(new URL("../baseline.json", import.meta.url));
 const baseline = toBaseline(makeReport("test", 0.6, 0.5), makeReport("dev", 0.7, 0.55), FINGERPRINT);
@@ -14,9 +15,22 @@ describe("toBaseline", () => {
     expect(baselineSchema.parse(baseline)).toEqual(baseline);
     expect(baseline.tolerance).toEqual({ recallAt5: TOLERANCE, mrr: TOLERANCE });
     expect(baseline.metrics).toEqual({ test: { queries: 200, recallAt5: 0.6, mrr: 0.5 }, dev: { queries: 200, recallAt5: 0.7, mrr: 0.55 } });
-    expect(baseline.split).toEqual({ version: "v1", devQueries: 200, testQueries: 200, testIdsSha256: "2".repeat(64) });
+    expect(baseline.split).toEqual({ version: "v1", devQueries: 200, testQueries: 200, testIdsSha256: idsSha256("test") });
     expect(baseline.embedderFingerprint).toBe(FINGERPRINT);
     expect(baseline.backend).toBe("fake");
+  });
+
+  it("records the recall@5 of every test question, sorted by id", () => {
+    const report = makeReport("test", 0.6, 0.5);
+    const reversed = { ...report, perQuery: [...report.perQuery!].reverse() };
+    const recorded = toBaseline(reversed, makeReport("dev", 0.7, 0.55), FINGERPRINT).testQuestions!;
+    expect(Object.keys(recorded)).toEqual(queryIds("test"));
+    expect(new Set(Object.values(recorded))).toEqual(new Set([0.6]));
+  });
+
+  it("refuses a test report without per-question scores", () => {
+    const { perQuery: _, ...bare } = makeReport("test", 0.6, 0.5);
+    expect(() => toBaseline(bare, makeReport("dev", 0.7, 0.55), FINGERPRINT)).toThrow(/per-question/);
   });
 
   it("refuses swapped splits and reports of different datasets", () => {
@@ -53,6 +67,10 @@ describe("compareToBaseline", () => {
   });
 
   it.each([
+    [
+      "backend",
+      () => compareToBaseline({ ...makeReport("test", 0.6, 0.5), backend: { name: "other" } }, baseline, FINGERPRINT),
+    ],
     ["embedder", () => compareToBaseline(makeReport("test", 0.6, 0.5), baseline, "another|model")],
     [
       "dataset",
@@ -104,9 +122,98 @@ describe("compareToBaseline", () => {
   });
 });
 
-// Skipped until the file exists: the baseline is recorded from the test split after review (#19).
-describe.skipIf(!existsSync(COMMITTED))("the committed baseline.json (skipped while packages/eval/baseline.json is not recorded)", () => {
+/** A report of the test split in which the questions at these indexes score these values. */
+function withScores(scores: Readonly<Record<number, number>>): EvalReport {
+  const report = makeReport("test", 0.6, 0.5);
+  const perQuery = report.perQuery!.map((row, i) =>
+    scores[i] === undefined ? row : { ...row, scores: { ...row.scores, recallAt5: scores[i] } },
+  );
+  return { ...report, perQuery };
+}
+
+describe("questions that moved", () => {
+  const [first, second] = queryIds("test") as [string, string];
+  const before = toBaseline(withScores({ 0: 1, 1: 0 }), makeReport("dev", 0.7, 0.55), FINGERPRINT);
+  const swapped = withScores({ 0: 0, 1: 1 });
+
+  it("lists them even when the averages are equal, and never fails on them", () => {
+    const result = compareToBaseline(swapped, before, FINGERPRINT);
+    expect(result).toMatchObject({ ok: true, failures: [] });
+    expect(result.moved).toEqual({
+      lost: [{ queryId: first, before: 1, now: 0 }],
+      gained: [{ queryId: second, before: 0, now: 1 }],
+    });
+    const text = renderComparison(result);
+    expect(text).toContain("Questions that moved (recall@5): 1 lost, 1 gained. This never fails the check");
+    expect(text).toContain(`| question | baseline | now | |\n|---|---|---|---|\n| ${first} | 1.0000 | 0.0000 | lost |`);
+    expect(text).toContain(`| ${second} | 0.0000 | 1.0000 | gained |`);
+  });
+
+  it("sorts each list by id, whatever the order of the report", () => {
+    const report = withScores({ 0: 0, 2: 0, 3: 0 });
+    const reversed = { ...report, perQuery: [...report.perQuery!].reverse() };
+    const lost = movedQuestions(reversed, before)!.lost.map((q) => q.queryId);
+    expect(lost).toEqual([0, 2, 3].map((i) => queryIds("test")[i]));
+  });
+
+  it("is empty when nothing moved, float noise included", () => {
+    const result = compareToBaseline(withScores({ 0: 1, 1: 0, 2: 0.6 + 1e-15, 3: 0.6 - 1e-15 }), before, FINGERPRINT);
+    expect(result.moved).toEqual({ lost: [], gained: [] });
+    expect(renderComparison(result)).toContain("Questions that moved (recall@5): none.");
+  });
+
+  it("is null for a baseline without per-question scores, which still parses", () => {
+    const { testQuestions: _, ...old } = before;
+    const result = compareToBaseline(swapped, baselineSchema.parse(old), FINGERPRINT);
+    expect(result).toMatchObject({ ok: true, moved: null });
+    expect(renderComparison(result)).toContain("not compared (the baseline has no per-question scores");
+  });
+
+  it("is null for a report without per-question scores", () => {
+    const { perQuery: _, ...bare } = swapped;
+    expect(movedQuestions(bare, before)).toBeNull();
+  });
+
+  it("is null when the set of test questions differs", () => {
+    const report = makeReport("test", 0.6, 0.5);
+    const [head, ...rest] = report.perQuery!;
+    const renamed = { ...report, perQuery: [{ ...head!, queryId: "q-made-up-new" }, ...rest] };
+    expect(movedQuestions(renamed, before)).toBeNull();
+    expect(movedQuestions({ ...report, perQuery: rest }, before)).toBeNull();
+  });
+});
+
+describe("baselineSchema", () => {
+  const scores = baseline.testQuestions ?? {};
+  const [first, ...others] = queryIds("test") as [string, ...string[]];
+  const kept = Object.fromEntries(others.map((id) => [id, scores[id]!]));
+
+  it.each([
+    ["a missing", kept],
+    ["a changed", { ...kept, "q-made-up-other": 0.6 }],
+  ])("rejects %s question id", (_what, testQuestions) => {
+    expect(scores[first]).toBe(0.6);
+    expect(() => baselineSchema.parse({ ...baseline, testQuestions })).toThrow(/testQuestions/);
+  });
+
+  it.each(["recallAt5", "mrr"])("rejects a %s tolerance above one test question", (metric) => {
+    const tolerance = { ...baseline.tolerance, [metric]: 2 / 200 };
+    expect(() => baselineSchema.parse({ ...baseline, tolerance })).toThrow(/one test question/);
+  });
+
+  it("accepts a stricter tolerance", () => {
+    expect(() => baselineSchema.parse({ ...baseline, tolerance: { recallAt5: 0, mrr: 0 } })).not.toThrow();
+  });
+});
+
+describe("the committed baseline.json", () => {
+  const committed = () => baselineSchema.parse(JSON.parse(readFileSync(COMMITTED, "utf8")));
+
   it("parses", () => {
-    expect(() => baselineSchema.parse(JSON.parse(readFileSync(COMMITTED, "utf8")))).not.toThrow();
+    expect(committed).not.toThrow();
+  });
+
+  it("holds the recall@5 of every test question", () => {
+    expect(committed().testQuestions).toBeDefined();
   });
 });
