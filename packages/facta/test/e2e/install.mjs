@@ -24,7 +24,7 @@ const INIT_TIMEOUT_MS = 20 * 60_000; // every dependency and the model, on a slo
 const NPM_TIMEOUT_MS = 5 * 60_000;
 const SCENARIO_TIMEOUT_MS = 5 * 60_000;
 /** Copied into the driver directory, where the MCP client they import is installed. */
-const DRIVER_FILES = ["netguard.cjs", "agents-share-memory.mjs", "daemon-control.mjs"];
+const DRIVER_FILES = ["netguard.cjs", "agents-share-memory.mjs", "assert-install.mjs", "daemon-control.mjs", "env.mjs"];
 
 async function step(label, work) {
   process.stdout.write(`\n== ${label}\n`);
