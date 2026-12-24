@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { EnqueueInput, ExtractionQueue } from "../../src/core/ports/index.ts";
+import { MAX_INTERRUPTIONS, type EnqueueInput, type ExtractionQueue } from "../../src/core/ports/index.ts";
 
 /*
  * Every ExtractionQueue adapter must pass this. Written against the port only.
@@ -50,6 +50,7 @@ export function runExtractionQueueContract(makeQueue: MakeQueue): void {
         id: id(1), sessionId: "session-1", transcriptPath: "/work/transcripts/session-1.jsonl",
         repoScope: "repo:acme/widgets", repoRoot: "/work/widgets", state: "queued", attempts: 0, entriesDone: 0,
         enqueuedAt: T0, nextAttemptAt: T0 + 10, finishedAt: null, lastErrorCode: null, skipReason: null, factsSaved: 0,
+        interruptions: 0, rerunAt: null,
       });
       expect(await queue.claimNext(T0 + 9)).toBeNull();
       expect(await queue.claimNext(T0 + 10)).toEqual({ ...job, state: "running", attempts: 1 });
@@ -79,11 +80,48 @@ export function runExtractionQueueContract(makeQueue: MakeQueue): void {
       expect((await queue.enqueue(input(1, { notBefore: T0 }))).nextAttemptAt).toBe(T0);
     });
 
-    it("leaves a running job unchanged", async () => {
+    it("records a handoff on a running job, keeping the earliest time asked for", async () => {
       const queue = await open();
       await queue.enqueue(input(1));
       const claimed = await queue.claimNext(T0);
-      expect(await queue.enqueue(input(1, { transcriptPath: "/work/b.jsonl", notBefore: T0 + 5 }))).toEqual(claimed);
+      const first = await queue.enqueue(input(1, { transcriptPath: "/work/b.jsonl", notBefore: T0 + 50, now: T0 + 1 }));
+      expect(first).toEqual({ ...claimed, transcriptPath: "/work/b.jsonl", rerunAt: T0 + 50 });
+      expect(await queue.enqueue(input(1, { notBefore: T0 + 5 }))).toMatchObject({ state: "running", rerunAt: T0 + 5 });
+      expect(await queue.enqueue(input(1, { notBefore: T0 + 90 }))).toMatchObject({ state: "running", rerunAt: T0 + 5 });
+    });
+
+    it("queues a completed job again when a handoff arrived while it ran", async () => {
+      const queue = await open();
+      const jobId = await running(queue);
+      await queue.enqueue(input(1, { notBefore: T0 + 5 }));
+      await queue.complete(jobId, { ...DONE, now: T0 + 7 });
+      expect(await queue.counts(0)).toMatchObject({ queued: 1, running: 0, done: 0 });
+      expect(await queue.claimNext(T0 + 4)).toBeNull();
+      expect(await queue.claimNext(T0 + 7)).toMatchObject({
+        id: jobId, attempts: 1, entriesDone: 3, factsSaved: 0, finishedAt: null, rerunAt: null, enqueuedAt: T0 + 7,
+      });
+      await queue.complete(jobId, { ...DONE, now: T0 + 8 });
+      expect(await queue.counts(0)).toMatchObject({ queued: 0, done: 1 });
+    });
+
+    it("queues a job that failed for good again when a handoff arrived while it ran", async () => {
+      const queue = await open();
+      const jobId = await running(queue);
+      await queue.enqueue(input(1, { notBefore: T0 + 5 }));
+      await queue.fail(jobId, { code: "auth", retryAt: null, now: T0 + 6 });
+      expect(await queue.counts(0)).toMatchObject({ queued: 1, failed: 0, lastErrorCode: "auth" });
+      expect(await queue.claimNext(T0 + 6)).toMatchObject({ attempts: 1, finishedAt: null, rerunAt: null });
+    });
+
+    it("lets a retry stand in for a handoff that arrived while the job ran", async () => {
+      const queue = await open();
+      const jobId = await running(queue);
+      await queue.enqueue(input(1, { notBefore: T0 }));
+      await queue.fail(jobId, { code: "timeout", retryAt: T0 + 60, now: T0 });
+      expect(await queue.claimNext(T0 + 59)).toBeNull();
+      expect(await queue.claimNext(T0 + 60)).toMatchObject({ attempts: 2, rerunAt: null });
+      await queue.complete(jobId, { ...DONE, now: T0 + 61 });
+      expect(await queue.counts(0)).toMatchObject({ queued: 0, done: 1 });
     });
 
     it("queues a done job again, with attempts reset and entriesDone kept", async () => {
@@ -127,12 +165,53 @@ export function runExtractionQueueContract(makeQueue: MakeQueue): void {
       expect(await queue.counts(0)).toMatchObject({ queued: 1, done: 0, failed: 0, lastErrorCode: null });
     });
 
-    it("returns running jobs to the queue", async () => {
+    it("returns running jobs to the queue without using up an attempt", async () => {
       const queue = await open();
       await running(queue, 1);
+      await queue.enqueue(input(1, { notBefore: T0 + 500 }));
       await queue.enqueue(input(2, { notBefore: T0 + 999 }));
       expect(await queue.resetRunning(T0 + 5)).toBe(1);
-      expect(await queue.claimNext(T0 + 5)).toMatchObject({ sessionId: "session-1", attempts: 2 });
+      expect(await queue.claimNext(T0 + 5)).toMatchObject({ sessionId: "session-1", attempts: 1, interruptions: 1, rerunAt: null });
+    });
+
+    /** Claims and interrupts `times` times in a row. */
+    async function interrupt(queue: ExtractionQueue, times: number): Promise<void> {
+      for (let i = 0; i < times; i += 1) {
+        expect(await queue.claimNext(T0)).not.toBeNull();
+        expect(await queue.resetRunning(T0)).toBe(1);
+      }
+    }
+
+    it("fails a job that is interrupted again and again, and a new handoff starts it over", async () => {
+      const queue = await open();
+      await queue.enqueue(input(1));
+      await interrupt(queue, MAX_INTERRUPTIONS - 1);
+      expect(await queue.counts(0)).toMatchObject({ queued: 1, failed: 0, lastErrorCode: null });
+      await interrupt(queue, 1);
+      expect(await queue.counts(0)).toMatchObject({ queued: 0, running: 0, failed: 1, lastErrorCode: "interrupted" });
+      expect(await queue.claimNext(T0 + 10_000)).toBeNull();
+      expect(await queue.enqueue(input(1))).toMatchObject({ state: "queued", attempts: 0, interruptions: 0 });
+    });
+
+    it("counts interruptions in a row only: an answer resets them, a handoff to a queued job does not", async () => {
+      const queue = await open();
+      await queue.enqueue(input(1));
+      await interrupt(queue, MAX_INTERRUPTIONS - 1);
+      expect(await queue.enqueue(input(1))).toMatchObject({ interruptions: MAX_INTERRUPTIONS - 1 });
+      await queue.claimNext(T0);
+      await queue.fail(id(1), { code: "timeout", retryAt: T0, now: T0 });
+      await interrupt(queue, MAX_INTERRUPTIONS - 1);
+      expect(await queue.counts(0)).toMatchObject({ queued: 1, failed: 0 });
+    });
+
+    it("queues a job interrupted for the last time again when a handoff arrived during that run", async () => {
+      const queue = await open();
+      await queue.enqueue(input(1));
+      await interrupt(queue, MAX_INTERRUPTIONS - 1);
+      await queue.claimNext(T0);
+      await queue.enqueue(input(1));
+      expect(await queue.resetRunning(T0)).toBe(1);
+      expect(await queue.claimNext(T0)).toMatchObject({ attempts: 1, interruptions: 0, rerunAt: null });
     });
 
     it("deletes only finished jobs older than the cutoff", async () => {

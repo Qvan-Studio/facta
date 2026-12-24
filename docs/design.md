@@ -379,13 +379,24 @@ in the daemon runs the jobs one at a time:
 ```
  hook route ──► ExtractionQueue ──► worker ──► read (allowed roots only) ──► filter ──► redact
                                                                                          │
- memory service (source: extracted) ◄── redact again ◄── validate ◄── Extractor ◄── slices
+                  redact what is sent ◄── slices ◄── redact again ◄── join to one line ◄┘
+                          │
+                      Extractor ──► validate ──► redact ──► memory service (source: extracted)
 ```
 
 - A job is device-local housekeeping behind its own port: never synced, never part of an op
   transaction, and it holds the transcript's path, never its text. There is one job per session;
   it remembers how many entries are done, so a later handoff sends only what is new. A handoff
-  that arrives while the job runs is ignored.
+  that arrives while the job runs is noted on the row with the earliest time asked for: when the
+  run ends, done or failed for good, the job is queued again for that time. A retry needs no
+  note, because it reads the transcript afresh.
+- A job the daemon stopped in the middle of is queued again at the next start and keeps its
+  retries. After 5 such interruptions in a row it fails with `interrupted`, so a job that takes
+  the daemon down cannot do so forever.
+- Text is redacted in the form in which it is sent: a secret the patterns miss in the raw
+  transcript can match once its lines are joined. That happens before slicing, so a cut cannot
+  leave part of a value, and once more on the finished request, because cutting and joining
+  entries can create a match.
 - Nothing is saved until every slice was answered, so a retry cannot save a fact twice.
 - Redirects are not followed, and an error never carries a response body or the API key.
 - The API key comes from an environment variable only.
@@ -558,8 +569,8 @@ that sync. Prune works from synced signals instead.
   setting (`GroupSetting{history: trim | keep}`, last writer wins), so no device trims what the
   group decided to keep. Until a group writes the setting it is `keep`: trimming is opt-in.
   Devices emit `Trim` only while the setting is `trim`.
-- **Local housekeeping.** Records of finished extraction jobs are deleted after 30 days. They are
-  local and never synced.
+- **Local housekeeping.** Records of finished extraction jobs are deleted after 30 days: at each
+  daemon start and, while extraction is on, every 24 hours. They are local and never synced.
 - **Any device may run prune.** Duplicate `Expire` and `Trim` ops are idempotent.
 - **Tests.** A memory recalled on device A within the window is never expired by device B's prune,
   including when A was offline when B ran prune (A's `Touch` arrives later and revives it).

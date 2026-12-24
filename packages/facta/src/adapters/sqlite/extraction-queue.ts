@@ -1,4 +1,4 @@
-import type { ExtractionJob, ExtractionQueue } from "../../core/ports/index.ts";
+import { MAX_INTERRUPTIONS, type ExtractionJob, type ExtractionQueue } from "../../core/ports/index.ts";
 import type { SqliteDriver } from "./driver.ts";
 import { openNodeDriver } from "./driver-node.ts";
 import { migrate } from "./migrate.ts";
@@ -27,6 +27,8 @@ interface JobRow {
   readonly last_error_code: string | null;
   readonly skip_reason: ExtractionJob["skipReason"];
   readonly facts_saved: number;
+  readonly interruptions: number;
+  readonly rerun_at: number | null;
 }
 
 const toJob = (row: JobRow): ExtractionJob => ({
@@ -44,9 +46,13 @@ const toJob = (row: JobRow): ExtractionJob => ({
   lastErrorCode: row.last_error_code,
   skipReason: row.skip_reason,
   factsSaved: row.facts_saved,
+  interruptions: row.interruptions,
+  rerunAt: row.rerun_at,
 });
 
-// A queued row only moves and takes the new target; a done or failed row also starts over.
+// A queued row only moves and takes the new target; a done or failed row also starts over. A
+// running row keeps running and notes in rerun_at the earliest time it was asked for again.
+// Every expression on the right of SET reads the row as it was.
 const UPSERT = `
   INSERT INTO extraction_jobs
     (id, session_id, transcript_path, repo_scope, repo_root, state, enqueued_at, next_attempt_at)
@@ -55,14 +61,16 @@ const UPSERT = `
     transcript_path = excluded.transcript_path,
     repo_scope = excluded.repo_scope,
     repo_root = excluded.repo_root,
-    next_attempt_at = excluded.next_attempt_at,
-    state = 'queued',
-    attempts = CASE state WHEN 'queued' THEN attempts ELSE 0 END,
-    enqueued_at = CASE state WHEN 'queued' THEN enqueued_at ELSE excluded.enqueued_at END,
-    facts_saved = CASE state WHEN 'queued' THEN facts_saved ELSE 0 END,
+    next_attempt_at = CASE state WHEN 'running' THEN next_attempt_at ELSE excluded.next_attempt_at END,
+    rerun_at = CASE state WHEN 'running'
+      THEN min(coalesce(rerun_at, excluded.next_attempt_at), excluded.next_attempt_at) END,
+    state = CASE state WHEN 'running' THEN 'running' ELSE 'queued' END,
+    attempts = CASE WHEN state IN ('queued','running') THEN attempts ELSE 0 END,
+    interruptions = CASE WHEN state IN ('queued','running') THEN interruptions ELSE 0 END,
+    enqueued_at = CASE WHEN state IN ('queued','running') THEN enqueued_at ELSE excluded.enqueued_at END,
+    facts_saved = CASE WHEN state IN ('queued','running') THEN facts_saved ELSE 0 END,
     finished_at = NULL,
-    skip_reason = NULL
-  WHERE state <> 'running'`;
+    skip_reason = NULL`;
 
 const CLAIM = `
   UPDATE extraction_jobs SET state = 'running', attempts = attempts + 1
@@ -72,16 +80,35 @@ const CLAIM = `
 
 const COMPLETE = `
   UPDATE extraction_jobs SET state = 'done', entries_done = ?, facts_saved = ?, skip_reason = ?,
-    finished_at = ?, last_error_code = NULL
+    finished_at = ?, last_error_code = NULL, interruptions = 0
   WHERE id = ? AND state = 'running'`;
 
 const FAIL = `
-  UPDATE extraction_jobs SET state = 'failed', finished_at = ?, last_error_code = ?
+  UPDATE extraction_jobs SET state = 'failed', finished_at = ?, last_error_code = ?, interruptions = 0
   WHERE id = ? AND state = 'running'`;
 
 const RETRY = `
-  UPDATE extraction_jobs SET state = 'queued', next_attempt_at = ?, last_error_code = ?
+  UPDATE extraction_jobs SET state = 'queued', next_attempt_at = ?, last_error_code = ?, interruptions = 0,
+    rerun_at = NULL
   WHERE id = ? AND state = 'running'`;
+
+// The last interruption allowed; run before REQUEUE_INTERRUPTED, which takes the rest.
+const FAIL_INTERRUPTED = `
+  UPDATE extraction_jobs SET state = 'failed', finished_at = ?, last_error_code = 'interrupted',
+    interruptions = interruptions + 1
+  WHERE state = 'running' AND interruptions + 1 >= ?`;
+
+// The claim counted an attempt that never got an answer, so it is given back.
+const REQUEUE_INTERRUPTED = `
+  UPDATE extraction_jobs SET state = 'queued', next_attempt_at = ?, attempts = max(attempts - 1, 0),
+    interruptions = interruptions + 1, rerun_at = NULL
+  WHERE state = 'running'`;
+
+// A job that just ended runs again if a handoff arrived while it ran.
+const RERUN = `
+  UPDATE extraction_jobs SET state = 'queued', next_attempt_at = rerun_at, rerun_at = NULL, attempts = 0,
+    interruptions = 0, enqueued_at = finished_at, finished_at = NULL, skip_reason = NULL, facts_saved = 0
+  WHERE state IN ('done','failed') AND rerun_at IS NOT NULL`;
 
 const COUNTS = `
   SELECT
@@ -109,16 +136,23 @@ function queueOver(db: SqliteDriver, lock: WriteLock): Omit<ExtractionQueue, "co
         return row === undefined ? null : toJob(row);
       }),
     complete: (id, r) =>
-      write(() => void db.prepare(COMPLETE).run(r.entriesDone, r.factsSaved, r.skipReason, r.now, id)),
+      write(() => {
+        db.prepare(COMPLETE).run(r.entriesDone, r.factsSaved, r.skipReason, r.now, id);
+        db.prepare(RERUN).run();
+      }),
     fail: (id, r) =>
       write(() => {
-        if (r.retryAt === null) db.prepare(FAIL).run(r.now, r.code, id);
-        else db.prepare(RETRY).run(r.retryAt, r.code, id);
+        if (r.retryAt !== null) return void db.prepare(RETRY).run(r.retryAt, r.code, id);
+        db.prepare(FAIL).run(r.now, r.code, id);
+        db.prepare(RERUN).run();
       }),
     resetRunning: (now) =>
-      write(() =>
-        Number(db.prepare("UPDATE extraction_jobs SET state = 'queued', next_attempt_at = ? WHERE state = 'running'").run(now).changes),
-      ),
+      write(() => {
+        const failed = Number(db.prepare(FAIL_INTERRUPTED).run(now, MAX_INTERRUPTIONS).changes);
+        const requeued = Number(db.prepare(REQUEUE_INTERRUPTED).run(now).changes);
+        db.prepare(RERUN).run();
+        return failed + requeued;
+      }),
     deleteFinishedBefore: (cutoff) =>
       write(() =>
         Number(db.prepare("DELETE FROM extraction_jobs WHERE state IN ('done','failed') AND finished_at < ?").run(cutoff).changes),

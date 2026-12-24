@@ -16,7 +16,9 @@ const EXTRACTION_JOBS = `
     finished_at     INTEGER,
     last_error_code TEXT,
     skip_reason     TEXT,
-    facts_saved     INTEGER NOT NULL DEFAULT 0
+    facts_saved     INTEGER NOT NULL DEFAULT 0,
+    interruptions   INTEGER NOT NULL DEFAULT 0,
+    rerun_at        INTEGER
   ) STRICT;
   CREATE INDEX extraction_jobs_claim ON extraction_jobs (state, next_attempt_at);
   CREATE INDEX extraction_jobs_finished ON extraction_jobs (finished_at);`;

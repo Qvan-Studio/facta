@@ -81,8 +81,9 @@ Only your prompts and the agent's prose, after two steps on your machine:
 
 1. **Filtered.** Tool calls, tool results, thinking, meta, sidechain and non-interactive records
    are dropped.
-2. **Redacted.** Well-known credential shapes are replaced. This is best effort: a secret in an
-   unusual shape, or personal data you typed, is sent as it is.
+2. **Redacted.** Well-known credential shapes are replaced, checked again on the text in the
+   form in which it is sent. This is best effort: a secret in an unusual shape, or personal data
+   you typed, is sent as it is.
 
 With an endpoint that is not on your machine, the daemon logs its origin once at start. An Ollama
 `baseUrl` on another machine may use plain `http`, which sends the text unencrypted. Redirects are
@@ -104,9 +105,16 @@ also one you wrote yourself. The old text stays in that memory's history.
 
 `SessionEnd` queues the session at once. `Stop` fires after every turn, so it queues the session
 ten minutes later, and each further `Stop` moves that back. Only what is new since the last run is
-sent. A long stretch of text is cut into at most 8 requests, keeping the latest part.
+sent. A long stretch of text is cut into at most 8 requests, keeping the latest part. A session
+that ends, or stops again, while its job is running is run once more afterwards.
 
-A model that cannot be reached is tried again after 1, 5 and 30 minutes. `facta status` shows the
-counts and the last error. Records of finished jobs are deleted after 30 days.
+A model that cannot be reached is tried again after 1, 5 and 30 minutes. Stopping the daemon in
+the middle of a job does not use up one of those tries; a job interrupted 5 times in a row fails
+with `interrupted`. `facta status` shows the counts and the last error.
+
+Records of finished jobs are deleted after 30 days, when the daemon starts and then daily. With
+extraction turned off again they are still deleted, but only when the daemon starts. A job that
+had not finished when you turned it off keeps its record (session id, transcript path and
+repository) until extraction is on again.
 
 Extraction reads Claude Code transcripts only.

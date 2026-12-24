@@ -9,7 +9,9 @@ import {
   type ExtractSessionDeps,
   type TranscriptReadCode,
 } from "../../src/app/extract-session.ts";
+import { ENTRY_MAX_CHARS } from "../../src/core/extraction/slice.ts";
 import { ExtractorError, type CandidateFact, type ExtractorErrorCode, type TranscriptSlice } from "../../src/core/ports/index.ts";
+import { redactSecrets } from "../../src/core/redact.ts";
 import { fakeGithubToken } from "../contract/memory-service/harness.ts";
 import { factsAnswer, ollamaReply, useFakeLlm } from "../support/fake-llm-server.ts";
 import { makeService } from "./support.ts";
@@ -172,6 +174,33 @@ describe("runNextExtractionJob", () => {
     expect(world.logs.join()).toContain("no_new_entries");
   });
 
+  it("extracts what was added when the session ends while its job is running", async () => {
+    const world = await makeWorld();
+    const lastWords = "One last decision: release on Tuesdays.";
+    let ended = false;
+    const deps: ExtractSessionDeps = {
+      ...world.deps,
+      extractor: {
+        id: "slow",
+        extract: async (slice) => {
+          world.calls.push(slice);
+          if (!ended) {
+            ended = true;
+            world.lines = [...world.lines, userLine(lastWords)];
+            await world.enqueue(); // the session-end handoff, during the request
+          }
+          return [];
+        },
+      },
+    };
+    await world.enqueue();
+    const signal = new AbortController().signal;
+    expect(await runNextExtractionJob(deps, signal)).toBe("done");
+    expect(await runNextExtractionJob(deps, signal)).toBe("done");
+    expect(world.calls[1]?.entries.map((e) => e.text)).toEqual([lastWords]);
+    expect(await runNextExtractionJob(deps, signal)).toBe("idle");
+  });
+
   it("saves nothing until every slice succeeded, so a retry never saves twice", async () => {
     const long = (label: string): string => userLine(`${label} ${"word ".repeat(790)}`);
     const world = await makeWorld(Array.from({ length: 8 }, (_, i) => long(`entry-${i}`)));
@@ -274,5 +303,57 @@ describe("runNextExtractionJob against a model endpoint", () => {
     expect(JSON.stringify(saved)).not.toContain(token);
     expect(world.logs.join()).not.toContain(token);
     expect(world.logs.join()).not.toContain("pnpm");
+  });
+
+  /** The user message of the one request, decoded from the body as the model reads it. */
+  async function sentFor(...prompts: readonly string[]): Promise<string> {
+    const llm = await fakeLlm();
+    llm.reply(ollamaReply(factsAnswer()));
+    const world = await makeWorld(prompts.map(userLine));
+    const deps: ExtractSessionDeps = { ...world.deps, extractor: createOllamaExtractor({ baseUrl: llm.url, model: "m" }) };
+    await world.enqueue();
+    expect(await runNextExtractionJob(deps, new AbortController().signal)).toBe("done");
+    const body = JSON.parse(llm.requests[0]?.raw ?? "") as { messages: { role: string; content: string }[] };
+    return body.messages.find((message) => message.role === "user")?.content ?? "";
+  }
+
+  // Made up, and built by concatenation so no scanner reads it as a credential.
+  const PASSPHRASE = ["correct", "horse", "made", "up"].join("-");
+  const KEY_SHAPE = "AKIA" + "Q".repeat(16);
+  const HEAD_CHARS = ENTRY_MAX_CHARS - " …[truncated]".length; // what a cut entry keeps
+  /** Filler that puts `at` characters of `rest` in front of the cut. */
+  const endingAtCut = (rest: string, at: number): string => "x".repeat(HEAD_CHARS - at - 1) + " " + rest;
+
+  it.each([
+    ["an indented value on the next line", `my staging config has\npassword:\n    ${PASSPHRASE}\nplease deploy`],
+    ["a value after many blank lines", `password:\r\n\r\n\t\t\t\t\t${PASSPHRASE}`],
+    ["a value after a Unicode line separator", `api_key =\u2028        ${PASSPHRASE}`],
+  ])("redacts %s in the form in which it is sent", async (_name, prompt) => {
+    const sent = await sentFor(prompt);
+    expect(sent).not.toContain(PASSPHRASE);
+    expect(sent).toContain("[REDACTED:assignment]");
+    expect(redactSecrets(sent).redactions).toEqual([]);
+  });
+
+  it("redacts in the sent form before slicing, so a cut cannot leave the start of a value", async () => {
+    const assignment = "password:\n    ";
+    // Three characters of the value are in front of the cut: too few for any pattern to match.
+    const sent = await sentFor(endingAtCut(`${assignment}${PASSPHRASE} and more`, "password: ".length + 3));
+    expect(sent).toContain("…[truncated]");
+    expect(sent).not.toContain(PASSPHRASE.slice(0, 3));
+    expect(redactSecrets(sent).redactions).toEqual([]);
+  });
+
+  it("redacts a credential shape that only a cut creates", async () => {
+    const sent = await sentFor(endingAtCut(`${KEY_SHAPE}suffix and more`, KEY_SHAPE.length));
+    expect(sent).toContain("…[truncated]");
+    expect(sent).not.toContain(KEY_SHAPE);
+    expect(redactSecrets(sent).redactions).toEqual([]);
+  });
+
+  it("sends nothing the redactor would catch across two joined entries", async () => {
+    const sent = await sentFor("what goes after password:", "nothing yet");
+    expect(sent).toContain("nothing yet");
+    expect(redactSecrets(sent).redactions).toEqual([]);
   });
 });

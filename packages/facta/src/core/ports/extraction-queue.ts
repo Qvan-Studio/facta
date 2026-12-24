@@ -9,6 +9,9 @@ import type { MemoryScope } from "../op/types.ts";
 export type ExtractionJobState = "queued" | "running" | "done" | "failed";
 export type ExtractionSkipReason = "non_interactive" | "outside_git_repo" | "no_new_entries" | null;
 
+/** A job left running this many times in a row, with no answer in between, is failed. */
+export const MAX_INTERRUPTIONS = 5;
+
 export interface ExtractionJob {
   readonly id: string; // UUIDv7
   readonly sessionId: string; // unique
@@ -24,6 +27,8 @@ export interface ExtractionJob {
   readonly lastErrorCode: string | null;
   readonly skipReason: ExtractionSkipReason;
   readonly factsSaved: number;
+  readonly interruptions: number; // in a row; separate from attempts, which count requests
+  readonly rerunAt: number | null; // set only while running: a handoff to run the job again
 }
 
 export interface EnqueueInput {
@@ -59,15 +64,20 @@ export interface ExtractionCounts {
 
 export interface ExtractionQueue {
   /** Upsert by sessionId. New: queued at notBefore. queued: nextAttemptAt = notBefore (path and
-   *  scope updated). done or failed: queued at notBefore, attempts reset, entriesDone kept.
-   *  running: unchanged. */
+   *  scope updated). done or failed: queued at notBefore, attempts and interruptions reset,
+   *  entriesDone kept. running: stays running, takes the path and scope, and keeps in rerunAt the
+   *  earliest notBefore asked for. */
   enqueue(input: EnqueueInput): Promise<ExtractionJob>;
   /** The oldest due queued job becomes running and its attempts go up by one. */
   claimNext(now: number): Promise<ExtractionJob | null>;
-  /** `complete` and `fail` act only on a running job. */
+  /** `complete` and `fail` act only on a running job. A job that ends (done, or failed for good)
+   *  with rerunAt set is queued again at that time, its attempts reset. A retry clears rerunAt:
+   *  it reads the transcript afresh. */
   complete(id: string, result: CompleteInput): Promise<void>;
   fail(id: string, result: FailInput): Promise<void>;
-  /** Jobs a stopped daemon left running return to queued; returns how many. */
+  /** For jobs a stopped daemon left running; returns how many. Each returns to queued at `now`
+   *  and keeps its attempts as they were before the claim. The MAX_INTERRUPTIONS-th time in a row
+   *  it fails with `interrupted` instead, or is queued afresh if rerunAt is set. */
   resetRunning(now: number): Promise<number>;
   /** Deletes done and failed jobs whose finishedAt is older than `cutoff`; returns how many. */
   deleteFinishedBefore(cutoff: number): Promise<number>;
