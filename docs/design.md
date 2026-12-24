@@ -249,6 +249,13 @@ however many agent tools are open.
     it. It leaves out `onnxruntime-web` and the other platforms' ONNX binaries, which never load.
     A linked install (pnpm, bun) is refused. An `init` older than `current` refuses before it
     changes anything.
+  - Each version holds its own copy of the Node that ran its `init`, in `bin/node` (`node.exe` on
+    Windows). Agents, hooks and the MCP shim's daemon run it as `~/.facta/current/bin/node`, a path
+    that never changes, so removing or upgrading the user's Node leaves an installed Facta working.
+    `init` starts the copy once before it publishes the version. A Node linked to shared libraries
+    (Homebrew, Linux distributions) cannot run from a copy: `process.config.variables` says so, and
+    Facta then runs that Node where it is, and says to run `init` again if it is removed.
+    `--system-node` asks for the same. An installed version keeps the Node it was installed with.
   - The installed entry finds its home in the `install.json` of its own version when `FACTA_HOME`
     is not set: a hook run without a shell cannot set variables on Windows.
   - On Windows the pipe name has no suffix for the default home, and a hash of the path for any
@@ -701,7 +708,11 @@ None at the moment.
   example a Linux distribution's Node built with a shared SQLite). It passed the same runs.
 - **Shipped runtime.** A Node package run by `npx`. The Bun-compiled binary failed on Windows, and
   on macOS it needs a separately installed SQLite. Same evidence. The install is about 490 MB, and
-  about 760 MB on Linux x64 with npm 11.
+  about 760 MB on Linux x64 with npm 11. Where Node can be copied, `init` puts a copy beside each
+  installed version (about 120 MB on macOS arm64).
+- **Node security updates.** Facta's own Node changes only with Facta's version, so a Node security
+  fix reaches an installed Facta with its next release. A version that uses the user's Node gets
+  the fix when the user updates it in place.
 - **Minimum Node version.** 24.12.0. Node 22 reaches end of life on 2027-04-30.
 - **Supported platforms.** macOS on Apple silicon, Linux x64 and arm64, and Windows x64. Intel Macs
   are not supported in v1: `onnxruntime-node` ships no macOS x64 binary since 1.24.1, which also

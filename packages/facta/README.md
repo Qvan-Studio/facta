@@ -19,11 +19,26 @@ yet, so the MCP server starts the daemon when it needs it.
 
 `init` downloads the embedding model (about 111 MB). After that, Facta works with no network.
 
+### Facta's own Node
+
+`init` copies the Node that runs it into the version directory, and agents run that copy as
+`~/.facta/current/bin/node`. Removing or upgrading your Node afterwards does not affect Facta. A
+new Facta version brings the Node that ran its `init`, so a Node security fix reaches Facta with
+its next release.
+
+The copy takes about 120 MB on macOS arm64. APFS and btrfs clone it, which takes no extra space at
+first; elsewhere it is a full copy. `init` keeps the previous version too, so allow for two.
+
+A Node linked to shared libraries, such as Homebrew's or a Linux distribution's, cannot run from a
+copy. Facta then runs your Node where it is and says so; if you remove it, run `init` again.
+`--system-node` asks for the same with any Node. An installed version keeps the Node it was
+installed with, so the flag has no effect on a version already installed.
+
 What it changes:
 
 | Where | What |
 |---|---|
-| `~/.facta/` (or `$FACTA_HOME`) | The token, the device key, `config.json`, the model, and a copy of the package with its dependencies (about 155 MB on macOS; not measured elsewhere) in `versions/<version>/`; `current` points at it |
+| `~/.facta/` (or `$FACTA_HOME`) | The token, the device key, `config.json`, the model, a copy of the package with its dependencies (about 155 MB on macOS; not measured elsewhere) and of Node (see below) in `versions/<version>/`; `current` points at it |
 | `~/.claude/settings.json` | Three hooks: `SessionStart`, `UserPromptSubmit`, `SessionEnd`. Your other settings and hooks stay. Needs Claude Code 2.1.139 or newer |
 | Claude Code's MCP servers | The server `facta` in user scope, added with `claude mcp add` |
 | `~/.codex/config.toml` | The `[mcp_servers.facta]` table |
