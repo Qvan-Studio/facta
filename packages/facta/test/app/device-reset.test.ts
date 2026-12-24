@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { removeDevices } from "../../src/app/device-remove.ts";
 import { planReset, resetDevice, type ResetOptions } from "../../src/app/device-reset.ts";
 import { syncDepsFor, type SyncParts } from "../../src/app/sync-parts.ts";
+import { draftSyncIdentity } from "../../src/app/sync-identity.ts";
 import { createSyncService } from "../../src/app/sync/index.ts";
 import { localSeed } from "../../src/core/hlc.ts";
 import { TransportError, type Crypto, type DeviceResetSession, type Transport } from "../../src/core/ports/index.ts";
@@ -194,6 +195,26 @@ describe("facta device reset", () => {
     expect(result.deviceId).not.toBe(a.deviceId);
     expect(a.crypto.pendingDeviceReset()).toBeNull();
   });
+
+  it.each(["a device still in no group", "one that has started a group since"])(
+    "finishes a local reset that was cut off, on %s",
+    async (which) => {
+      const a = await world.replica();
+      const forced = { ...OPTIONS, force: true, localConfirmed: true };
+      const crypto = sessions(a.crypto, () => ({ finish: async () => boom() }));
+      await expect(resetDevice(parts(a, { crypto }), forced)).rejects.toThrow("killed");
+      const id = a.crypto.device().deviceId;
+      if (which === "one that has started a group since") {
+        const device = { deviceId: id, syncGroupId: a.syncGroupId() };
+        await draftSyncIdentity({ crypto: a.crypto, store: a.store, clock: a.clock, device }, { deviceName: "n" }).commit();
+      }
+
+      const result = await resetDevice(parts(a), { ...forced, localConfirmed: false });
+
+      expect(result).toEqual({ kind: "local-only", deviceId: id });
+      expect(a.crypto.pendingDeviceReset()).toBeNull();
+    },
+  );
 
   const once = <A extends unknown[], R>(fail: (...args: A) => R, real: (...args: A) => R) => {
     let used = false;

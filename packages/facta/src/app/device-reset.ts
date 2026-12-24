@@ -1,4 +1,6 @@
 import { decodeHlc, hlcExceedsDriftCap, isAheadOfLocal, localSeed } from "../core/hlc.ts";
+import { reduceGroup } from "../core/reduce/reduce-group.ts";
+import { deviceDirectory } from "../core/trust/directory.ts";
 import type { DeviceResetSession } from "../core/ports/crypto.ts";
 import { TransportError } from "../core/ports/index.ts";
 import { commitSwap, requireSwappable } from "./device-reset-ops.ts";
@@ -25,8 +27,11 @@ export type ResetResult =
   | { readonly kind: "done"; readonly deviceId: string }
   | { readonly kind: "local-only"; readonly deviceId: string };
 
-/** "resume": a reset was cut off. "local-only": no group, which the user has to agree to. */
-export type ResetPlan = "resume" | "local-only" | "group";
+/**
+ * "resume": a reset was cut off. "local-only": no group, which the user has to agree to.
+ * "finish-local": such a reset was cut off with only the old key left to delete.
+ */
+export type ResetPlan = "resume" | "finish-local" | "local-only" | "group";
 
 const FINE = "The clock is fine, so there is nothing to reset. Use --force to get a new device identity anyway.";
 const UNREGISTERED = 'Run "facta sync" first: this device\'s sync group is not on the relay yet.';
@@ -35,10 +40,26 @@ const REMOVED = 'Another device removed this one meanwhile. Run "facta recovery 
 
 const why = (error: unknown): string => (error instanceof Error ? error.message : "unknown error");
 
-const notKnownYet = (error: unknown): DeviceCommandError =>
-  new DeviceCommandError(
+const FULL =
+  "The group's storage on the relay is full, so it cannot take this device's new identity. " +
+  'Run "facta recovery restore" with your recovery phrase: the relay keeps room for that. ' +
+  'Or free space from another device and run "facta device reset" again.';
+
+const notKnownYet = (error: unknown): DeviceCommandError => {
+  if (error instanceof TransportError && error.kind === "over-quota") return new DeviceCommandError(FULL);
+  return new DeviceCommandError(
     `This device has its new identity, but the relay does not know it yet: ${why(error)}. Run "facta device reset" again.`,
   );
+};
+
+/** The old id is in the group's log, so there is a group to tell about the new one. */
+async function known({ store, crypto }: Pick<SyncParts, "store" | "crypto">, oldDeviceId: string): Promise<boolean> {
+  const group = crypto.group();
+  if (group === null) return false;
+  const ops = await store.ops.groupOps();
+  const { trust } = reduceGroup(ops, group.recovery.signPublicKey);
+  return deviceDirectory(ops, trust).some((device) => device.deviceId === oldDeviceId);
+}
 
 /** Refuses, before anything is touched, a reset that must not run. */
 export async function planReset(
@@ -47,7 +68,7 @@ export async function planReset(
 ): Promise<ResetPlan> {
   const pending = crypto.pendingDeviceReset();
   pending?.discard();
-  if (pending !== null) return "resume";
+  if (pending !== null) return (await known({ store, crypto }, pending.oldDeviceId)) ? "resume" : "finish-local";
   const own = (await store.ops.frontier())[crypto.device().deviceId];
   const over = own !== undefined && hlcExceedsDriftCap(decodeHlc(own), clock.wallMs());
   if (!over && !force) throw new DeviceCommandError(FINE);
@@ -137,14 +158,24 @@ async function finishReset(parts: SyncParts, session: DeviceResetSession): Promi
   return { kind: "done", deviceId };
 }
 
+function restartedAlone(parts: SyncParts, deviceId: string): ResetResult {
+  parts.clock.reset(parts.clock.wallMs());
+  return { kind: "local-only", deviceId };
+}
+
+/** The new key is written and nobody has to hear of it: what is left is to delete the old one. */
+async function finishAlone(parts: SyncParts): Promise<ResetResult> {
+  await parts.crypto.pendingDeviceReset()?.finish();
+  return restartedAlone(parts, parts.crypto.device().deviceId);
+}
+
 /** A device in no group has nothing to tell anyone. */
 async function resetAlone(parts: SyncParts): Promise<ResetResult> {
   const session = parts.crypto.beginDeviceReset();
   try {
     await session.commit();
     await session.finish();
-    parts.clock.reset(parts.clock.wallMs());
-    return { kind: "local-only", deviceId: session.next.deviceId };
+    return restartedAlone(parts, session.next.deviceId);
   } finally {
     session.discard();
   }
@@ -152,6 +183,7 @@ async function resetAlone(parts: SyncParts): Promise<ResetResult> {
 
 export async function resetDevice(parts: SyncParts, opts: ResetOptions): Promise<ResetResult> {
   const plan = await planReset(parts, opts);
+  if (plan === "finish-local") return finishAlone(parts);
   if (plan === "local-only") {
     if (!opts.localConfirmed) throw new DeviceCommandError(NOT_CONFIRMED);
     return resetAlone(parts);

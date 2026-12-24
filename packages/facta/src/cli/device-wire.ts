@@ -130,7 +130,8 @@ async function checkReset({ parts, pendingJoin }: Opened, force: boolean): Promi
   const notice = joinNotice(parts.crypto, pendingJoin);
   if (notice !== undefined) throw new DeviceCommandError(notice);
   const plan = await planReset(parts, { force });
-  if (plan !== "local-only" && parts.relayUrl === "") throw new DeviceCommandError(NO_RELAY);
+  const alone = plan === "local-only" || plan === "finish-local";
+  if (!alone && parts.relayUrl === "") throw new DeviceCommandError(NO_RELAY);
   return plan;
 }
 
