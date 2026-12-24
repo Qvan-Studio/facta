@@ -24,12 +24,19 @@ export const RememberInputSchema = z.strictObject({
 });
 export type RememberInput = z.infer<typeof RememberInputSchema>;
 
+export interface SimilarMemory {
+  readonly id: MemoryId;
+  readonly text: string;
+}
+
 export interface RememberResult {
   readonly id: MemoryId;
   readonly action: "created" | "revised";
   readonly revisedId: MemoryId | null;
   /** Ids in the related band from the dedup search; informational, not persisted (no op type for them in v1). */
   readonly related: readonly MemoryId[];
+  /** Live memories close to a new one, most similar first, for the agent to merge; [] on a revise. */
+  readonly similar: readonly SimilarMemory[];
   readonly redactions: readonly Redaction[];
   readonly warnings: readonly AppWarning[];
 }
@@ -45,6 +52,7 @@ interface Written {
   readonly id: MemoryId;
   readonly revisedId: MemoryId | null;
   readonly related: readonly MemoryId[];
+  readonly similar: readonly SimilarMemory[];
   readonly tagsDropped: boolean;
 }
 
@@ -55,7 +63,7 @@ interface Built {
 }
 
 async function findDecision(deps: AppDeps, plan: Plan): Promise<RememberDecision> {
-  if (plan.vector === null) return { kind: "new", related: [] };
+  if (plan.vector === null) return { kind: "new", related: [], similar: [] };
   const query = { vector: plan.vector, fingerprint: deps.embedder.fingerprint };
   const hits = await deps.store.memories.nearestInScope(plan.input.scope, query, DEDUP_NEIGHBOURS);
   return decideRemember(hits);
@@ -86,14 +94,24 @@ async function buildRevise(deps: AppDeps, plan: Plan, prevId: MemoryId): Promise
   };
 }
 
+/** The texts of `ids`, without those whose record or content is gone. */
+async function readSimilar(deps: AppDeps, ids: readonly MemoryId[]): Promise<readonly SimilarMemory[]> {
+  const records = await Promise.all(ids.map((id) => deps.store.memories.get(id)));
+  return records.flatMap((record) =>
+    record === null || record.content === null ? [] : [{ id: record.id, text: record.content.text }],
+  );
+}
+
 /** One attempt: search, decide, build, commit. Nothing here awaits inside the transaction. */
 async function writeOnce(deps: AppDeps, plan: Plan): Promise<Written> {
   const decision = await findDecision(deps, plan);
   const built = decision.kind === "new" ? buildNew(deps, plan) : await buildRevise(deps, plan, decision.prev.id);
   const op = buildOp(deps, built.structure, built.content);
   const revisedId = built.structure.type === "revise/v1" ? built.structure.prev : null;
+  // Read before the write: a failed read must not turn a saved memory into an error.
+  const similar = decision.kind === "new" ? await readSimilar(deps, decision.similar) : [];
   await commitOps(deps.store, [op], revisedId === null ? undefined : requireLive(op.opId));
-  return { id: op.opId, revisedId, related: decision.related, tagsDropped: built.tagsDropped };
+  return { id: op.opId, revisedId, related: decision.related, similar, tagsDropped: built.tagsDropped };
 }
 
 async function afterCommit(deps: AppDeps, plan: Plan, written: Written): Promise<readonly AppWarning[]> {
@@ -124,6 +142,7 @@ export async function remember(deps: AppDeps, ctx: CallContext, input: RememberI
     action: written.revisedId === null ? "created" : "revised",
     revisedId: written.revisedId,
     related: written.related,
+    similar: written.similar,
     redactions,
     warnings,
   };

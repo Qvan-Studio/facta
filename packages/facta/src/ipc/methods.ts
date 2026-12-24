@@ -84,6 +84,7 @@ export const METHODS = {
       revisedId: IdSchema.nullable(),
       scope: memoryScopeSchema, // the scope the handler resolved; not part of the service result
       related: z.array(IdSchema),
+      similar: z.array(z.strictObject({ id: IdSchema, text: z.string() })),
       redactions: RedactionsSchema,
       warnings: WarningsSchema,
     }),

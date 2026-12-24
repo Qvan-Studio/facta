@@ -31,7 +31,7 @@ function spyServices(): { services: MemoryService; calls: Calls } {
   const services = {
     remember: (ctx: CallContext, input: Record<string, unknown>) => {
       calls.remember.push({ ctx, input });
-      return Promise.resolve({ id: ID, action: "created", revisedId: null, related: [], redactions: [], warnings: [] });
+      return Promise.resolve({ id: ID, action: "created", revisedId: null, related: [], similar: [], redactions: [], warnings: [] });
     },
     recall: (ctx: CallContext, input: Record<string, unknown>) => {
       calls.recall.push({ ctx, input });

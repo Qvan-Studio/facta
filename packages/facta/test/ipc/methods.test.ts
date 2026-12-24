@@ -22,6 +22,7 @@ const EXAMPLES: Record<MethodName, { params: unknown; result: unknown }> = {
       revisedId: null,
       scope: "repo:acme/widgets",
       related: [id],
+      similar: [{ id, text: "Use pnpm for installs" }],
       redactions: [{ kind: "aws-access-key", count: 1 }],
       warnings: ["dedup_skipped"],
     },

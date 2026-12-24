@@ -1,7 +1,9 @@
 import type { MemoryKind, MemorySource } from "./op/types.ts";
 import {
   DEDUP_SIMILARITY,
+  MAX_SIMILAR,
   RELATED_SIMILARITY,
+  SIMILAR_SIMILARITY,
   assertSimilarity,
   type SimilarityMatch,
 } from "./ranking/thresholds.ts";
@@ -12,7 +14,7 @@ import {
  */
 
 export type RememberDecision =
-  | { readonly kind: "new"; readonly related: readonly string[] }
+  | { readonly kind: "new"; readonly related: readonly string[]; readonly similar: readonly string[] }
   | { readonly kind: "revise"; readonly prev: SimilarityMatch; readonly related: readonly string[] };
 
 function compareStrings(a: string, b: string): number {
@@ -22,7 +24,9 @@ function compareStrings(a: string, b: string): number {
 /**
  * `matches` are the store's live heads in the same scope with their similarity. The highest
  * similarity at or above `threshold` is revised (ties: higher id wins). `related` lists the
- * other ids in [RELATED_SIMILARITY, threshold), similarity desc; informational in v1.
+ * other ids in [RELATED_SIMILARITY, threshold), similarity desc; informational in v1. On a new
+ * memory, `similar` lists up to MAX_SIMILAR ids in [SIMILAR_SIMILARITY, threshold), same order,
+ * for the agent to merge.
  */
 export function decideRemember(
   matches: readonly SimilarityMatch[],
@@ -35,7 +39,12 @@ export function decideRemember(
   const related = sorted
     .filter((m) => m !== prev && m.similarity >= RELATED_SIMILARITY && m.similarity < threshold)
     .map((m) => m.id);
-  return prev === undefined ? { kind: "new", related } : { kind: "revise", prev, related };
+  if (prev !== undefined) return { kind: "revise", prev, related };
+  const similar = sorted
+    .filter((m) => m.similarity >= SIMILAR_SIMILARITY && m.similarity < threshold)
+    .slice(0, MAX_SIMILAR)
+    .map((m) => m.id);
+  return { kind: "new", related, similar };
 }
 
 export const MAX_TAGS = 16; // the content schema's limit (core/op/schemas.ts)

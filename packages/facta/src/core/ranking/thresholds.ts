@@ -16,6 +16,9 @@
 export const DEDUP_SIMILARITY = 0.97;
 /** >= : reported as related (not persisted in v1). Best F1 of the other labels against unrelated dev pairs. */
 export const RELATED_SIMILARITY = 0.53;
+/** >= : remember shows the memory to the agent. Below every reworded dev pair (lowest 0.703), above every unrelated one (highest 0.581). */
+export const SIMILAR_SIMILARITY = 0.7;
+export const MAX_SIMILAR = 3;
 /**
  * < : a vector match is discarded in recall. The largest floor that leaves dev recall@5 and MRR
  * unchanged. It removes little: coincidental matches score about as high as true ones.
