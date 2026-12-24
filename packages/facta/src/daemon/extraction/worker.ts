@@ -63,6 +63,8 @@ async function loop(deps: ExtractSessionDeps, signal: AbortSignal, alarm: Alarm)
       if ((await runNextExtractionJob(deps, signal)) !== "idle") continue;
     } catch (error) {
       deps.log("worker_error", { errName: error instanceof Error ? error.name : "unknown" });
+      // Jobs run one at a time, so one still marked running now is one whose result was not written.
+      requeued = false;
     }
     await alarm.sleep(IDLE_MS);
   }

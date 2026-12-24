@@ -81,6 +81,26 @@ describe("startExtractionWorker", () => {
     await worker.done;
   });
 
+  it("runs a job again when neither its result nor its failure could be written", async () => {
+    const { queue, deps, paths, add, stop } = setup();
+    const broken = async (): Promise<never> => Promise.reject(new Error("made up"));
+    let failures = 1;
+    const flaky = {
+      ...queue,
+      complete: (...args: Parameters<typeof queue.complete>) => (failures > 0 ? broken() : queue.complete(...args)),
+      fail: (...args: Parameters<typeof queue.fail>) => (failures-- > 0 ? broken() : queue.fail(...args)),
+    };
+    await add(1);
+    const worker = startExtractionWorker({ ...deps, queue: flaky }, stop.signal);
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await queue.counts(0)).running).toBe(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(paths).toHaveLength(2);
+    expect(await queue.counts(0)).toMatchObject({ running: 0, done: 1 });
+    stop.abort();
+    await worker.done;
+  });
+
   it("survives a failing queue", async () => {
     const { deps, logs, stop } = setup();
     const claimNext = vi.fn().mockRejectedValue(new Error("made up"));
