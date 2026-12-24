@@ -67,6 +67,16 @@ describe("reading", () => {
     expect(res.json as MemoryDetail).toEqual({ ...item, preview: text.slice(0, 280), text, tags: [], versionCount: 1 });
   });
 
+  it("says a revised memory was created when it was first learned", async () => {
+    const learned = new Date(viewer.clock.wallMs()).toISOString();
+    const first = await viewer.remember("Deploy on Tuesdays");
+    viewer.clock.advance(60_000);
+    const revised = new Date(viewer.clock.wallMs()).toISOString();
+    const { id } = await viewer.services.update({ agent: "codex" }, { id: first, text: "Deploy on Thursdays", source: "agent" });
+    const res = await viewer.get(`/viewer/api/memories/${id}`, session);
+    expect(res.json).toMatchObject({ createdAt: learned, updatedAt: revised, versionCount: 2 });
+  });
+
   it("searches by a POSTed query, in one scope or all of them, without recording use", async () => {
     const id = await viewer.remember("The deploy script lives in tools", "repo:acme/widgets");
     await viewer.remember("The deploy window is Tuesday");
@@ -191,6 +201,8 @@ describe("changing", () => {
     const other = await viewer.login();
     const res = await viewer.post(`/viewer/api/memories/${id}/forget`, session, {}, { "x-facta-csrf": other.csrf });
     expect(res.status).toBe(403);
+    // The page renews its token on this code: another tab's login replaces the shared cookie.
+    expect(res.json).toMatchObject({ error: { code: "bad_csrf" } });
   });
 
   it("refuses search without the CSRF token", async () => {

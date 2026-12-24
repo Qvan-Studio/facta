@@ -354,6 +354,8 @@ is read-only. In the paid tier it is where approvals are made.
 - **The cookie** is `facta_viewer_<port>`. Cookies are not isolated by port, so another local
   server on 127.0.0.1 can receive it: that is why sessions are short and every POST also needs the
   `X-Facta-CSRF` header and an `Origin` equal to the address it was sent to.
+- **Tabs** share that cookie, so running `facta viewer` again gives an open tab a new session. A
+  POST refused as `bad_csrf` changed nothing: the page reads the current token and sends it once more.
 - **Cross-site requests** (`Sec-Fetch-Site` `cross-site` or `same-site`) are refused.
 - **Every answer under `/viewer`**, refusals included, has a `default-src 'self'` policy that
   requires Trusted Types, and forbids framing.
@@ -361,6 +363,10 @@ is read-only. In the paid tier it is where approvals are made.
   untrusted: it enters the page as text nodes only.
 - **Search** is a POST, so the query is never in a URL, and it records no use: browsing does not
   change recency.
+- **A memory's page** says it was created when its oldest version was. Once its text is gone, as
+  after a Forget, the page still shows its history and blame, without pin or forget.
+- **The page's files** are read from the build output at daemon start. A missing one is logged and
+  does not stop the daemon; the install end-to-end test checks that an installed copy serves them all.
 - The launch URL, code included, is printed and is an argument of the platform's opener, so another
   local user who can list processes can see it. It works once and for 60 seconds.
 

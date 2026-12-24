@@ -87,7 +87,7 @@ async function detail(ctx: RouteContext, id: string): Promise<RouteResponse> {
   if (record === null || record.headId === null) return notFound();
   const head = await memories.get(record.headId);
   if (head === null) return notFound();
-  const found = memoryDetail(head, (await memories.chain(id)).length);
+  const found = memoryDetail(head, await memories.chain(id));
   return found === null ? notFound() : ok(found);
 }
 

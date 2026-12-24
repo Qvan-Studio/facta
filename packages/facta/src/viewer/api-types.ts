@@ -11,7 +11,10 @@ export interface MemoryListItem {
   readonly preview: string;
   readonly pinned: boolean;
   readonly source: "manual" | "agent" | "extracted";
-  /** When the current version was written (the original time for imports), ISO 8601. */
+  /**
+   * ISO 8601. In a list, when the current version was written (the original time for imports): a
+   * list reads no chains. In `MemoryDetail`, when the oldest version was: when it was first learned.
+   */
   readonly createdAt: string;
   /** When its op was stamped, ISO 8601. */
   readonly updatedAt: string;

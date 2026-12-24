@@ -1,5 +1,5 @@
 import type { BlameEntry, BlameResponse, HistoryResponse, MemoryDetail, VersionEntry } from "../../api-types.js";
-import type { Api } from "../api.ts";
+import { ApiError, type Api } from "../api.ts";
 import { button, el } from "../dom.ts";
 import { routeHash } from "../state.ts";
 
@@ -68,9 +68,38 @@ function actions(api: Api, base: string, memory: MemoryDetail, { fail, refresh }
   return el("div", { class: "bar" }, [pin, forget]);
 }
 
+const isNotFound = (error: unknown): boolean => error instanceof ApiError && error.status === 404;
+
+/** False for a 404; any other failure is thrown. */
+const answers = (api: Api, path: string): Promise<boolean> =>
+  api.get(path).then(
+    () => true,
+    (error: unknown) => {
+      if (isNotFound(error)) return false;
+      throw error;
+    },
+  );
+
+/** A forgotten memory has no detail, but its history and blame still say who removed it and when. */
+async function removedView(api: Api, base: string, fail: (error: unknown) => void): Promise<HTMLElement> {
+  const found = await Promise.all([answers(api, `${base}/history`), answers(api, `${base}/blame`)]);
+  if (!found.includes(true)) return el("section", {}, [el("p", { class: "meta", text: "No such memory" })]);
+  return el("section", {}, [
+    el("h2", { text: "Removed memory" }),
+    el("p", { class: "meta", text: "This memory's text is no longer here. Its history and blame remain." }),
+    ...tabs(api, base, fail),
+  ]);
+}
+
 export async function memoryView(api: Api, id: string, on: MemoryActions): Promise<HTMLElement> {
   const base = `/viewer/api/memories/${encodeURIComponent(id)}`;
-  const memory = await api.get<MemoryDetail>(base);
+  let memory: MemoryDetail;
+  try {
+    memory = await api.get<MemoryDetail>(base);
+  } catch (error) {
+    if (!isNotFound(error)) throw error;
+    return removedView(api, base, on.fail);
+  }
   const facts = [
     memory.scope,
     memory.kind,

@@ -25,10 +25,12 @@ export function listItem(record: MemoryRecord): MemoryListItem | null {
   };
 }
 
-export function memoryDetail(record: MemoryRecord, versionCount: number): MemoryDetail | null {
-  const item = listItem(record);
-  if (item === null || record.content === null) return null;
-  return { ...item, text: record.content.text, tags: record.content.tags, versionCount };
+/** `chain` holds every version, `head` included: the oldest says when the memory was first learned. */
+export function memoryDetail(head: MemoryRecord, chain: readonly MemoryRecord[]): MemoryDetail | null {
+  const item = listItem(head);
+  if (item === null || head.content === null) return null;
+  const createdAt = new Date(Math.min(head.createdAt, ...chain.map((version) => version.createdAt))).toISOString();
+  return { ...item, createdAt, text: head.content.text, tags: head.content.tags, versionCount: chain.length };
 }
 
 function stateOf(version: HistoryVersion): VersionEntry["state"] {

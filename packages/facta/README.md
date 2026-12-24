@@ -131,7 +131,7 @@ facta viewer --no-open  # only prints the URL
 ```
 
 The page lists what your agents remember by scope, searches it, shows each memory's history and
-who learned it, and lets you pin, unpin or forget. It needs a running daemon and does not start
+who learned it (also after it was forgotten, without its text), and lets you pin, unpin or forget. It needs a running daemon and does not start
 one. The URL works once, for 60 seconds. The session ends after 30 idle minutes, after 8 hours,
 or when the daemon restarts; run `facta viewer` again. `init` does not put `facta` on your `PATH`,
 so run it as [Cursor and opencode](#cursor-and-opencode) describes: the Node that `facta status`
