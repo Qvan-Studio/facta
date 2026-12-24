@@ -32,6 +32,8 @@ const KeyDocumentSchema = z.looseObject({
     kemPublicKey: kemPublicKey.optional(),
     createdAtMs: timestampMs,
   }),
+  /** The old device key of a reset the relay does not know yet. */
+  retiring: z.looseObject({ deviceId: publicKey, signSeed: seed }).nullish(),
   group: z.looseObject({
     syncGroupId,
     recovery: z.looseObject({ signPublicKey: publicKey, kemPublicKey }).nullish(),
@@ -58,6 +60,7 @@ export interface KeyState {
   readonly signSeed: Uint8Array;
   /** Null until the adapter's first load has added it. */
   readonly kem: KemKey | null;
+  readonly retiring: { readonly deviceId: string; readonly signSeed: Uint8Array } | null;
   readonly syncGroupId: string;
   readonly recovery: RecoveryPublicKeys | null;
   readonly epochs: ReadonlyMap<string, Uint8Array>;
@@ -94,19 +97,30 @@ function kemOf({ kemSeed, kemPublicKey: stored }: KeyDocument["device"]): KemKey
   return b64uEncode(xwingKeygen(secret).publicKey) === stored ? { seed: secret, publicKey: stored } : undefined;
 }
 
+const idOf = (signSeed: Uint8Array): string => b64uEncode(ed25519Keygen(signSeed).publicKey);
+
+/** Undefined when the seed does not give the id beside it. */
+function retiringOf(stored: KeyDocument["retiring"]): KeyState["retiring"] | undefined {
+  if (stored === null || stored === undefined) return null;
+  const signSeed = bytes(stored.signSeed);
+  return idOf(signSeed) === stored.deviceId ? { deviceId: stored.deviceId, signSeed } : undefined;
+}
+
 function stateOf(doc: KeyDocument): KeyState | undefined {
   const { device, group } = doc;
   const signSeed = bytes(device.signSeed);
   const kem = kemOf(device);
   const epochs = new Map((doc.epochs ?? []).map((epoch) => [epoch.epochId, bytes(epoch.key)]));
   const currentEpochId = doc.currentEpochId ?? null;
-  if (b64uEncode(ed25519Keygen(signSeed).publicKey) !== device.deviceId || kem === undefined) return undefined;
+  const retiring = retiringOf(doc.retiring);
+  if (idOf(signSeed) !== device.deviceId || kem === undefined || retiring === undefined) return undefined;
   if (currentEpochId !== null && !epochs.has(currentEpochId)) return undefined;
   const recovery = group.recovery ?? null;
   return {
     deviceId: device.deviceId,
     signSeed,
     kem,
+    retiring,
     syncGroupId: group.syncGroupId,
     recovery: recovery && { signPublicKey: recovery.signPublicKey, kemPublicKey: recovery.kemPublicKey },
     epochs,

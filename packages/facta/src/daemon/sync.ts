@@ -20,6 +20,7 @@ import {
   SyncUnavailableError,
 } from "./sync-errors.ts";
 import { checkingJoin, joinNotice, refuseCutShortJoin } from "./sync-join.ts";
+import { refuseUnfinishedReset, resetNotice } from "./sync-reset.ts";
 import { createSyncLoop, type CycleResult, type RunKind, type SyncLoop } from "./sync-loop.ts";
 
 /*
@@ -100,6 +101,7 @@ function serviceFor(deps: DaemonSyncDeps, state: State): SyncService {
   const { crypto } = state;
   if (crypto === null) throw new SyncUnavailableError(BAD_KEYS_MESSAGE);
   refuseCutShortJoin(crypto, state.settings.sync.pendingJoin);
+  refuseUnfinishedReset(crypto);
   const group = crypto.group();
   if (group === null) throw new SyncUnavailableError(NO_KEYS_MESSAGE);
   const key = `${url} ${group.syncGroupId}`;
@@ -160,7 +162,7 @@ async function status(deps: DaemonSyncDeps, state: State, loop: SyncLoop): Promi
     mode: relay === null ? "off" : sync.mode,
     loop: await loopState(deps, crypto, relay?.url, loop),
   });
-  const notice = joinNotice(crypto, sync.pendingJoin);
+  const notice = resetNotice(crypto) ?? joinNotice(crypto, sync.pendingJoin);
   return { sync: notice === undefined ? read : { ...read, notice }, heads: await readHeads({ store, crypto }) };
 }
 

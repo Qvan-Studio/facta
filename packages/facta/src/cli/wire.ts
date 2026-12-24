@@ -21,6 +21,7 @@ import { readDaemonInfo } from "../home/daemon-info.ts";
 import { loadOrCreateDeviceIdentity } from "../home/identity.ts";
 import { factaPaths, type FactaPaths } from "../home/paths.ts";
 import { checkingJoin, refuseCutShortJoin } from "../daemon/sync-join.ts";
+import { refuseUnfinishedReset } from "../daemon/sync-reset.ts";
 import { DaemonConnectionError, DaemonHandshakeTimeoutError, type DaemonClient } from "../ipc/client.ts";
 import { FACTA_VERSION } from "../ipc/version.ts";
 import { openDaemon, within } from "./daemon-probe.ts";
@@ -142,6 +143,7 @@ function httpTransportFor(url: string, syncGroupId: string, { crypto, clock, dev
 /** For use without a daemon: the same service the daemon runs, over the same store. */
 export function syncServiceFor(paths: FactaPaths, url: string, deps: SyncIdentityDeps): SyncService {
   const { crypto, store, clock, device } = deps;
+  refuseUnfinishedReset(crypto);
   const syncGroupId = (): string => crypto.group()?.syncGroupId ?? device.syncGroupId;
   const pendingJoin = async () => (await loadConfig(paths)).sync.pendingJoin;
   const service = createSyncService({

@@ -1,5 +1,6 @@
 import { b64uEncode, verifyEd25519, verifyHeaderSignature } from "@qvan-studio/facta-protocol";
 import { CryptoError, type Crypto, type GroupKeys } from "../../core/ports/crypto.ts";
+import { deviceResetOps } from "./device-reset.ts";
 import { epochOps } from "./epochs.ts";
 import { createKeyRing, type KeyRing } from "./key-ring.ts";
 import { createPairingCrypto } from "./pairing.ts";
@@ -79,6 +80,7 @@ export function createNobleCrypto(opts: NobleCryptoOptions): Crypto {
   const epochs = epochOps(ring, now);
   return {
     ...identityOps(ring, now),
+    ...deviceResetOps(ring, now),
     ...bodyOps(ring),
     ...epochs,
     pairing: createPairingCrypto(ring),
