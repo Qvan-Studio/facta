@@ -27,6 +27,22 @@ describe("sync between two replicas", () => {
     expect(envelope?.contentCiphertext).toBeNull();
   });
 
+  it("runs two pushes asked for at once one after the other, sealing and sending once", async () => {
+    const { a } = await world.pair();
+    await write(a);
+    let batches = 0;
+    const counting: Transport = {
+      ...a.transport,
+      pushHeaders: (headers) => ((batches += 1), a.transport.pushHeaders(headers)),
+    };
+    const sync = a.restart(counting);
+    expect(await Promise.all([sync.push(), sync.push()])).toEqual([
+      { pushed: 1, conflicts: 0 },
+      { pushed: 0, conflicts: 0 },
+    ]);
+    expect(batches).toBe(1);
+  });
+
   it("persists the envelope before any network call", async () => {
     const { a } = await world.pair();
     const id = await write(a);

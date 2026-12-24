@@ -4,7 +4,7 @@ import { type Transport } from "../../../src/core/ports/index.ts";
 import { makeKey } from "../../contract/transport-world.ts";
 import { hlcAt, revise, testDeviceId } from "../../support/ops.ts";
 import { enroll, heads, START } from "./replica.ts";
-import { handMade, held, OP, rejected, strangerHeader, TEN_MINUTES, write, useWorld } from "./world.ts";
+import { handMade, held, offline, OP, rejected, strangerHeader, TEN_MINUTES, write, useWorld } from "./world.ts";
 
 describe("what a pull checks, holds and rejects", () => {
   const world = useWorld();
@@ -149,6 +149,26 @@ describe("what a pull checks, holds and rejects", () => {
     expect(await heads(b)).toEqual([]);
     const [entry] = await b.store.sync.pending();
     expect(entry?.reason).toMatchObject({ kind: "awaiting-body", part, lastError: "hash-mismatch" });
+  });
+
+  it("asks for a missing body once per cycle, then backs off", async () => {
+    const { a, b } = await world.pair();
+    await write(a);
+    world.relay().failNext("putBody", offline());
+    await expect(a.sync.push()).rejects.toThrow("made up outage");
+    let fetches = 0;
+    const counting: Transport = {
+      ...b.transport,
+      getBody: (opId, part) => ((fetches += 1), b.transport.getBody(opId, part)),
+    };
+    const sync = b.restart(counting);
+    const cycle = async (advanceMs = 0): Promise<number> => {
+      b.clock.advance(advanceMs);
+      const before = fetches;
+      await sync.pull();
+      return fetches - before;
+    };
+    expect([await cycle(), await cycle(), await cycle(), await cycle(29_000), await cycle(1000)]).toEqual([1, 1, 0, 0, 1]);
   });
 
   it("applies an op without its content once the relay says it is gone", async () => {
