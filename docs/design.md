@@ -1067,7 +1067,8 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   emits a new `KeyEpoch` when a key without a say can open the current epoch: a removed device, or
   a recovery key that was rotated away. So two changes made at the same time still end in an epoch
   none of them can read. It does not run on an untrusted device, while a join is unchecked or a
-  group is not registered yet, in a dry run, or after an incomplete pull. When this device's
+  group is not registered yet, in a dry run, or after an incomplete pull. It waits while the
+  `DeviceAdd` of such a key is still waiting for its body. When this device's
   clock would not allow a write, it is skipped and logged.
 - **Trusted-device list.** Built by replaying `DeviceAdd` and `DeviceRemove` ops, each signed by
   the recovery signing key or an already-trusted device. The list is replayed by the signer named
