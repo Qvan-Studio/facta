@@ -1,4 +1,5 @@
 import type { Migration } from "../migrate.ts";
 import { initial } from "./0001-initial.ts";
+import { extractionJobs } from "./0002-extraction-jobs.ts";
 
-export const MIGRATIONS: readonly Migration[] = [initial];
+export const MIGRATIONS: readonly Migration[] = [initial, extractionJobs];
