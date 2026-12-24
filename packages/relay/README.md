@@ -4,8 +4,8 @@ The self-hosted Facta relay. It stores and forwards ciphertext per sync group an
 every request with a device signature. It never decrypts, never signs and holds no key material.
 The only code it shares with the client is [`@qvan-studio/facta-protocol`](../protocol/README.md).
 
-Not published yet. This is the relay core: snapshots, the pairing mailbox, recovery lookup,
-`/healthz` and a Docker image are not built, and there is no client that syncs with it yet.
+Not published yet, neither the package nor the image, and there is no client that syncs with it
+yet.
 
 ## Run
 
@@ -27,13 +27,28 @@ Run one relay per data directory.
 | `--requests-per-minute` | `FACTA_RELAY_REQUESTS_PER_MINUTE` | `600` per group |
 | `--max-groups` | `FACTA_RELAY_MAX_GROUPS` | `32` |
 | `--max-body-bytes` | `FACTA_RELAY_MAX_BODY_BYTES` | `524288` |
-| `--trust-proxy` | `FACTA_RELAY_TRUST_PROXY` | `false` (nothing reads it yet) |
+| `--max-snapshot-bytes` | `FACTA_RELAY_MAX_SNAPSHOT_BYTES` | `67108864` (64 MiB) |
+| `--trust-proxy` | `FACTA_RELAY_TRUST_PROXY` | `false` (see [TLS](#put-it-behind-tls)) |
 | `--log-level` | `FACTA_RELAY_LOG_LEVEL` | `info` |
 | (none) | `FACTA_RELAY_CREATE_TOKEN` | unset |
 
 Without `FACTA_RELAY_CREATE_TOKEN`, anyone who can reach the relay can create a group, up to
 `--max-groups`. With it, `POST /v1/groups` needs the header `facta-create-token`. It is read from
 the environment only, so it does not land in shell history or `ps`.
+
+## Docker
+
+Build from the repository root and run:
+
+```
+docker build -f packages/relay/Dockerfile -t facta-relay .
+docker run -d --name facta-relay -p 127.0.0.1:8710:8710 -v facta-relay-data:/data facta-relay
+```
+
+It runs as the `node` user (uid 1000), listens on 8710, keeps its data in `/data` and reports its
+health from `/healthz`. A host directory mounted on `/data` must be owned by uid 1000. The
+healthcheck calls `127.0.0.1` on `FACTA_RELAY_PORT`, so change the port with that variable, not
+with `--port`.
 
 ## Limits
 
@@ -51,6 +66,15 @@ headers over:
 The `key-epoch`'s own structure body is not covered: on a full group it waits until content is
 deleted. Creating a group does not use the reserve.
 
+A group keeps the two newest snapshots, each at most `--max-snapshot-bytes`. An upload is checked
+against the quota net of the snapshot it replaces. The relay holds a whole snapshot in memory while
+it takes it, and, like any request, the upload has 60 seconds to arrive.
+
+The pairing mailbox takes, per client address, 10 new mailboxes and 120 slot requests a minute.
+At most 1,000 mailboxes are open, each for 10 minutes, with up to 64 KiB per slot and 256 KiB in
+all. Mailboxes are lost on restart. After it expires a mailbox answers 410 for at least another
+10 minutes, then 404.
+
 An upload over its size cap gets 413 as soon as the relay sees it is too large. The relay then
 reads and discards up to 8 MiB more, for at most 2 seconds, so the answer is not lost to a
 connection reset; a client that sends more than that may see the reset instead.
@@ -64,10 +88,17 @@ The relay speaks plain HTTP. To reach it from another machine, run a reverse pro
 TLS. **Serve it at the root of its origin and do not let the proxy rewrite the path**: request
 signatures cover the path exactly as the relay receives it.
 
+Behind a proxy every client has the proxy's address, so the per-address limits are shared. With
+`--trust-proxy` the relay counts by the **first** `x-forwarded-for` entry instead. A client can
+write that entry itself unless the proxy **overwrites** the header (nginx:
+`proxy_set_header X-Forwarded-For $remote_addr;`), so use the flag only with such a proxy, and
+never on a relay that clients can reach directly.
+
 ## Endpoints
 
-Every `/v1/groups` request carries the four `facta-*` signature headers. No route takes a query
-string. Every authentication failure is the same 401.
+Requests under `/v1/groups` and `/v1/recovery` carry the four `facta-*` signature headers. The
+pairing and health routes are unsigned. No route takes a query string. Every authentication failure
+is the same 401.
 
 | Method and path | Who may sign |
 |---|---|
@@ -76,15 +107,21 @@ string. Every authentication failure is the same 401.
 | `POST /v1/groups/:g/headers/query` | a trusted device or the current recovery key |
 | `PUT`, `GET /v1/groups/:g/bodies/:opId/:part` | a trusted device or the current recovery key |
 | `POST /v1/groups/:g/bodies/delete` | a trusted device only (the recovery key gets 403) |
+| `PUT /v1/groups/:g/snapshots/:id` | the trusted device named as the manifest's producer |
+| `GET /v1/groups/:g/snapshots/latest`, `GET …/snapshots/:id` | a trusted device only (the recovery key gets 403) |
+| `POST /v1/recovery/lookup` | the current recovery key of a group |
+| `POST /v1/pairing`, `PUT`, `GET /v1/pairing/:id/:slot` | nobody; limited by client address |
+| `GET /healthz` | nobody; answers `{"ok":true,"protocolVersion":1}` |
 
 ## Data directory
 
 ```
-relay.db (+ -wal, -shm)          headers, trust list, body index, nonces
+relay.db (+ -wal, -shm)          headers, trust list, body and snapshot indexes, nonces
 blobs/<group id in hex>/<opId>.<structure|content>
+snapshots/<group id in hex>/<snapshot id>.blob
 tmp/                             uploads in progress; emptied at startup
 ```
 
 Directories are mode 0700 and files 0600 (POSIX). Headers and structure parts are kept forever.
-Content parts are removed only by a signed delete. Back up the whole directory with the relay
+Content parts are removed only by a signed delete, and a snapshot when two newer ones exist. Back up the whole directory with the relay
 stopped.
