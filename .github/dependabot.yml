@@ -4,3 +4,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # The relay image's base images, pinned by digest.
+  - package-ecosystem: docker
+    directory: /packages/relay
+    schedule:
+      interval: weekly

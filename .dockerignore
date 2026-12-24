@@ -1,0 +1,11 @@
+# The relay image (packages/relay/Dockerfile) is built from the repository root.
+.git
+**/node_modules
+**/dist
+**/.tsbuild
+**/.env*
+.archify
+.codegraph
+docs
+spikes
+**/*.db*
