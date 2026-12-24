@@ -91,16 +91,28 @@ async function recordCaughtUp(deps: SyncDeps): Promise<void> {
   });
 }
 
-export async function pull(deps: SyncDeps, opts: { readonly dryRun?: boolean } = {}): Promise<PullSummary> {
+export interface Pulled {
+  readonly summary: PullSummary;
+  /** The relay said there was no page after the last one read. */
+  readonly complete: boolean;
+}
+
+export async function pullToEnd(deps: SyncDeps, opts: { readonly dryRun?: boolean } = {}): Promise<Pulled> {
   const group = deps.crypto.group();
   const dryRun = opts.dryRun === true;
   // Without a registered group there is nothing to pull from.
-  if (group === null || deps.crypto.pendingBootstrap() !== null) return dryRun ? { ...NOTHING, preview: [] } : NOTHING;
+  if (group === null || deps.crypto.pendingBootstrap() !== null) {
+    return { summary: dryRun ? { ...NOTHING, preview: [] } : NOTHING, complete: false };
+  }
   const admission = createAdmission(await deps.store.ops.groupOps(), group.recovery.signPublicKey);
   const run: Run = { admission, created: new Set(), fetched: new Set() };
   const { summary, complete } = await pullPages(deps, run, dryRun);
-  if (dryRun) return summary;
+  if (dryRun) return { summary, complete };
   const released = await release(deps, run);
   if (complete) await recordCaughtUp(deps);
-  return { ...summary, released };
+  return { summary: { ...summary, released }, complete };
+}
+
+export async function pull(deps: SyncDeps, opts: { readonly dryRun?: boolean } = {}): Promise<PullSummary> {
+  return (await pullToEnd(deps, opts)).summary;
 }

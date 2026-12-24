@@ -136,7 +136,14 @@ facta pull --dry-run                           # what a pull would bring; applie
 A snapshot only saves work: the push goes first, when it cannot be downloaded or applied the sync
 still pulls, and `facta status` shows a dated warning. `--resync` also looks again at rejected
 ones. A new device with a large history gets the text of its memories over several cycles. When
-this device cannot build the snapshot it is due to make, `facta status` says so and sync goes on.
+this device cannot build the snapshot it is due to make, or the relay will not take it,
+`facta status` says so and sync goes on.
+
+A snapshot is uploaded in one request, and the relay gives a request 60 seconds to arrive. The
+upload speed a snapshot needs is therefore its size times 8, divided by 60: about 0.14 Mbit/s for
+1 MiB, 1.4 Mbit/s for 10 MiB, and 9 Mbit/s for the largest one, 64 MiB. Allow some margin. On a
+slower connection the upload is tried once a day, five times, and then left alone until
+`facta sync --resync`; another of your devices can still make the snapshot.
 
 **A second device cannot join yet** (pairing is not built), so today only the device that made the
 sync keys uses a relay.

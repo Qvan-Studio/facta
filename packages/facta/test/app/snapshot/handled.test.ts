@@ -117,7 +117,7 @@ describe("a snapshot already handled", () => {
     const at = a.clock.wallMs();
     const stored = JSON.stringify({ why: "unavailable", at, id: null, checkedAt: at });
     await a.store.transact((tx) => tx.sync.setValue("snapshot.lastRejection", stored));
-    await createSnapshotService(snapshotDeps(a.deps())).pulled();
+    await createSnapshotService(snapshotDeps(a.deps())).pulled({ complete: true });
     expect((await statusOf(a)).snapshot.lastRejection).toBeNull();
   });
 
@@ -150,7 +150,7 @@ describe("a snapshot already handled", () => {
     const later = a.clock.wallMs() + 400 * DAY_MS;
     const stored = JSON.stringify({ why: "schema", at: later, id: "made-up-id", checkedAt: later });
     await a.store.transact((tx) => tx.sync.setValue("snapshot.lastRejection", stored));
-    await createSnapshotService(snapshotDeps(a.deps())).pulled();
+    await createSnapshotService(snapshotDeps(a.deps())).pulled({ complete: true });
     expect((await statusOf(a)).snapshot.lastRejection).toBeNull();
   });
 

@@ -151,4 +151,40 @@ describe("a device back after 120 days", () => {
     await b.sync.syncOnce();
     expect((await statusOf(b)).ignoredAfterResync.map((e) => e.type)).toEqual(["revise/v1"]);
   });
+
+  /** A pull that the relay ends without its last page: it promises more and sends nothing. */
+  const cutShort = (of: Replica) =>
+    spyOn(of.transport, { pullHeaders: async () => ({ headers: [], more: true }) }).transport;
+
+  it("is not settled by a pull that never reached the last page", async () => {
+    const { b } = await forgottenMeanwhile();
+    b.clock.advance(1000);
+    const before = await b.store.sync.getValue("sync.lastPullAt");
+    await syncOver(b, cutShort(b)).syncOnce({ resync: true });
+    expect(await b.store.sync.getValue("sync.lastPullAt")).toBe(before);
+    expect(await b.store.sync.getValue("snapshot.resyncCandidates")).toContain("revise/v1");
+
+    await b.sync.syncOnce();
+    expect((await statusOf(b)).ignoredAfterResync.map((e) => e.type)).toEqual(["revise/v1"]);
+  });
+
+  it("keeps a candidate while the Forget of its chain is held", async () => {
+    const { a, b } = await world.pair();
+    const shared = await write(a, "Deploy on Fridays");
+    await a.sync.syncOnce();
+    await b.sync.syncOnce();
+    await b.memory.update(CTX, { id: shared, text: "Deploy on Mondays", source: "manual" });
+    // A's clock runs an hour ahead of B's, so B holds its Forget.
+    a.clock.advance(3_600_000);
+    await a.memory.forget(CTX, { id: shared });
+    await a.sync.syncOnce();
+    await b.sync.syncOnce({ resync: true });
+    expect((await b.store.sync.pending()).map((e) => e.reason.kind)).toContain("clock-ahead");
+    expect((await statusOf(b)).ignoredAfterResync).toEqual([]);
+
+    b.clock.advance(3_600_000);
+    await b.sync.syncOnce();
+
+    expect((await statusOf(b)).ignoredAfterResync.map((e) => e.excerpt)).toEqual(["Deploy on Mondays"]);
+  });
 });

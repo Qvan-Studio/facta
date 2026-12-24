@@ -713,9 +713,15 @@ commit as pulled ones, which `app/sync` passes in: `app/snapshot` never imports 
   the newest creation time are remembered apart, so one group makes one snapshot per 30 idle days,
   not one per device. It includes the applied ops the relay has, never held or unpushed ones, and
   reduces the heads from exactly those: an unpushed local op must not change which content a
-  receiver is told to fetch. A 429 is tried again after its `retry-after`, a day later at most. A
-  snapshot that cannot be built (too large, a clock ahead, any other failure) never fails the
-  cycle: it is logged, `facta status` shows the code, and it is tried again a day later.
+  receiver is told to fetch. A 429 is tried again after its `retry-after`, a day later at most, and
+  a relay that could not be reached or failed (5xx) after an hour. A snapshot that cannot be built
+  (too large, a clock ahead, any other failure) never fails the cycle: it is logged, `facta status`
+  shows the code, and it is tried again a day later. So is one the relay refuses for good (413,
+  over quota).
+- **An upload has 60 seconds**, the relay's limit for a whole request, and the client gives it no
+  longer. One that runs out of time, or whose connection is cut while it is being sent, waits the
+  full day and is shown as too large for this connection. After 5 in a row the device stops until
+  `facta sync --resync`, or until it is no longer due to make one (another device did).
 - **Remembered times** are never trusted past now: a producer's future `createdHlc`, or times this
   device stored while its clock ran ahead, must not switch a trigger off.
 - **Take one**, after the push and before the tail pull, when the device holds no op another device authored (trust ops
@@ -727,10 +733,16 @@ commit as pulled ones, which `app/sync` passes in: `app/snapshot` never imports 
 - **A snapshot only saves work.** It never holds local ops back, because the push goes first, and
   a download that fails never stops the pull. What a resync or a long gap asked for, and a
   half-applied one, is tried again on later cycles. A listed id is given up after 5 failed
-  downloads (of the blob or of its content) in a row without storing anything. A failed listing and
-  a download that fails as offline or rate limited never count. `facta status` shows `unavailable`
-  or `incomplete` with the date: a resync that did not take its snapshot does not look as if it
-  had.
+  downloads (of the blob or of its content) in a row without storing anything. A transfer that ran
+  into its time limit (300 seconds for a blob), or was cut off after it had begun, is a failed
+  download. A failed listing, a relay that cannot be reached and a rate limit never count. A given
+  up id is not downloaded again while it is listed, unless `--resync` asks. `facta status` shows
+  `unavailable` or `incomplete` with the date: a resync that did not take its snapshot does not
+  look as if it had.
+- **A snapshot this device cannot check is not rejected.** If its own key ring cannot be read, it
+  is tried again on later cycles without limit (`key-failure`). If the heads section is sealed
+  with an epoch whose key has not arrived, the tail pull may bring it, so it counts like a failed
+  download (`unknown-epoch`).
 - **Verify** before applying anything. The listing alone rules out another group, a bad manifest
   signature and a producer this replica knows was removed, without a download; everything else is
   checked on the blob. If no listed snapshot passes, the ordinary pull brings every op, and `facta
@@ -754,9 +766,11 @@ commit as pulled ones, which `app/sync` passes in: `app/snapshot` never imports 
   asked for again, and recorded as content gone, without counting as an error. One this device has
   forgotten, trimmed or expired away is never asked for. Nothing local is deleted.
 - **Resync** notes the unpushed ops before pushing, when a bootstrap is asked for, left over or due
-  after a long gap; after the pull, those the reducer
+  after a long gap; after a pull that reached the last page, those the reducer
   ignores because their chain was forgotten are listed by `facta status` under "ignored after
-  resync", with the text they held.
+  resync", with the text they held. While an op that may be that `Forget` is still held, the note is
+  kept for a later pull. A pull that stopped short settles nothing, and does not count as the last
+  successful pull.
 
 ### The sync client
 

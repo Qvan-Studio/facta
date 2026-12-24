@@ -104,6 +104,21 @@ function resyncRows({ ignoredAfterResync, snapshot, totals }: SyncStatus, row: R
   return [...listed, ...ignored, ...andMore(totals.ignoredAfterResync, ignoredAfterResync.length), ...snapshotRows(snapshot, row, time)];
 }
 
+/** Why a snapshot this device was due to make is not on the relay, for the codes worth a sentence. */
+const UPLOAD_PROBLEMS: Readonly<Record<string, string>> = {
+  "upload-too-slow": "the snapshot is too large for this connection (the relay allows 60 seconds); tried again tomorrow",
+  "upload-given-up": "the snapshot is too large for this connection; given up after 5 tries, facta sync --resync tries again",
+  "payload-too-large": "the relay takes no snapshot this large",
+  "over-quota": "the group's space on the relay is full",
+};
+
+function produceWarning(why: string): string {
+  const known = Object.hasOwn(UPLOAD_PROBLEMS, why) ? UPLOAD_PROBLEMS[why] : undefined;
+  return known === undefined
+    ? `this device could not make a snapshot (${printable(why)}); sync is not affected`
+    : `this device could not upload a snapshot: ${known}; sync is not affected`;
+}
+
 function snapshotRows(snapshot: SyncStatus["snapshot"], row: Row, time: TimeText): string[] {
   const { lastSeenId, lastProducedAt, lastBootstrapAt, lastRejection, lastRejectedAt, lastProduceError } = snapshot;
   const at = (value: string | null): string => (value === null ? "never" : time(value));
@@ -116,7 +131,7 @@ function snapshotRows(snapshot: SyncStatus["snapshot"], row: Row, time: TimeText
       : [row("warning", `the last snapshot was not applied on ${at(lastRejectedAt)} (${printable(lastRejection)}); synced from the op log instead`)]),
     ...(lastProduceError === null
       ? []
-      : [row("warning", `this device could not make a snapshot (${printable(lastProduceError)}); sync is not affected`)]),
+      : [row("warning", produceWarning(lastProduceError))]),
   ];
 }
 

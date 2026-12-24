@@ -1,7 +1,7 @@
 import { TransportError, type TransportErrorKind } from "../../core/ports/index.ts";
 import { readCaughtUp, sendRelayDeletes, type DeleteScope } from "../retention.ts";
 import { backfill } from "./backfill.ts";
-import { pull } from "./pull.ts";
+import { pull, pullToEnd } from "./pull.ts";
 import { push } from "./push.ts";
 import { registerGroup } from "./register-group.ts";
 import { relayChange } from "./relay-origin.ts";
@@ -36,8 +36,8 @@ async function deleteQueued(deps: SyncDeps, wanted: DeleteScope): Promise<Transp
 
 /** A pull that writes, what a resync settles after it, and the content a snapshot left out. */
 async function receive(deps: SyncDeps, snapshots: SnapshotService): Promise<PullSummary> {
-  const summary = await pull(deps);
-  await snapshots.pulled();
+  const { summary, complete } = await pullToEnd(deps);
+  await snapshots.pulled({ complete });
   await backfill(deps);
   return summary;
 }

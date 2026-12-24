@@ -1,5 +1,5 @@
 import { authHeaders, bodySha256, requestSigningInput } from "@qvan-studio/facta-protocol";
-import { TransportError } from "../../core/ports/index.ts";
+import { TransportError, type Interruption } from "../../core/ports/index.ts";
 import type { Reply } from "./errors.ts";
 
 /* One signed request. The path is signed and sent exactly as given; the answer is size-capped. */
@@ -47,8 +47,23 @@ async function readCapped(response: Response, maxBytes: number): Promise<Uint8Ar
   return Buffer.concat(chunks, size);
 }
 
+/** What Node's fetch gives as the cause when a connection that was carrying a body is lost. */
+const DROPPED: ReadonlySet<unknown> = new Set(["EPIPE", "ECONNRESET", "UND_ERR_SOCKET"]);
+
+/**
+ * Whether the transfer had begun: our limit ran out, the answer had started, or the connection went
+ * while we were sending. A relay that refuses or cannot be found is none of these.
+ */
+function interruptionOf(error: unknown, signal: AbortSignal, answered: boolean, sending: boolean): Interruption | undefined {
+  if (signal.aborted) return "timed-out";
+  const cause = (error as { readonly cause?: { readonly code?: unknown } }).cause;
+  return answered || (sending && DROPPED.has(cause?.code)) ? "cut-off" : undefined;
+}
+
 export async function signedRequest(options: RequestOptions, input: RequestInput): Promise<Reply> {
   const headers = signedHeaders(options, input);
+  const signal = AbortSignal.timeout(input.timeoutMs ?? options.timeoutMs);
+  let answered = false;
   try {
     const response = await options.fetch(`${options.origin}${input.path}`, {
       method: input.method,
@@ -56,12 +71,15 @@ export async function signedRequest(options: RequestOptions, input: RequestInput
       ...(input.body === undefined ? {} : { body: input.body as Uint8Array<ArrayBuffer> }),
       // A redirect would send a signed request somewhere it was not signed for.
       redirect: "error",
-      signal: AbortSignal.timeout(input.timeoutMs ?? options.timeoutMs),
+      signal,
     });
+    answered = true;
     const bytes = await readCapped(response, input.maxBytes);
     return { status: response.status, headers: response.headers, bytes };
   } catch (error) {
     if (error instanceof TransportError) throw error;
-    throw new TransportError("offline", "the relay could not be reached");
+    const interrupted = interruptionOf(error, signal, answered, input.body !== undefined);
+    const message = interrupted === undefined ? "the relay could not be reached" : "the transfer did not finish";
+    throw new TransportError("offline", message, undefined, undefined, undefined, interrupted);
   }
 }

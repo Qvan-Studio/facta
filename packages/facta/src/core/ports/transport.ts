@@ -54,6 +54,12 @@ export type TransportErrorKind =
   | "server"
   | "bad-response";
 
+/**
+ * A transfer that had begun and did not finish: it ran into its time limit (ours, or the relay's
+ * 408), or the connection was cut. Absent when the relay was never reached.
+ */
+export type Interruption = "timed-out" | "cut-off";
+
 /** `message` is our own text: it never carries request data or what the relay wrote. */
 export class TransportError extends Error {
   readonly kind: TransportErrorKind;
@@ -61,13 +67,22 @@ export class TransportError extends Error {
   readonly retryAfterMs: number | undefined;
   /** The header the relay refused, when it named one. */
   readonly opId: string | undefined;
+  readonly interrupted: Interruption | undefined;
 
-  constructor(kind: TransportErrorKind, message: string, status?: number, retryAfterMs?: number, opId?: string) {
+  constructor(
+    kind: TransportErrorKind,
+    message: string,
+    status?: number,
+    retryAfterMs?: number,
+    opId?: string,
+    interrupted?: Interruption,
+  ) {
     super(message);
     this.name = "TransportError";
     this.kind = kind;
     this.status = status;
     this.retryAfterMs = retryAfterMs;
     this.opId = opId;
+    this.interrupted = interrupted;
   }
 }

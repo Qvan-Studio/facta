@@ -1,5 +1,5 @@
 import { isMemoryOp, type Op, type OpType } from "../../core/op/types.ts";
-import type { IgnoredAfterResync } from "../../core/ports/index.ts";
+import type { IgnoredAfterResync, PendingEntry } from "../../core/ports/index.ts";
 import { opRefs } from "../../core/reduce/component.ts";
 import { RESYNC_GAP_MS } from "../../core/sync/snapshot-policy.ts";
 import { reduceComponent } from "../../core/reduce/reduce-component.ts";
@@ -58,7 +58,21 @@ function forgottenBy(state: ComponentState, opId: string, refs: readonly string[
   return state.versions.find((v) => refs.includes(v.id) && v.forgottenBy !== null)?.forgottenBy ?? null;
 }
 
-async function examine(deps: SnapshotDeps, candidate: Candidate): Promise<IgnoredAfterResync | null> {
+/**
+ * A held op that may yet turn out to be the Forget of one of these ids. One whose parts have not
+ * been opened could be anything but a trust op.
+ */
+const mayForget = ({ op, header, reason }: PendingEntry, ids: ReadonlySet<string>): boolean =>
+  op === null
+    ? header.trustType === undefined && reason.kind !== "unsupported-type"
+    : op.structure.type === "forget/v1" && opRefs(op).some((id) => ids.has(id));
+
+/** What to list for `candidate`; "wait" while its Forget may still be held; null for nothing. */
+async function examine(
+  deps: SnapshotDeps,
+  candidate: Candidate,
+  held: readonly PendingEntry[],
+): Promise<IgnoredAfterResync | "wait" | null> {
   const refs = (await deps.store.ops.header(candidate.opId))?.refs ?? [];
   const [first] = refs;
   if (first === undefined) return null; // a group op
@@ -68,23 +82,30 @@ async function examine(deps: SnapshotDeps, candidate: Candidate): Promise<Ignore
   if (own === undefined) return null;
   const forgetOpId = forgottenBy(reduceComponent(ops), candidate.opId, opRefs(own));
   const forget = ops.find((op) => op.opId === forgetOpId);
+  if (forget === undefined) {
+    const ids = new Set(ops.flatMap(opRefs));
+    return held.some((entry) => mayForget(entry, ids)) ? "wait" : null;
+  }
   // A Forget this device wrote itself is not news to its user.
-  if (forget === undefined || forget.deviceId === deps.localDeviceId) return null;
+  if (forget.deviceId === deps.localDeviceId) return null;
   const { opId: id, deviceId, hlc } = forget;
   return { ...candidate, forgetOpId: id, forgottenBy: deviceId, forgottenAt: hlc, recordedAt: deps.clock.wallMs() };
 }
 
-/** After a successful pull. Does nothing unless a resync left candidates. */
+/** After a pull that reached the last page. Does nothing unless a resync left candidates. */
 export async function finishResync(deps: SnapshotDeps): Promise<void> {
   const candidates = await readValue<Candidate[]>(deps.store, KEYS.resyncCandidates);
   if (candidates === null) return;
+  const held = await deps.store.sync.pending();
   const ignored: IgnoredAfterResync[] = [];
+  const waiting: Candidate[] = [];
   for (const candidate of candidates) {
-    const found = await examine(deps, candidate);
-    if (found !== null) ignored.push(found);
+    const found = await examine(deps, candidate, held);
+    if (found === "wait") waiting.push(candidate);
+    else if (found !== null) ignored.push(found);
   }
   await deps.store.transact((tx) => {
     for (const entry of ignored) tx.sync.recordIgnoredAfterResync(entry);
-    tx.sync.setValue(KEYS.resyncCandidates, "");
+    tx.sync.setValue(KEYS.resyncCandidates, waiting.length === 0 ? "" : JSON.stringify(waiting));
   });
 }

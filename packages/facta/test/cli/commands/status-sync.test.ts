@@ -105,6 +105,16 @@ describe("facta status, the sync section", () => {
     expect(shown).toMatch(/held ops +512\n.*\n.*\n  and 510 more\nrejected +511\n.*\n  and 510 more\nforks +510\n.*\n.*\n  and 508 more\ndropped +509\n.*\n  and 508 more\nignored after resync 508\n.*\n  and 507 more\n/);
   });
 
+  it.each([
+    ["upload-too-slow", "the snapshot is too large for this connection (the relay allows 60 seconds)"],
+    ["upload-given-up", "the snapshot is too large for this connection; given up after 5 tries"],
+    ["payload-too-large", "the relay takes no snapshot this large"],
+    ["over-quota", "the group's space on the relay is full"],
+  ])("says in plain words why a snapshot was not uploaded: %s", (lastProduceError, words) => {
+    const shown = syncSection({ ...REPORT, sync: { ...SYNC, snapshot: { ...SYNC.snapshot, lastProduceError } } });
+    expect(shown).toContain(`this device could not upload a snapshot: ${words}`);
+  });
+
   it("is one line when there is no relay", () => {
     const off: SyncStatus = {
       ...SYNC, mode: "off", relayUrl: null, state: "off", lastPushAt: null, nextAttemptAt: null, lastError: null,

@@ -43,6 +43,8 @@ export type SnapshotRejection =
   | "heads-hash"
   | "heads-section"
   | "head-reference"
+  | "unknown-epoch" // sealed with a key this device has not got (yet)
+  | "key-failure" // this device could not read its own keys
   | "unavailable" // the relay would not hand it over
   | "incomplete"; // cut off while it was being applied
 
@@ -88,6 +90,8 @@ export const KEYS = {
   lastProducedAt: "snapshot.lastProducedAt",
   /** Why the last snapshot this device was due to make could not be built: a code. */
   lastProduceError: "snapshot.lastProduceError",
+  /** Uploads in a row that began and did not finish. */
+  uploadFailures: "snapshot.uploadFailures",
   /** Head opIds a bootstrap stored without content, for app/sync's backfill to fetch. */
   deferredContent: "snapshot.deferredContent",
   handled: "snapshot.handled",

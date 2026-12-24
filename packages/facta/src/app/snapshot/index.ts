@@ -1,6 +1,6 @@
 import { maybeBootstrap } from "./bootstrap.ts";
 import { dropStaleRejection } from "./handled.ts";
-import { maybeProduce } from "./produce.ts";
+import { maybeProduce, retryUploads } from "./produce.ts";
 import { finishResync, noteGap } from "./resync.ts";
 import { writeValues } from "./state.ts";
 import { KEYS, type SnapshotDeps } from "./types.ts";
@@ -12,8 +12,11 @@ export interface SnapshotService {
   beforePush(opts?: { readonly forced?: boolean }): Promise<void>;
   /** Before a pull. */
   maybeBootstrap(opts?: { readonly forced?: boolean }): Promise<void>;
-  /** After a pull that succeeded: remembers when, settles a resync, drops a stale warning. */
-  pulled(): Promise<void>;
+  /**
+   * After a pull that succeeded: drops a stale warning, and, when it reached the last page,
+   * remembers when and settles a resync.
+   */
+  pulled(opts: { readonly complete: boolean }): Promise<void>;
   /** After a sync cycle that succeeded. */
   maybeProduce(): Promise<void>;
 }
@@ -22,10 +25,15 @@ export interface SnapshotService {
 export function createSnapshotService(deps: SnapshotDeps): SnapshotService {
   return {
     beforePush: (opts) => noteGap(deps, opts?.forced),
-    maybeBootstrap: (opts) => maybeBootstrap(deps, opts),
-    async pulled() {
-      await finishResync(deps);
-      await writeValues(deps.store, { [KEYS.lastPullAt]: deps.clock.wallMs() });
+    async maybeBootstrap(opts) {
+      if (opts?.forced === true) await retryUploads(deps);
+      await maybeBootstrap(deps, opts);
+    },
+    async pulled({ complete }) {
+      if (complete) {
+        await finishResync(deps);
+        await writeValues(deps.store, { [KEYS.lastPullAt]: deps.clock.wallMs() });
+      }
       await dropStaleRejection(deps);
     },
     maybeProduce: () => maybeProduce(deps),

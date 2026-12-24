@@ -45,6 +45,8 @@ const JITTER_MS = 6 * 3_600_000;
 /** After an upload that failed in passing and was given no wait. */
 const RETRY_MS = 3_600_000;
 const PASSING: ReadonlySet<TransportErrorKind> = new Set(["offline", "rate-limited", "server"]);
+/** Uploads that began and did not finish, in a row, before this device stops sending them. */
+const MAX_UPLOADS = 5;
 
 async function included(deps: SnapshotDeps): Promise<AppliedEnvelope[]> {
   const all: AppliedEnvelope[] = [];
@@ -141,6 +143,7 @@ export async function produceSnapshot(deps: SnapshotDeps, maxBytes = MAX_SNAPSHO
     [KEYS.lastSeen]: { id: snapshotId, headerCount, createdWallMs: decodeHlc(createdHlc).wallMs },
     [KEYS.lastProducedAt]: deps.clock.wallMs(),
     [KEYS.lastProduceError]: null,
+    [KEYS.uploadFailures]: null,
   });
   await markHandled(deps, [snapshotId], "produced");
   deps.log({ event: "snapshot-produced" });
@@ -198,25 +201,49 @@ async function remembered(deps: SnapshotDeps): Promise<LastSeenSnapshot | null> 
   return capped;
 }
 
+const uploadFailures = async (deps: SnapshotDeps): Promise<number> =>
+  (await readValue<number>(deps.store, KEYS.uploadFailures)) ?? 0;
+
+/** `facta sync --resync`: uploads that were given up, or are waiting, are tried again. */
+export async function retryUploads(deps: SnapshotDeps): Promise<void> {
+  if ((await uploadFailures(deps)) === 0) return;
+  await writeValues(deps.store, { [KEYS.uploadFailures]: null, [KEYS.nextProduceAt]: null });
+}
+
+/**
+ * What to remember of a refused or failed upload. A transfer that began and did not finish, and any
+ * refusal that lasts, keep the day `attempt` set and are shown by `facta status`: rebuilding sooner
+ * would not help. A passing failure is tried after an hour, or when the relay says.
+ */
+async function noteUploadError(deps: SnapshotDeps, error: TransportError): Promise<void> {
+  deps.log({ event: "snapshot-skipped", why: error.kind });
+  if (error.interrupted !== undefined) {
+    const failures = (await uploadFailures(deps)) + 1;
+    const why = failures >= MAX_UPLOADS ? "upload-given-up" : "upload-too-slow";
+    return writeValues(deps.store, { [KEYS.uploadFailures]: failures, [KEYS.lastProduceError]: why });
+  }
+  // One upload at a time per group and four in all: a 429 says when to come back.
+  const wait = error.retryAfterMs ?? (PASSING.has(error.kind) ? RETRY_MS : undefined);
+  if (wait !== undefined) {
+    await writeValues(deps.store, { [KEYS.nextProduceAt]: deps.clock.wallMs() + Math.min(wait, DAY_MS) });
+  }
+  if (!PASSING.has(error.kind)) await writeValues(deps.store, { [KEYS.lastProduceError]: error.kind });
+}
+
 async function attempt(deps: SnapshotDeps): Promise<void> {
   const lastSeen = await remembered(deps);
   if (!(await due(deps, lastSeen)) || !(await due(deps, await seenNow(deps, lastSeen)))) {
-    await writeValues(deps.store, { [KEYS.lastProduceError]: null });
+    await writeValues(deps.store, { [KEYS.lastProduceError]: null, [KEYS.uploadFailures]: null });
     return;
   }
   // Set before the work, so a failure does not repeat it at every cycle.
   await writeValues(deps.store, { [KEYS.nextProduceAt]: deps.clock.wallMs() + DAY_MS + jitterMs(deps) });
+  if ((await uploadFailures(deps)) >= MAX_UPLOADS) return;
   try {
     await produceSnapshot(deps);
   } catch (error) {
     if (!(error instanceof TransportError)) throw error;
-    // One upload at a time per group and four in all: a 429 says when to come back.
-    const wait = error.retryAfterMs ?? (PASSING.has(error.kind) ? RETRY_MS : undefined);
-    // Any other refusal (a full quota) keeps the day set above: rebuilding sooner would not help.
-    if (wait !== undefined) {
-      await writeValues(deps.store, { [KEYS.nextProduceAt]: deps.clock.wallMs() + Math.min(wait, DAY_MS) });
-    }
-    deps.log({ event: "snapshot-skipped", why: error.kind });
+    await noteUploadError(deps, error);
   }
 }
 

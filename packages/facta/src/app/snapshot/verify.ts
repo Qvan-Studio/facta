@@ -12,7 +12,7 @@ import {
   type TrustState,
 } from "@qvan-studio/facta-protocol";
 import { compareOrderKey } from "../../core/op/order.ts";
-import type { Crypto, SnapshotListing } from "../../core/ports/index.ts";
+import { CryptoError, type Crypto, type OpenInput, type SnapshotListing } from "../../core/ports/index.ts";
 import { advanceFrontier } from "../../core/sync/frontier.ts";
 import { breathe } from "./state.ts";
 import type { SnapshotRejection, VerifiedSnapshot } from "./types.ts";
@@ -33,6 +33,11 @@ export interface VerifyContext {
 }
 
 type Check = SnapshotRejection | null;
+
+/** This device cannot check the snapshot, which says nothing against it. */
+export interface Deferred {
+  readonly deferred: "unknown-epoch" | "key-failure";
+}
 
 function checkShape({ manifest, headers, structures }: SnapshotBlob, ctx: VerifyContext): Check {
   if (manifest.syncGroupId !== ctx.syncGroupId || headers.some((h) => h.syncGroupId !== ctx.syncGroupId)) {
@@ -99,15 +104,30 @@ async function checkStructures(blob: SnapshotBlob, ctx: VerifyContext): Promise<
   return entries;
 }
 
+/** The section's plaintext, or why it is not to be had. */
+function openHeads(input: OpenInput, ctx: VerifyContext): Uint8Array | SnapshotRejection | Deferred {
+  try {
+    return ctx.crypto.open(input);
+  } catch (error) {
+    // Anything but a CryptoError is this device's key file or file system.
+    if (!(error instanceof CryptoError)) return { deferred: "key-failure" };
+    return error.code === "unknown-epoch" ? { deferred: "unknown-epoch" } : "heads-section";
+  }
+}
+
 /** The heads section: its hash, then what it says, against the included headers. */
-function checkHeads({ manifest, headers, heads }: SnapshotBlob, ctx: VerifyContext): ReadonlySet<string> | SnapshotRejection {
+function checkHeads(
+  { manifest, headers, heads }: SnapshotBlob,
+  ctx: VerifyContext,
+): ReadonlySet<string> | SnapshotRejection | Deferred {
   const sealed = b64uDecode(heads);
   if (sealed === undefined || sealed.length !== manifest.heads.size) return "heads-hash";
   if (ctx.crypto.hash(sealed) !== manifest.heads.sha256) return "heads-hash";
+  const plaintext = openHeads({ opId: manifest.snapshotId, part: "snapshot-heads", blob: sealed }, ctx);
+  if (typeof plaintext === "string" || "deferred" in plaintext) return plaintext;
   let refs: ReturnType<typeof decodeSnapshotHeads>;
   try {
-    const input = { opId: manifest.snapshotId, part: "snapshot-heads" as const, blob: sealed };
-    refs = decodeSnapshotHeads(ctx.crypto.open(input));
+    refs = decodeSnapshotHeads(plaintext);
   } catch {
     return "heads-section";
   }
@@ -119,7 +139,7 @@ function checkHeads({ manifest, headers, heads }: SnapshotBlob, ctx: VerifyConte
 export async function verifySnapshot(
   blob: SnapshotBlob,
   ctx: VerifyContext,
-): Promise<VerifiedSnapshot | { readonly rejected: SnapshotRejection }> {
+): Promise<VerifiedSnapshot | { readonly rejected: SnapshotRejection } | Deferred> {
   const reject = (rejected: SnapshotRejection) => ({ rejected });
   const shape = checkShape(blob, ctx);
   if (shape !== null) return reject(shape);
@@ -132,5 +152,6 @@ export async function verifySnapshot(
   const entries = await checkStructures(blob, ctx);
   if (entries === null) return reject("structure-hash");
   const heads = checkHeads(blob, ctx);
-  return typeof heads === "string" ? reject(heads) : { manifest: blob.manifest, entries, heads };
+  if (typeof heads === "string") return reject(heads);
+  return "deferred" in heads ? heads : { manifest: blob.manifest, entries, heads };
 }

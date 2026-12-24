@@ -14,12 +14,17 @@ import { checkListing, verifySnapshot, type VerifyContext } from "./verify.ts";
  * Whether to take a snapshot before a pull, and taking it: the better listed one, else the other.
  * A snapshot only saves work, so a relay that will not hand it over never stops the sync: what is
  * unfinished is tried again on later cycles. A listed id is given up after `MAX_ATTEMPTS` failed
- * downloads without progress; being offline or rate limited is not one, nor is a failed listing.
+ * downloads without progress. A transfer that began and did not finish is one; a relay that cannot
+ * be reached and a rate limit are not, nor is a failed listing. A snapshot this device cannot check
+ * is not rejected: a local key failure never counts, and an epoch that has not arrived counts like a
+ * failed download, so the tail pull has several cycles to bring its key.
  */
 
 const MAX_ATTEMPTS = 5;
-/** Failures that say nothing about the snapshot. */
+/** Failures that say nothing about the snapshot, unless a transfer of it had begun. */
 const NOT_ITS_FAULT: ReadonlySet<TransportErrorKind> = new Set(["offline", "rate-limited"]);
+
+const countsAgainst = (error: TransportError): boolean => error.interrupted !== undefined || !NOT_ITS_FAULT.has(error.kind);
 
 async function contextOf(deps: SnapshotDeps, recoveryKey: string): Promise<VerifyContext> {
   const { trust } = reduceGroup(await deps.store.ops.groupOps(), recoveryKey);
@@ -34,7 +39,14 @@ async function contextOf(deps: SnapshotDeps, recoveryKey: string): Promise<Verif
   };
 }
 
-type Found = VerifiedSnapshot | { readonly rejected: SnapshotRejection } | { readonly unavailable: TransportErrorKind };
+/** Not taken and not rejected: tried again on a later cycle. */
+interface Missed {
+  readonly missed: SnapshotRejection;
+  /** Against the listed id's attempts. */
+  readonly counts: boolean;
+}
+
+type Found = VerifiedSnapshot | { readonly rejected: SnapshotRejection } | Missed;
 
 /** The listing is checked first: nothing that it already rules out is downloaded. */
 async function download(deps: SnapshotDeps, listing: SnapshotListing, ctx: VerifyContext): Promise<Found> {
@@ -44,7 +56,7 @@ async function download(deps: SnapshotDeps, listing: SnapshotListing, ctx: Verif
   try {
     bytes = await deps.transport.getSnapshot(listing.id);
   } catch (error) {
-    if (error instanceof TransportError) return { unavailable: error.kind };
+    if (error instanceof TransportError) return { missed: "unavailable", counts: countsAgainst(error) };
     throw error;
   }
   let blob: ReturnType<typeof decodeSnapshot>;
@@ -53,11 +65,13 @@ async function download(deps: SnapshotDeps, listing: SnapshotListing, ctx: Verif
   } catch {
     return { rejected: "schema" };
   }
-  return verifySnapshot(blob, ctx);
+  const checked = await verifySnapshot(blob, ctx);
+  if (!("deferred" in checked)) return checked;
+  return { missed: checked.deferred, counts: checked.deferred === "unknown-epoch" };
 }
 
 interface Failure {
-  readonly why: "unavailable" | "incomplete";
+  readonly why: SnapshotRejection;
   /** The listed ids that failed in a way that counts against them; none counts no attempt. */
   readonly counted: readonly string[];
   /** The listed id the warning is about; null when the listing failed. */
@@ -80,7 +94,7 @@ async function apply(deps: SnapshotDeps, run: PendingBootstrap, id: string, foun
   const { stored, error } = await applySnapshot(deps, found);
   if (error !== undefined) {
     if (!(error instanceof TransportError)) throw error;
-    const counted = NOT_ITS_FAULT.has(error.kind) ? [] : [id];
+    const counted = countsAgainst(error) ? [id] : [];
     return later(deps, run, { why: "incomplete", counted, id, progressed: stored > 0 });
   }
   const { snapshotId, headerCount, createdHlc } = found.manifest;
@@ -98,10 +112,10 @@ async function apply(deps: SnapshotDeps, run: PendingBootstrap, id: string, foun
 /** The first listed one that verifies is applied; with none, the tail pull brings everything. */
 async function take(deps: SnapshotDeps, run: PendingBootstrap, listed: readonly SnapshotListing[], recoveryKey: string) {
   const ctx = await contextOf(deps, recoveryKey);
-  const failed: { readonly id: string; readonly kind: TransportErrorKind }[] = [];
+  const failed: (Missed & { readonly id: string })[] = [];
   for (const listing of chooseSnapshot(listed)) {
     const found = await download(deps, listing, ctx);
-    if ("unavailable" in found) failed.push({ id: listing.id, kind: found.unavailable });
+    if ("missed" in found) failed.push({ id: listing.id, ...found });
     else if ("rejected" in found) {
       await markHandled(deps, [listing.id], found.rejected);
       await noteRejection(deps, found.rejected, listing.id);
@@ -109,8 +123,8 @@ async function take(deps: SnapshotDeps, run: PendingBootstrap, listed: readonly 
   }
   const [first] = failed;
   if (first !== undefined) {
-    const counted = failed.filter(({ kind }) => !NOT_ITS_FAULT.has(kind)).map(({ id }) => id);
-    return later(deps, run, { why: "unavailable", counted, id: first.id });
+    const counted = failed.filter(({ counts }) => counts).map(({ id }) => id);
+    return later(deps, run, { why: first.missed, counted, id: first.id });
   }
   if (listed.length === 0) await dropListingRejection(deps);
   await writeValues(deps.store, { [KEYS.applying]: null });
