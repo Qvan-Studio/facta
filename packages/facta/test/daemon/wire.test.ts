@@ -1,14 +1,21 @@
-import { access, mkdtemp, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { createNobleCrypto } from "../../src/adapters/crypto-noble/index.ts";
 import { createFakeEmbedder } from "../../src/adapters/embedder-fake/fake-embedder.ts";
+import { createMemoryStore } from "../../src/adapters/memory/index.ts";
+import { draftSyncIdentity } from "../../src/app/sync-identity.ts";
+import { encodeHlc } from "../../src/core/hlc.ts";
 import { wireDaemon, type DaemonRuntime } from "../../src/daemon/wire.ts";
 import { FactaConfigSchema } from "../../src/home/config.ts";
+import type { Logger } from "../../src/daemon/log.ts";
+import { loadOrCreateDeviceIdentity } from "../../src/home/identity.ts";
 import { factaPaths } from "../../src/home/paths.ts";
 import { ensurePrivateDir } from "../../src/home/secure-fs.ts";
+import { FakeClock } from "../support/fake-clock.ts";
 
-const silent = { debug() {}, info() {}, warn() {}, error() {}, child() { return silent; } };
+const silent: Logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return silent; } };
 
 describe("wireDaemon", () => {
   const homes: string[] = [];
@@ -18,15 +25,20 @@ describe("wireDaemon", () => {
     await Promise.all(homes.splice(0).map((h) => rm(h, { recursive: true, force: true })));
   });
 
-  async function wire(home?: string): Promise<{ runtime: DaemonRuntime; home: string }> {
-    const dir = home ?? (await mkdtemp(join(tmpdir(), "f-")));
-    if (home === undefined) homes.push(dir);
+  const newHome = async (): Promise<string> => {
+    const dir = await mkdtemp(join(tmpdir(), "f-"));
+    homes.push(dir);
+    return dir;
+  };
+
+  async function wire(home?: string, log = silent): Promise<{ runtime: DaemonRuntime; home: string }> {
+    const dir = home ?? (await newHome());
     const paths = factaPaths({ FACTA_HOME: dir });
     await ensurePrivateDir(paths.home);
     const runtime = await wireDaemon({
       paths,
       config: FactaConfigSchema.parse({}),
-      log: silent,
+      log,
       overrides: { embedder: createFakeEmbedder() },
     });
     runtimes.push(runtime);
@@ -74,5 +86,34 @@ describe("wireDaemon", () => {
     expect(second.runtime.deps.device.deviceId).toBe(id);
     expect(second.runtime.deps.clock.last().wallMs).toBeGreaterThanOrEqual(lastBefore.wallMs);
     expect(second.runtime.deps.clock.last().wallMs).toBeGreaterThan(0);
+  });
+
+  /** A home whose key file has sync keys but whose database never got the bootstrap ops. */
+  async function interruptedBootstrap(): Promise<string> {
+    const home = await newHome();
+    const device = await loadOrCreateDeviceIdentity(factaPaths({ FACTA_HOME: home }));
+    const crypto = createNobleCrypto({ factaHome: home });
+    const clock = new FakeClock(Date.now());
+    await draftSyncIdentity({ crypto, store: createMemoryStore(), clock, device }, { deviceName: "d" }).commit();
+    return home;
+  }
+
+  it("re-appends the bootstrap ops on start and seeds the clock after them", async () => {
+    const { runtime } = await wire(await interruptedBootstrap());
+    const ops = await runtime.deps.store.ops.groupOps();
+    expect(ops.map((op) => op.structure.type)).toEqual(["device-add/v1", "key-epoch/v1"]);
+    expect(encodeHlc(runtime.deps.clock.last())).toBe(ops[1]?.hlc);
+  });
+
+  it("starts, and says so in the log, when the sync keys cannot be loaded", async () => {
+    const home = await newHome();
+    const paths = factaPaths({ FACTA_HOME: home });
+    await loadOrCreateDeviceIdentity(paths);
+    const file = JSON.parse(await readFile(paths.deviceKeys, "utf8")) as object;
+    await writeFile(paths.deviceKeys, JSON.stringify({ ...file, epochs: "made up" }));
+    const warned: string[] = [];
+    const { runtime } = await wire(home, { ...silent, warn: (message: string) => void warned.push(message) });
+    expect(runtime.deps.device.deviceId).toHaveLength(43);
+    expect(warned).toEqual(["sync keys unavailable"]);
   });
 });

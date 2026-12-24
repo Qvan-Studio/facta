@@ -1,14 +1,23 @@
-import { homedir } from "node:os";
+import { existsSync } from "node:fs";
+import { homedir, hostname } from "node:os";
+import { createSystemClock } from "../adapters/clock-system/index.ts";
+import { createNobleCrypto, KeyFileError, readKeyFile } from "../adapters/crypto-noble/index.ts";
 import { checkModelFiles, ensureModel } from "../adapters/embedder-onnx/model-files.ts";
+import { createSqliteStore } from "../adapters/sqlite/index.ts";
+import { draftSyncIdentity, repairBootstrapOps, type SyncIdentityDeps } from "../app/sync-identity.ts";
+import { latestHlc } from "../core/hlc.ts";
+import type { Store } from "../core/ports/index.ts";
 import { readDaemonInfo } from "../home/daemon-info.ts";
+import { loadOrCreateDeviceIdentity } from "../home/identity.ts";
 import { factaPaths, type FactaPaths } from "../home/paths.ts";
 import { DaemonHandshakeTimeoutError } from "../ipc/client.ts";
 import { FACTA_VERSION } from "../ipc/version.ts";
 import { openDaemon, within } from "./daemon-probe.ts";
 import { exec } from "./exec.ts";
-import { DaemonRefusedError, type InitContext } from "./init-steps/contract.ts";
+import { DaemonRefusedError, type InitContext, type SyncSetup } from "./init-steps/contract.ts";
 import { installLayout } from "./install/layout.ts";
 import { chooseNode } from "./install/node-path.ts";
+import { terminalPrompt } from "./prompts/terminal.ts";
 import { createServiceFor } from "./service-access.ts";
 
 /*
@@ -19,6 +28,64 @@ import { createServiceFor } from "./service-access.ts";
 const SHUTDOWN_WAIT_MS = 5_000;
 /** How long a started daemon has to report its version (#27). */
 const START_WAIT_MS = 10_000;
+/** Code points: at most 64 UTF-16 code units, the limit of `DeviceAdd.name`. */
+const MAX_DEVICE_NAME = 32;
+
+/** The key file as it is, or null when there is none. Writes nothing. */
+function peekKeys(home: string): ReturnType<typeof readKeyFile> | null {
+  try {
+    return readKeyFile(home);
+  } catch (error) {
+    if (error instanceof KeyFileError && error.code === "missing") return null;
+    throw error;
+  }
+}
+
+async function withStore<T>(paths: FactaPaths, run: (store: Store) => Promise<T>): Promise<T> {
+  const store = await createSqliteStore({ path: paths.db });
+  try {
+    return await run(store);
+  } finally {
+    await store.close();
+  }
+}
+
+/** The adapters of the bootstrap service. The `identity` step has made the key file by now. */
+async function withSyncDeps<T>(paths: FactaPaths, run: (deps: SyncIdentityDeps) => Promise<T>): Promise<T> {
+  const device = await loadOrCreateDeviceIdentity(paths);
+  return withStore(paths, async (store) => {
+    const crypto = createNobleCrypto({ factaHome: paths.home });
+    const clock = createSystemClock({ seed: latestHlc(await store.ops.frontier()) });
+    return run({ crypto, store, clock, device });
+  });
+}
+
+async function syncStatus(paths: FactaPaths): Promise<Awaited<ReturnType<SyncSetup["status"]>>> {
+  const state = peekKeys(paths.home)?.state;
+  if (state === undefined || state.recovery === null) return "none";
+  const ops = state.bootstrap?.ops ?? [];
+  if (ops.length === 0) return "ready";
+  if (!existsSync(paths.db)) return "needs-repair";
+  const stored = await withStore(paths, (store) => Promise.all(ops.map((op) => store.ops.header(op.header.opId))));
+  return stored.every((header) => header !== null) ? "ready" : "needs-repair";
+}
+
+export function createSyncSetup(paths: FactaPaths, deviceName: string = hostname()): SyncSetup {
+  const name = Array.from(deviceName).slice(0, MAX_DEVICE_NAME).join("") || "device";
+  return {
+    status: () => syncStatus(paths),
+    repair: () => withSyncDeps(paths, async (deps) => (await repairBootstrapOps(deps)) === "repaired"),
+    draft: (use) =>
+      withSyncDeps(paths, async (deps) => {
+        const draft = draftSyncIdentity(deps, { deviceName: name });
+        try {
+          return await use(draft);
+        } finally {
+          draft.discard();
+        }
+      }),
+  };
+}
 
 function daemonAccess(paths: FactaPaths): InitContext["daemon"] {
   return {
@@ -88,6 +155,8 @@ export async function createInitContext(
     installService: !noService,
     noService,
     startTimeoutMs: START_WAIT_MS,
+    prompt: terminalPrompt(process.stdin, process.stdout),
+    sync: createSyncSetup(paths),
     ...output,
   };
 }

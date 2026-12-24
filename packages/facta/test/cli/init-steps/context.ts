@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { afterEach } from "vitest";
 import type { Exec, ExecResult } from "../../../src/cli/exec.ts";
 import { INIT_STEPS, type InitContext, type InitStep, type StepPlan } from "../../../src/cli/init-steps/index.ts";
+import { createSyncSetup } from "../../../src/cli/wire.ts";
 import { readCurrent } from "../../../src/cli/install/current-link.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
 import type { ServiceBlocker, ServiceManager, ServiceSpec } from "../../../src/cli/service/index.ts";
@@ -217,6 +218,9 @@ async function makeWorld(options: WorldOptions = {}): Promise<FakeWorld> {
     installService: false,
     noService: false,
     startTimeoutMs: 100,
+    // No terminal: the recovery-phrase step skips unless a test passes its own prompt.
+    prompt: { isInteractive: false, write: () => undefined, ask: () => Promise.reject(new Error("no terminal")) },
+    sync: createSyncSetup(paths, "test laptop"),
     print: (line) => printed.push(line),
     progress: null,
   };

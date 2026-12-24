@@ -9,6 +9,7 @@ import { identity } from "./identity.ts";
 import { launchers } from "./launchers.ts";
 import { model } from "./model.ts";
 import { preflight } from "./preflight.ts";
+import { recoveryPhrase } from "./recovery-phrase.ts";
 import { service } from "./service.ts";
 import { token } from "./token.ts";
 import { version } from "./version.ts";
@@ -22,7 +23,7 @@ export const INIT_STEPS: readonly InitStep[] = [
   home,
   token,
   identity,
-  // #29: recovery-phrase goes here; it extends the key file.
+  recoveryPhrase, // extends the key file that identity creates
   config,
   model,
   version,

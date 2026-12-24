@@ -1,8 +1,10 @@
 import { createOnnxEmbedder } from "../adapters/embedder-onnx/index.ts";
 import { createSystemClock } from "../adapters/clock-system/index.ts";
+import { createNobleCrypto } from "../adapters/crypto-noble/index.ts";
 import { createSqliteStore } from "../adapters/sqlite/index.ts";
 import { createMemoryService, type AppDeps, type MemoryService } from "../app/index.ts";
-import { compareHlc, HLC_ZERO, decodeHlc, type Hlc } from "../core/hlc.ts";
+import { repairBootstrapOps } from "../app/sync-identity.ts";
+import { latestHlc } from "../core/hlc.ts";
 import type { Clock, Embedder, Store } from "../core/ports/index.ts";
 import type { FactaConfig } from "../home/config.ts";
 import { loadOrCreateDeviceIdentity } from "../home/identity.ts";
@@ -47,18 +49,21 @@ export interface WireOptions {
   overrides?: WireOverrides;
 }
 
-function maxHlc(frontier: Readonly<Record<string, string>>): Hlc {
-  return Object.values(frontier).reduce<Hlc>((best, encoded) => {
-    const hlc = decodeHlc(encoded);
-    return compareHlc(hlc, best) > 0 ? hlc : best;
-  }, HLC_ZERO);
-}
-
 async function countMemories(store: Store): Promise<MemoryCounts> {
   const byScope = (await store.memories.scopeCounts())
     .filter(({ live }) => live > 0)
     .map(({ scope, live }) => ({ scope, count: live }));
   return { total: byScope.reduce((sum, { count }) => sum + count, 0), byScope };
+}
+
+/** Sync being broken must not stop local memory: the failure is logged by name only. */
+async function repairSync(factaHome: string, store: Store, log: Logger): Promise<void> {
+  try {
+    const crypto = createNobleCrypto({ factaHome });
+    if ((await repairBootstrapOps({ crypto, store })) === "repaired") log.info("sync bootstrap ops restored");
+  } catch (error) {
+    log.warn("sync keys unavailable", { errName: error instanceof Error ? error.name : "unknown" });
+  }
 }
 
 export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
@@ -72,7 +77,8 @@ export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
       path: paths.db,
       vectorIndex: { fingerprint: embedder.fingerprint, dimensions: embedder.dimensions },
     }));
-  const clock = overrides.clock ?? createSystemClock({ seed: maxHlc(await store.ops.frontier()) });
+  await repairSync(paths.home, store, opts.log); // before the clock is seeded from the op log
+  const clock = overrides.clock ?? createSystemClock({ seed: latestHlc(await store.ops.frontier()) });
   const deps: AppDeps = { store, embedder, clock, device };
   opts.log.info("daemon wired", { fingerprint: embedder.fingerprint });
   return {
