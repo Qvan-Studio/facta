@@ -16,7 +16,7 @@ function frozenCopy<T>(value: T): T {
   return value;
 }
 
-function nextHlc(deps: AppDeps): Hlc {
+function nextHlc(deps: Pick<AppDeps, "clock">): Hlc {
   try {
     return deps.clock.now();
   } catch (error) {
@@ -29,7 +29,7 @@ function nextHlc(deps: AppDeps): Hlc {
  * The only place ops are constructed. Ops stay unsealed and unsigned locally; #32 seals them at
  * first push. A new memory's id is the opId of its Remember or Revise. Returns a deep-frozen copy.
  */
-export function buildOp<S extends Structure>(deps: AppDeps, structure: S, content: MemoryContent | null): Op<S> {
+export function buildOp<S extends Structure>(deps: Pick<AppDeps, "clock" | "device">, structure: S, content: MemoryContent | null): Op<S> {
   const hlc = nextHlc(deps);
   const opId = newUuidV7(hlc.wallMs, deps.clock.randomBytes(UUID_RANDOM_BYTES));
   return frozenCopy({ opId, hlc: encodeHlc(hlc), deviceId: deps.device.deviceId, structure, content });
