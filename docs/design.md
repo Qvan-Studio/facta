@@ -263,12 +263,28 @@ however many agent tools are open.
   - `init` changes Claude Code's MCP servers only through `claude mcp`. To see what is registered
     it reads Claude Code's state file (`~/.claude.json`, or under `CLAUDE_CONFIG_DIR`), because
     `claude mcp get` can start the server, and with it the daemon, before the user confirmed.
+  - The service sets `FACTA_HOME` (the Windows task runs the `.cmd` launcher, whose entry finds it
+    in `install.json`). There is one service per user and it belongs to one home: a definition
+    naming another counts as not installed, and `init` leaves it alone. `launchd`'s domain and the
+    `systemd` user manager do not follow `HOME`, so no command runs before this home's definition
+    has been found, and a job or unit that is loaded with no definition here is left alone too.
+  - The Windows task runs `facta daemon --detach`, because a logon task that keeps a console
+    program running keeps its window open. Without a user service manager (containers, WSL
+    without systemd, a Mac with no GUI session) `init` says so and goes on. Lingering is never
+    enabled.
   - Upgrades (`facta upgrade`, or `init` from a newer version) install the new version, switch
-    `current`, and restart the daemon through the service manager (`launchctl kickstart`,
-    `systemctl --user restart`, `schtasks`). Nothing spawns a competing daemon.
+    `current`, set up the agents and the service again, and restart the daemon through the service
+    manager (`launchctl kickstart`, `systemctl --user restart`, `schtasks`). Nothing spawns a
+    competing daemon. When the new daemon does not report its version within 10 seconds, `current`
+    goes back, the agents and the service are set up again with the old version's Node, and the
+    command exits 1 with the log path. Without a service the old daemon is only asked to stop, so
+    there is nothing to wait for and no rollback. `facta upgrade` run from the installed copy runs
+    the latest package with `npx`, and an older package refuses to downgrade without `--force`.
   - `init` asks a daemon of another version to stop, also when it is slow to answer, and never
     kills it.
-  - If no service is installed or it is down, the shim starts the daemon itself under a lock file
+  - With a service installed for this home, the shim asks the service manager to start the daemon
+    and never spawns one of its own.
+  - If no service is installed, the shim starts the daemon itself under a lock file
     and waits up to 5 seconds, then fails with a clear message. The daemon must outlive the shim:
     on macOS and Linux it gets its own session; on Windows, where agent tools end the shim's whole
     process tree, the shim runs `facta daemon --detach`, which starts the daemon in a second

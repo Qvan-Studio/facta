@@ -14,8 +14,13 @@ npx @qvan-studio/facta init
 
 It needs Node 24.12.0 or newer, and runs on macOS on Apple silicon, Linux x64 and arm64, and
 Windows x64. It lists what it will change and asks once. `--yes` skips the question, and is
-required when there is no terminal. `--no-service` is accepted; no system service is installed
-yet, so the MCP server starts the daemon when it needs it.
+required when there is no terminal.
+
+`init` also installs a service that runs the daemon when you log in, and starts it: a LaunchAgent
+on macOS, a `systemd --user` unit on Linux, a logon Scheduled Task on Windows. It needs no
+administrator rights. `--no-service` leaves it out, and then the MCP server starts the daemon when
+it needs it; the same happens where there is no user service manager. There is one service per
+user: a second Facta home does not take it over.
 
 `init` downloads the embedding model (about 111 MB). After that, Facta works with no network.
 
@@ -27,6 +32,9 @@ What it changes:
 | `~/.claude/settings.json` | Three hooks: `SessionStart`, `UserPromptSubmit`, `SessionEnd`. Your other settings and hooks stay. Needs Claude Code 2.1.139 or newer |
 | Claude Code's MCP servers | The server `facta` in user scope, added with `claude mcp add` |
 | `~/.codex/config.toml` | The `[mcp_servers.facta]` table |
+| macOS: `~/Library/LaunchAgents/io.github.qvan-studio.facta.plist` | The service, unless `--no-service` |
+| Linux: `~/.config/systemd/user/facta.service` (or under `$XDG_CONFIG_HOME`) | The same, enabled with `systemctl --user` |
+| Windows: the Scheduled Task `\Facta\Daemon` | The same; its XML is in `~/.facta/service/` |
 
 `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are respected. An agent that is not installed is skipped,
 and `init` prints what to run or paste for it. Before its first change to `settings.json` or
@@ -65,6 +73,18 @@ expanded.
 - Command: the Node binary that `facta status` shows under `node`.
 - Arguments: `<home>/current/node_modules/@qvan-studio/facta/bin/facta.js`, `mcp`, `--agent`,
   and `cursor` or `opencode`. `<home>` is the full path of `~/.facta` (or of `$FACTA_HOME`).
+
+## Upgrade
+
+```
+npx @qvan-studio/facta@latest upgrade
+```
+
+It installs the new version beside the old one, switches `current`, sets up the agents and the
+service again and restarts the daemon. If the new daemon does not start within 10 seconds, the old
+version comes back and the command prints where the log is; this check needs the service. An older
+package refuses to replace a newer one unless you pass `--force`. Running `init` from a newer
+package does the same.
 
 ## `@qvan-studio/facta/eval` (unstable)
 
