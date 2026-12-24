@@ -16,6 +16,8 @@ export interface PackageSource {
   readonly sourceKind: "nested" | "hoisted";
   /** Package directories to copy, relative to `baseDir`; none lies inside another. */
   readonly directories: readonly string[];
+  /** Every package Facta needs, relative to `baseDir`, including those inside another. */
+  readonly packages: readonly string[];
 }
 
 export class InstallSourceError extends Error {
@@ -152,5 +154,6 @@ export async function findPackageSource(entryPath: string): Promise<PackageSourc
     version,
     sourceKind: direct.every((dir) => isInside(root.dir, dir)) ? "nested" : "hoisted",
     directories: outermost.map((dir) => relative(baseDir, dir)),
+    packages: all.map((dir) => relative(baseDir, dir)),
   };
 }

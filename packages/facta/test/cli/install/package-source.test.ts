@@ -92,6 +92,24 @@ describe("findPackageSource", () => {
     expect(await listed(root)).toEqual(["node_modules/@qvan-studio/facta", "node_modules/a", "node_modules/transformers"]);
   });
 
+  it("lists every needed package, also those inside another", async () => {
+    const facta = "node_modules/@qvan-studio/facta";
+    const root = await tree({
+      ...factaPkg({ dependencies: { transformers: "1" } }),
+      ...pkg(`${facta}/node_modules/transformers`, { dependencies: { "onnxruntime-web": "1", a: "1" } }),
+      ...pkg(`${facta}/node_modules/onnxruntime-web`, { dependencies: { "only-web": "1" } }),
+      ...pkg(`${facta}/node_modules/only-web`),
+      ...pkg(`${facta}/node_modules/a`),
+    });
+    const found = await source(root);
+    expect(found.packages.map((dir) => dir.replaceAll("\\", "/")).sort()).toEqual([
+      facta,
+      `${facta}/node_modules/a`,
+      `${facta}/node_modules/transformers`,
+    ]);
+    expect(await listed(root)).toEqual([facta]);
+  });
+
   it("names a missing required dependency and who needs it", async () => {
     const root = await tree({ ...factaPkg({ dependencies: { a: "1" } }), ...pkg("node_modules/a", { dependencies: { gone: "1" } }) });
     const failed = source(root);
