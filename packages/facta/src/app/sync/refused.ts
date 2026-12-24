@@ -7,14 +7,16 @@ import type { SyncDeps } from "./types.ts";
  * removal, but the relay usually says it first, with a 401 and nothing else.
  */
 
+const RESTORE = 'To use it in the group again, run "facta recovery restore" with your recovery phrase.';
 const BY_LOG =
-  "This device was removed from the sync group. Nothing is sent or received any more; the memories already here stay.";
+  "This device was removed from the sync group. Nothing is sent or received any more; the memories already here stay. " +
+  RESTORE;
 const BY_RELAY =
   "The relay refuses this device: it was probably removed from the sync group. Automatic sync has stopped; " +
-  '"facta sync" tries again. The memories already here stay.';
+  `"facta sync" tries again. The memories already here stay. ${RESTORE}`;
 const UNKNOWN =
   'The relay does not know this device. If "facta join" was cut short, run "facta pair" on the other device and ' +
-  '"facta join" here again.';
+  '"facta join" here again. If "facta recovery restore" was cut short, run it again.';
 
 /** The relay does not accept this device's key. A TransportError of kind "unauthorized", so its text is shown. */
 export class DeviceRefusedError extends TransportError {

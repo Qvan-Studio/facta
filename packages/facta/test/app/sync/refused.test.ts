@@ -9,13 +9,15 @@ import { useWorld, write } from "./world.ts";
 /* What a device sees once it has been removed: one clear answer, and nothing more sent. */
 
 const BY_LOG =
-  "This device was removed from the sync group. Nothing is sent or received any more; the memories already here stay.";
+  "This device was removed from the sync group. Nothing is sent or received any more; the memories already here stay. " +
+  'To use it in the group again, run "facta recovery restore" with your recovery phrase.';
 const BY_RELAY =
   "The relay refuses this device: it was probably removed from the sync group. Automatic sync has stopped; " +
-  '"facta sync" tries again. The memories already here stay.';
+  '"facta sync" tries again. The memories already here stay. To use it in the group again, run "facta recovery ' +
+  'restore" with your recovery phrase.';
 const UNKNOWN =
   'The relay does not know this device. If "facta join" was cut short, run "facta pair" on the other device and ' +
-  '"facta join" here again.';
+  '"facta join" here again. If "facta recovery restore" was cut short, run it again.';
 
 const refusal = () => new TransportError("unauthorized", "made up refusal", 401);
 

@@ -22,7 +22,7 @@ const DOES_NOT_COUNT =
 const UNKNOWN =
   "Facta could not read the key file to see whether the sync keys were created. " +
   'Keep the recovery phrase you wrote down unless "facta init" shows you a new one.';
-const JOIN = 'To add this device to an existing group, run "facta pair" on a device in the group, then "facta join <code>" here.';
+const JOIN = 'To add this device to an existing group, run "facta pair" on a device in the group, then "facta join <code>" here, or run "facta recovery restore" with your recovery phrase.';
 
 async function plan({ sync, prompt }: InitContext): Promise<StepPlan> {
   const status = await sync.status();

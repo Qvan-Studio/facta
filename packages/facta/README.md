@@ -135,6 +135,9 @@ facta pair                                     # on a device of the group
 facta join <code> --relay <url>                # on the new device; facta pair prints this line
 facta device list                              # name, short id, when and by whom it was added
 facta device remove <name|id-prefix> [--yes]   # take a device out of the group
+facta device reset [--force]                   # a new id for a device whose clock ran ahead
+facta recovery restore [--relay <url>] [--group <id>]   # back into the group with the phrase
+facta recovery rotate                          # a new recovery phrase
 ```
 
 A snapshot only saves work: the push goes first, when it cannot be downloaded or applied the sync
@@ -178,6 +181,32 @@ pulled stays readable on it. A device that has not synced since may still write 
 until it does. It exits 1 when the relay does not know yet: run `facta sync`, and until then the
 removed device can still sync. A device cannot remove itself. The removed one is told at its next
 sync and stops syncing on its own; its memories stay on it.
+
+### Lost or stolen device
+
+- **A device is lost or stolen.** Run `facta device remove` on a device you still have. If the
+  recovery phrase may have been seen too, run `facta recovery rotate` as well.
+- **Every device is lost.** Install on a new one, run `facta init` without setting up sync, then
+  `facta recovery restore --relay <url>`. It asks for the phrase, gets the memories back and asks
+  whether to remove the old devices. `--group` picks one when the phrase opens several. A removed
+  device comes back the same way.
+- **The phrase may have been seen.** `facta recovery rotate` shows a new one and asks for three of
+  its words. The old one no longer adds devices. Whoever has it and a copy of the relay's data can
+  still read what was written before.
+- **Writes are blocked because the clock was wrong.** `facta device reset` gives the device a new
+  id; its memories stay. `--force` does it when the clock is fine.
+
+`restore` and `rotate` only run in a terminal: the phrase is typed or shown there and nowhere else.
+`reset`, `restore` and `rotate` stop a running daemon while they work and start it again. All four
+exit 0 when done, 1 when they failed or refused and 2 on wrong usage.
+
+If one of them is killed or loses the network:
+
+- `reset`: run it again. Sync is refused until it has finished.
+- `restore`: run it again. If it says the device is already in the group, run `facta sync`.
+- `rotate`: if it did not say that the new phrase is in force, keep both phrases and run
+  `facta sync`; then `rotate` again if you want to be sure which one counts.
+- `remove`: run `facta sync`, or remove it again if `facta device list` still shows it.
 
 `init --relay` needs sync keys, which `init` makes in a terminal. It saves the URL and registers
 this device's sync group, without asking for the recovery phrase. If the registration fails, run it
