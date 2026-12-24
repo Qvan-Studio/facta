@@ -629,8 +629,9 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   a structure part can never be removed.
 - **Snapshots.** A trusted device uploads only its own (`producerDeviceId` is the request signer).
   The relay checks the ids, keeps the two newest by upload order and verifies neither the signature
-  nor the Merkle root. An upload counts against the quota, net of the snapshot it replaces, and
-  has no reserve. Because the cap is large, the relay reads the body only when the request names a
+  nor the Merkle root. The stored manifest is at most 64 KiB of JSON and 8 levels deep, because
+  every listing sends it whole. An upload counts against the quota, blob and stored manifest, net of
+  the snapshot it replaces, and has no reserve. Because the cap is large, the relay reads the body only when the request names a
   key of the group; the signature is still checked afterwards.
 - **Recovery lookup.** Signed by a recovery key; the answer is the ids of the groups that have it as
   their current recovery key. Any other signer gets the same 401 as every authentication failure.

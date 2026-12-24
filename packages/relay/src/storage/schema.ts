@@ -5,7 +5,7 @@ import { openDriver, transaction, type SqliteDriver } from "./driver.ts";
 
 const DATABASE_FILE = "relay.db";
 
-/* bytes_used counts stored header JSON and present body files. Headers are append-only, and a
+/* bytes_used counts stored header JSON, present body files, and snapshot files with their manifests. Headers are append-only, and a
  * structure part can never be removed or marked gone, whatever the code above this does. */
 const INITIAL = `
   CREATE TABLE groups (

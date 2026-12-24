@@ -66,8 +66,9 @@ headers over:
 The `key-epoch`'s own structure body is not covered: on a full group it waits until content is
 deleted. Creating a group does not use the reserve.
 
-A group keeps the two newest snapshots, each at most `--max-snapshot-bytes`. An upload is checked
-against the quota net of the snapshot it replaces. The relay holds a whole snapshot in memory while
+A group keeps the two newest snapshots, each at most `--max-snapshot-bytes`. The manifest inside is
+stored a second time for listings: at most 64 KiB of JSON (413) and 8 objects and arrays deep (400).
+An upload, blob and stored manifest, is checked against the quota net of the snapshot it replaces. The relay holds a whole snapshot in memory while
 it takes it, and, like any request, the upload has 60 seconds to arrive.
 
 The pairing mailbox takes, per client address, 10 new mailboxes and 120 slot requests a minute.

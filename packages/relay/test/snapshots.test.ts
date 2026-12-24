@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { b64uDecode, LatestSnapshotsResponseSchema, toHex } from "@qvan-studio/facta-protocol";
 import { describe, expect, it } from "vitest";
 import { testKey } from "./helpers/signer.ts";
-import { putSnapshot, snapshotBlob, snapshotId, snapshotPath } from "./helpers/snapshot.ts";
+import { manifestBytes, putSnapshot, snapshotBlob, snapshotId, snapshotPath } from "./helpers/snapshot.ts";
 import { createGroup, errorCode, startTestRelay, type Reply, type TestGroup, type TestRelay } from "./helpers/test-relay.ts";
 
 async function setup(config: Parameters<typeof startTestRelay>[0] = {}) {
@@ -57,7 +57,8 @@ describe("snapshot upload and download", () => {
     expect((await latest(relay, group)).map((s) => s.id)).toEqual([snapshotId(5), snapshotId(1)]);
     expect((await readdir(groupDir(relay, group))).sort()).toEqual([`${snapshotId(1)}.blob`, `${snapshotId(5)}.blob`]);
     expect(outcome(await relay.send(group.device, "GET", snapshotPath(group, 9)))).toEqual([404, "not-found"]);
-    const kept = [1, 5].reduce((sum, n) => sum + snapshotBlob({ group, n }).length, 0);
+    const stored = (blob: Uint8Array) => blob.length + manifestBytes(blob);
+    const kept = [1, 5].reduce((sum, n) => sum + stored(snapshotBlob({ group, n })), 0);
     // The sealed bundle's length does not depend on its random nonce and key.
     expect(bytesUsed(relay)).toBe(before + kept);
   });
@@ -153,7 +154,8 @@ describe("snapshots and the storage quota", () => {
   it("answers 429 over the quota, counting the snapshot the upload replaces", async () => {
     const bundle = new Uint8Array(3_000);
     const { relay, group } = await setup();
-    const size = snapshotBlob({ group, n: 1, bundle }).length;
+    const blob = snapshotBlob({ group, n: 1, bundle });
+    const size = blob.length + manifestBytes(blob);
     const config = { maxGroupBytes: bytesUsed(relay) + 2 * size + 100 };
     await relay.relay.close();
     const small = await startTestRelay(config, relay.dataDir);

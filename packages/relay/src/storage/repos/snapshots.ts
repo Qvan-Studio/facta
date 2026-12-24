@@ -39,6 +39,21 @@ export function listSnapshots(db: SqliteDriver, group: string): SnapshotRow[] {
   return db.all<SnapshotRow>(`SELECT ${COLUMNS} FROM snapshots WHERE sync_group_id = ? ORDER BY uploaded_seq DESC`, group);
 }
 
+export interface SnapshotSize {
+  readonly id: string;
+  /** What it counts against the quota: the blob and the stored manifest. */
+  readonly bytes: number;
+}
+
+/** The newest upload first, without the manifests: quota checks and eviction need no more. */
+export function listSnapshotSizes(db: SqliteDriver, group: string): SnapshotSize[] {
+  return db.all<SnapshotSize>(
+    `SELECT snapshot_id AS id, blob_size + length(CAST(manifest_json AS BLOB)) AS bytes
+     FROM snapshots WHERE sync_group_id = ? ORDER BY uploaded_seq DESC`,
+    group,
+  );
+}
+
 export function deleteSnapshot(db: SqliteDriver, { group, id }: SnapshotName): void {
   db.run("DELETE FROM snapshots WHERE sync_group_id = ? AND snapshot_id = ?", group, id);
 }
