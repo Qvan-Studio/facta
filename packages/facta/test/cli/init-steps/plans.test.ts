@@ -16,6 +16,7 @@ describe("the init steps", () => {
       "version",
       "launchers",
       "current",
+      "service",
       "daemon-refresh",
       "claude-code",
       "codex",

@@ -9,6 +9,7 @@ import { identity } from "./identity.ts";
 import { launchers } from "./launchers.ts";
 import { model } from "./model.ts";
 import { preflight } from "./preflight.ts";
+import { service } from "./service.ts";
 import { token } from "./token.ts";
 import { version } from "./version.ts";
 
@@ -27,7 +28,7 @@ export const INIT_STEPS: readonly InitStep[] = [
   version,
   launchers,
   current,
-  // #27: the service step goes here, after `current`.
+  service,
   daemonRefresh,
   claudeCode,
   codex,

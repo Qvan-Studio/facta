@@ -1,10 +1,13 @@
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { afterEach } from "vitest";
 import type { Exec, ExecResult } from "../../../src/cli/exec.ts";
 import { INIT_STEPS, type InitContext, type InitStep, type StepPlan } from "../../../src/cli/init-steps/index.ts";
+import { readCurrent } from "../../../src/cli/install/current-link.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
+import type { ServiceBlocker, ServiceManager, ServiceSpec } from "../../../src/cli/service/index.ts";
 import { factaPaths } from "../../../src/home/paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { ENTRY, factaPkg, pkg, writeTree } from "../install/fake-tree.ts";
@@ -32,6 +35,48 @@ export interface FakeWorld {
     shutdownError: Error | null;
     /** What starting Facta's copy of Node answers. */
     nodeCheck: ExecResult;
+    service: FakeService;
+  };
+}
+
+/** A service manager that "runs" whatever `current` points at when it is started. */
+export interface FakeService {
+  /** Every call that changes something, in order. */
+  readonly calls: string[];
+  installed: boolean;
+  blocker: ServiceBlocker | null;
+  installError: Error | null;
+  /** Versions whose daemon never comes up. */
+  broken: string[];
+  /** The spec of the last `install`. */
+  spec: ServiceSpec | null;
+}
+
+function fakeManager(home: string, fake: FakeWorld["fake"]): ServiceManager {
+  const service = fake.service;
+  const bringUp = async (call: string): Promise<void> => {
+    service.calls.push(call);
+    const current = await readCurrent(installLayout(home));
+    fake.daemonVersion = current === null || service.broken.includes(current) ? null : current;
+  };
+  const same = (spec: ServiceSpec): boolean => isDeepStrictEqual(service.spec, spec);
+  return {
+    kind: "launchd",
+    definitionPath: () => join(home, "made-up.plist"),
+    blocker: () => Promise.resolve(service.blocker),
+    isCurrent: (spec) => Promise.resolve(service.installed && same(spec)),
+    install: (spec) => {
+      if (service.installError !== null) return Promise.reject(service.installError);
+      const changed = !service.installed || !same(spec);
+      if (changed) service.calls.push("install");
+      Object.assign(service, { installed: true, spec });
+      return Promise.resolve({ changed, started: false });
+    },
+    start: () => bringUp("start"),
+    restart: () => bringUp("restart"),
+    stop: () => bringUp("stop"),
+    uninstall: () => bringUp("uninstall"),
+    state: () => Promise.resolve(!service.installed ? "not-installed" : fake.daemonVersion === null ? "stopped" : "running"),
   };
 }
 
@@ -112,6 +157,7 @@ async function makeWorld(options: WorldOptions = {}): Promise<FakeWorld> {
     shutdowns: 0,
     shutdownError: null,
     nodeCheck: ok(`${process.versions.node}\n`),
+    service: { calls: [], installed: false, blocker: null, installError: null, broken: [], spec: null },
   };
   const ctx: InitContext = {
     paths,
@@ -143,6 +189,9 @@ async function makeWorld(options: WorldOptions = {}): Promise<FakeWorld> {
         return Promise.resolve();
       },
     },
+    service: fakeManager(paths.home, fake),
+    installService: false,
+    startTimeoutMs: 100,
     print: (line) => printed.push(line),
     progress: null,
   };

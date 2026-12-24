@@ -1,7 +1,8 @@
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { INIT_STEPS, StepFailure, type InitContext, type InitStep, type StepPlan } from "../init-steps/index.ts";
+import { INIT_STEPS, type InitContext } from "../init-steps/index.ts";
 import { unsupportedPlatformMessage } from "../init-steps/preflight.ts";
+import { applySteps, line, messageOf, planSteps, type Planned } from "../step-runner.ts";
 
 /*
  * `facta init [--yes] [--no-service] [--system-node]`: flags, the platform check, then every step's plan, one
@@ -18,49 +19,29 @@ export interface InitIo {
   readonly confirm: (question: string) => Promise<boolean>;
   readonly createContext: (
     output: Pick<InitContext, "print" | "progress">,
-    options: { readonly systemNode: boolean },
+    options: { readonly systemNode: boolean; readonly noService: boolean },
   ) => Promise<InitContext>;
 }
 
 interface Flags {
   readonly yes: boolean;
   readonly systemNode: boolean;
+  readonly noService: boolean;
 }
-
-/** A step with its plan, or with why its agent cannot be set up. */
-type Planned = { readonly step: InitStep } & ({ readonly plan: StepPlan } | { readonly failure: StepFailure });
-
-const NAME_WIDTH = 15;
-const MARKS = { present: "✓", change: "→", skipped: "-", failed: "✗" } as const;
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
-const line = (mark: keyof typeof MARKS, name: string, detail: string): string =>
-  `${MARKS[mark]} ${name.padEnd(NAME_WIDTH)}${detail}`;
 
 function parseFlags(args: readonly string[]): Flags | { error: string } {
   try {
-    // --no-service is all there is until #27 adds the service.
     const boolean = { type: "boolean" } as const;
     const options = { yes: boolean, "no-service": boolean, "system-node": boolean };
     const { values } = parseArgs({ args: [...args], options, allowPositionals: false, strict: true });
-    return { yes: values.yes === true, systemNode: values["system-node"] === true };
+    return {
+      yes: values.yes === true,
+      systemNode: values["system-node"] === true,
+      noService: values["no-service"] === true,
+    };
   } catch (error) {
     return { error: messageOf(error) };
   }
-}
-
-async function planAll(ctx: InitContext): Promise<Planned[]> {
-  const planned: Planned[] = [];
-  for (const step of INIT_STEPS) {
-    try {
-      planned.push({ step, plan: await step.plan(ctx) });
-    } catch (error) {
-      if (!(error instanceof StepFailure)) throw error;
-      planned.push({ step, failure: error });
-    }
-  }
-  return planned;
 }
 
 /** True when there is nothing to ask about or the user agreed. */
@@ -73,50 +54,18 @@ async function confirmed(planned: readonly Planned[], io: InitIo): Promise<boole
   return io.confirm("Make these changes? [y/N] ");
 }
 
-function reportFailure(name: string, failure: StepFailure, out: InitIo["out"]): void {
-  out(line("failed", name, failure.message));
-  out(`  ${failure.manual}`);
-}
-
-/** Applies one step and prints its line. False when its agent could not be set up. */
-async function runStep(item: Planned, ctx: InitContext, out: InitIo["out"]): Promise<boolean> {
-  const { name } = item.step;
-  if ("failure" in item) {
-    reportFailure(name, item.failure, out);
-    return false;
-  }
-  const { plan } = item;
-  if (plan.state === "change") {
-    try {
-      await item.step.apply(ctx);
-    } catch (error) {
-      if (!(error instanceof StepFailure)) throw new Error(`${name}: ${messageOf(error)}`, { cause: error });
-      reportFailure(name, error, out);
-      return false;
-    }
-  }
-  out(line(plan.state, name, plan.detail));
-  for (const note of plan.notes ?? []) out(`  ${note}`);
-  if (plan.state === "skipped" && !plan.notes?.includes(plan.manual)) out(`  ${plan.manual}`);
-  return true;
-}
-
-async function runSteps({ yes, systemNode }: Flags, io: InitIo): Promise<number> {
+async function runSteps({ yes, systemNode, noService }: Flags, io: InitIo): Promise<number> {
   // An empty text only erases the line.
   const progress = process.stdout.isTTY
     ? (text: string) => void process.stdout.write(`\r\u001b[K${text === "" ? "" : `  ${text}`}`)
     : null;
-  const ctx = await io.createContext({ print: (text) => io.out(`  ${text}`), progress }, { systemNode });
-  const planned = await planAll(ctx);
+  const ctx = await io.createContext({ print: (text) => io.out(`  ${text}`), progress }, { systemNode, noService });
+  const planned = await planSteps(INIT_STEPS, ctx);
   if (!yes && !(await confirmed(planned, io))) {
     io.err("Nothing was changed.");
     return 2;
   }
-  let failed = false;
-  for (const item of planned) {
-    if (!(await runStep(item, ctx, io.out))) failed = true;
-  }
-  return failed ? 1 : 0;
+  return applySteps(planned, ctx, io.out);
 }
 
 export async function runInit(args: readonly string[], io: InitIo): Promise<number> {

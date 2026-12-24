@@ -1,9 +1,10 @@
 import type { FactaPaths } from "../../home/paths.ts";
 import type { Exec } from "../exec.ts";
+import type { ServiceManager } from "../service/types.ts";
 
 /*
  * What an init step is, and everything it may touch. All plans run first, then one prompt, then the
- * applies in step order. #27, #29 and #33 add steps against this.
+ * applies in step order. #29 and #33 add steps against this.
  */
 
 export type StepPlan =
@@ -49,6 +50,12 @@ export interface InitContext {
     version(): Promise<string | null>;
     shutdown(): Promise<void>;
   };
+  /** The user service of this home; null on a platform without a service manager. */
+  readonly service: ServiceManager | null;
+  /** False with `--no-service`: none is installed. An installed one is still restarted. */
+  readonly installService: boolean;
+  /** How long a started or restarted daemon has to report its version. */
+  readonly startTimeoutMs: number;
   /** A line of output about the step that is running. */
   readonly print: (line: string) => void;
   /** Overwrites a progress line, "" erases it; null without a terminal. */
