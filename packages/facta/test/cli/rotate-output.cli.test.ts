@@ -24,14 +24,13 @@ async function rotate(value: Rotation) {
 }
 
 describe("what facta recovery rotate reports", () => {
-  it("says the new phrase is in force only when the relay has the rotation", async () => {
+  it("claims neither phrase when the relay did not say that it has the rotation", async () => {
     const done = await rotate({ inForce: false, notSent: "made up outage" });
 
     expect(done.exit).toBe(1);
     expect(done.out).toEqual([]);
     expect(done.err).toEqual([
-      "The relay does not know yet: made up outage. Keep both phrases: the old one counts until " +
-        '"facta sync" has worked, and the new one from then on.',
+      'It is not known which recovery phrase counts now: made up outage. Keep both phrases and run "facta sync".',
     ]);
   });
 

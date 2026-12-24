@@ -103,13 +103,11 @@ async function rotate(io: RecoveryIo): Promise<number> {
   return reported(io, await rotateAt(io.paths, phrase, { control: io.control, say: io.out }));
 }
 
-/** Says the new phrase is in force only once the relay has the rotation. */
+/** Says the new phrase is in force only once the relay has said it has the rotation. */
 function reported(io: RecoveryIo, { inForce, notSent }: Rotation): number {
   if (!inForce) {
-    io.err(
-      `The relay does not know yet: ${notSent}. Keep both phrases: the old one counts until "facta sync" has ` +
-        "worked, and the new one from then on.",
-    );
+    // Only the answer may be missing: the relay can have the rotation and count the new phrase already.
+    io.err(`It is not known which recovery phrase counts now: ${notSent}. Keep both phrases and run "facta sync".`);
     return 1;
   }
   if (notSent !== null) io.err(`The relay does not have all of it yet: ${notSent}. Run "facta sync".`);
