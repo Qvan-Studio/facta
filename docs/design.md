@@ -235,8 +235,10 @@ however many agent tools are open.
 - **Access control.**
   - The shim and CLI talk to the daemon over a Unix domain socket with mode 0600 (macOS, Linux)
     or a named pipe restricted to the current user (Windows). No TCP port is needed for them.
-  - Hooks and the viewer use HTTP on 127.0.0.1 only. Every request needs the per-user token from
-    `~/.facta/token` (mode 0600, created by `init`). The daemon validates `Host` (it must be
+  - Hooks and the viewer use HTTP on 127.0.0.1 only. Hooks and scripts send the per-user token from
+    `~/.facta/token` (mode 0600, created by `init`); the viewer sends its session cookie instead
+    (see [Viewer](#viewer)), and only its page, its files and the launch-code exchange need neither.
+    The daemon validates `Host` (it must be
     `127.0.0.1` or `localhost` with the daemon's port) and `Origin` (absent, or the viewer's own
     origin). This blocks DNS rebinding and cross-site requests.
   - Tests: a request with a foreign `Origin`, a wrong `Host`, or no token is rejected.
@@ -340,14 +342,32 @@ however many agent tools are open.
 
 The daemon serves the viewer. `facta viewer` asks the daemon, over the 0600 socket, for a
 single-use launch code valid for 60 seconds, and opens
-`http://127.0.0.1:<port>/viewer#code=<code>`. The page exchanges the code for an HttpOnly,
-SameSite=Strict session cookie. The per-user token never reaches the browser. The viewer lists
-memories by scope, shows history and blame, and in the paid tier is where approvals are made.
+`http://127.0.0.1:<port>/viewer#code=<code>`; the fragment never reaches a request line or a log.
+It never starts the daemon. The page exchanges the code for an HttpOnly, SameSite=Strict session
+cookie and removes the fragment. The per-user token never reaches the browser. The viewer lists
+memories by scope, searches them, shows history and blame, and pins, unpins and forgets; all else
+is read-only. In the paid tier it is where approvals are made.
+
+- **Sessions** are held in memory only, so a daemon restart ends them. They end after 30 idle
+  minutes or 8 hours, and at most 8 exist. Codes and session ids are held as SHA-256 hashes, and at
+  most 16 codes are outstanding.
+- **The cookie** is `facta_viewer_<port>`. Cookies are not isolated by port, so another local
+  server on 127.0.0.1 can receive it: that is why sessions are short and every POST also needs the
+  `X-Facta-CSRF` header and an `Origin` equal to the address it was sent to.
+- **Cross-site requests** (`Sec-Fetch-Site` `cross-site` or `same-site`) are refused.
+- **Every answer under `/viewer`**, refusals included, has a `default-src 'self'` policy that
+  requires Trusted Types, and forbids framing.
+- **The page** is plain HTML, CSS and ES modules with no framework and no bundler. Memory text is
+  untrusted: it enters the page as text nodes only.
+- **Search** is a POST, so the query is never in a URL, and it records no use: browsing does not
+  change recency.
+- The launch URL, code included, is printed and is an argument of the platform's opener, so another
+  local user who can list processes can see it. It works once and for 60 seconds.
 
 ### Security summary
 
 - Local surfaces are reachable only by the current user: a 0600 socket or named pipe, and a
-  loopback HTTP port guarded by a token plus `Host` and `Origin` checks.
+  loopback HTTP port guarded by a token (or the viewer's session) plus `Host` and `Origin` checks.
   On Windows the pipe uses the default ACL; access is gated by a token proof in the handshake.
 - The relay authenticates every request with a device signature (see
   [Encryption and trust](#encryption-and-trust)).
