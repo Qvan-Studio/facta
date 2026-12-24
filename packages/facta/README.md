@@ -51,6 +51,15 @@ To see what is set up and whether the daemon runs:
 npx @qvan-studio/facta status
 ```
 
+The installed copy answers the same, offline, and `init` ends by printing its full path. It also
+works for a home set with `FACTA_HOME`, without setting the variable:
+
+```
+~/.facta/current/bin/facta status
+```
+
+On Windows it is `<home>\current\bin\facta.cmd`. The command is not on your `PATH`.
+
 `--json` prints the same as one JSON object. `status` never starts the daemon.
 
 ### Facta's own Node

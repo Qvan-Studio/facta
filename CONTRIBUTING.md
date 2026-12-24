@@ -1,6 +1,6 @@
 # Contributing to Facta
 
-Thanks for your interest. Facta is at the design stage: the design is in
+Thanks for your interest. Facta is in development: the design is in
 [docs/design.md](docs/design.md), and code arrives one build step at a time.
 
 ## How to help now

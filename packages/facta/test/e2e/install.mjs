@@ -93,11 +93,19 @@ function shareMemory(home, env) {
   return succeed(process.execPath, [script, "--home", home], { cwd: join(home, "driver"), env: guarded, timeoutMs: SCENARIO_TIMEOUT_MS });
 }
 
+/** The command `init` ends with must work as printed; a custom home reaches it through its own path. */
+async function checkStatus(home, env) {
+  const launcher = join(home, ".facta", "current", "bin", process.platform === "win32" ? "facta.cmd" : "facta");
+  const { stdout } = await succeed(launcher, ["status"], { cwd: home, env });
+  assert.match(stdout, /claude code {2}MCP registered/, "status does not show Claude Code's registration");
+}
+
 /** Installs without the service, checks, installs again and shares a memory offline. */
 async function installAndShare(home, env, tarballs) {
   try {
     await step("facta init", () => init(home, env, tarballs));
     const installed = await step("check what init did", () => checkInstall(home));
+    await step("run the command init ends with", () => checkStatus(home, env));
     const before = snapshot(home, installed);
     await step("facta init again", () => init(home, env, tarballs));
     assert.deepEqual(snapshot(home, installed), before, "the second init changed something");

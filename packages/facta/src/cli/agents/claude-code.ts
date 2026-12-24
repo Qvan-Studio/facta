@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { renderClaudeCodeHooks, type ClaudeCodeHooks } from "../../hook/settings-template.ts";
 import type { Exec } from "../exec.ts";
+import { shellWord } from "../shell-word.ts";
 import { findExecutable } from "./find-executable.ts";
 import { AgentFileError, readJsonObject, readUserFile, renderJson, writeUserFile, type UserFile } from "./json-file.ts";
 
@@ -95,11 +96,6 @@ export async function registerClaudeMcp(options: RegisterClaudeMcpOptions): Prom
   const added = await exec(claude, [...ADD_ARGS, nodePath, ...serverArgs(entry)]);
   if (added.code !== 0) throw new ClaudeCliError("mcp add", added.stderr || added.stdout);
   return current.state === "registered" ? "replaced" : "added";
-}
-
-function shellWord(word: string, platform: NodeJS.Platform): string {
-  if (platform === "win32") return /^[\w.:\\/@+=,-]+$/.test(word) ? word : `"${word}"`;
-  return /^[\w.:/@+=,-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
 }
 
 /** The registration as a line the user can paste. */
