@@ -8,12 +8,13 @@ import { parseArgs } from "node:util";
  *
  *   node bump-version.mjs --from packages/facta --to <new dir>      then `bun pm pack` in <new dir>
  *
- * The protocol package must be its sibling. The copy lies outside the workspace, so its `workspace:`
- * range is replaced; the daemon reports the compiled FACTA_VERSION, so that is bumped too.
+ * The workspace packages it depends on must be its siblings. The copy lies outside the workspace, so
+ * their `workspace:` ranges are replaced; the daemon reports the compiled FACTA_VERSION, so that is
+ * bumped too.
  */
 
 const COPIED = ["bin", "dist", "README.md"];
-const PROTOCOL = "@qvan-studio/facta-protocol";
+const WORKSPACE_PREFIX = "@qvan-studio/facta-";
 
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 
@@ -30,13 +31,21 @@ function bumpCompiled(path, from, to) {
   writeFileSync(path, source.replace(declared, `FACTA_VERSION = "${to}"`));
 }
 
+/** `workspace:` ranges become the version of the sibling: `@qvan-studio/facta-relay` lies in `relay`. */
+function withoutWorkspaceRanges(dependencies, packagesDir) {
+  const pinned = Object.entries(dependencies).map(([name, range]) => {
+    if (!range.startsWith("workspace:")) return [name, range];
+    return [name, json(join(packagesDir, name.slice(WORKSPACE_PREFIX.length), "package.json")).version];
+  });
+  return Object.fromEntries(pinned);
+}
+
 /** Returns the new version. */
 export function makeNewer(from, to) {
   const { devDependencies: _dev, ...manifest } = json(join(from, "package.json"));
   const version = bumpPatch(manifest.version);
   for (const name of COPIED) cpSync(join(from, name), join(to, name), { recursive: true });
-  const protocol = json(join(dirname(resolve(from)), "protocol", "package.json")).version;
-  const dependencies = { ...manifest.dependencies, [PROTOCOL]: protocol };
+  const dependencies = withoutWorkspaceRanges(manifest.dependencies, dirname(resolve(from)));
   writeFileSync(join(to, "package.json"), `${JSON.stringify({ ...manifest, version, dependencies }, null, 2)}\n`);
   bumpCompiled(join(to, "dist", "ipc", "version.js"), manifest.version, version);
   return version;

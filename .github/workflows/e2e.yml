@@ -74,7 +74,7 @@ jobs:
         env:
           PACKAGES_DIR: ${{ runner.temp }}/pkgs
         run: |
-          for package in protocol facta; do
+          for package in protocol relay facta; do
             (cd "packages/$package" && bun pm pack --destination "$PACKAGES_DIR")
           done
 

@@ -35,7 +35,8 @@ const read = (path: string): Promise<string> => readFile(join(scratch, path), "u
 describe("the newer package the upgrade E2E installs", () => {
   async function built(versionModule: string): Promise<void> {
     await put("protocol/package.json", '{"name":"@qvan-studio/facta-protocol","version":"0.0.7"}');
-    const dependencies = { "@qvan-studio/facta-protocol": "workspace:*", zod: "4.0.0" };
+    await put("relay/package.json", '{"name":"@qvan-studio/facta-relay","version":"0.0.8"}');
+    const dependencies = { "@qvan-studio/facta-protocol": "workspace:*", "@qvan-studio/facta-relay": "workspace:*", zod: "4.0.0" };
     await put("facta/package.json", JSON.stringify({ name: "@qvan-studio/facta", version: "0.1.0", dependencies, devDependencies: { x: "1" } }));
     await put("facta/bin/facta.js", "// entry");
     await put("facta/README.md", "made up");
@@ -47,7 +48,10 @@ describe("the newer package the upgrade E2E installs", () => {
     await built('export const FACTA_VERSION = "0.1.0";\n');
     expect(makeNewer(join(scratch, "facta"), join(scratch, "newer"))).toBe("0.1.1");
     const manifest = JSON.parse(await read("newer/package.json")) as Record<string, unknown>;
-    expect(manifest).toMatchObject({ version: "0.1.1", dependencies: { "@qvan-studio/facta-protocol": "0.0.7", zod: "4.0.0" } });
+    expect(manifest).toMatchObject({
+      version: "0.1.1",
+      dependencies: { "@qvan-studio/facta-protocol": "0.0.7", "@qvan-studio/facta-relay": "0.0.8", zod: "4.0.0" },
+    });
     expect(manifest).not.toHaveProperty("devDependencies");
     expect(await read("newer/dist/ipc/version.js")).toBe('export const FACTA_VERSION = "0.1.1";\n');
     expect(await read("newer/bin/facta.js")).toBe("// entry");

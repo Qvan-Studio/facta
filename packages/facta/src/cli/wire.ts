@@ -20,8 +20,8 @@ import { terminalPrompt } from "./prompts/terminal.ts";
 import { createServiceFor } from "./service-access.ts";
 
 /*
- * The CLI's composition root: the only CLI file that reaches an adapter. `commands/init.ts` imports
- * it after the platform check.
+ * The CLI's composition root: the only CLI file that reaches an adapter or the relay.
+ * `commands/init.ts` imports it after the platform check, `commands/relay.ts` for the relay.
  */
 
 const SHUTDOWN_WAIT_MS = 5_000;
@@ -173,4 +173,9 @@ export async function createInitContext(
     sync: createSyncSetup(paths),
     ...output,
   };
+}
+
+/** The relay, for `facta relay`: loaded on demand, so no other command pays for it at startup. */
+export async function loadRelay() {
+  return await import("@qvan-studio/facta-relay");
 }

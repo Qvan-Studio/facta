@@ -52,9 +52,10 @@ export function findNewer(dir) {
 }
 
 /** `facta upgrade` from a newer package: a new daemon under the service, and `current` on it. */
-export async function checkUpgrade(home, env, npx, { newer, protocol }) {
+export async function checkUpgrade(home, env, npx, { newer, dependencies }) {
   const { tarball, version } = findNewer(newer);
-  const args = ["--yes", `--package=${tarball}`, `--package=${protocol}`, "facta", "upgrade"];
+  const packages = [tarball, ...dependencies].map((path) => `--package=${path}`);
+  const args = ["--yes", ...packages, "facta", "upgrade"];
   await succeed(npx, args, { cwd: home, env, timeoutMs: UPGRADE_TIMEOUT_MS });
   await checkRunning(home, env, version);
   const facta = join(home, ".facta");
