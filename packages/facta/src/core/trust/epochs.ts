@@ -9,9 +9,10 @@ import type { TrustState } from "../trust.ts";
 
 export interface KeyEpochView extends OrderKeyed {
   readonly epochId: string;
-  /** Every key that can open the epoch: recipients of any accepted KeyEpoch naming it, plus the
-   *  subject of every accepted DeviceAdd that sorts after its introduction (pairing hands over all
-   *  epochs). Sorted, unique and the same on every view of one epoch. */
+  /** Every key that may be able to open the epoch: recipients of any accepted KeyEpoch naming it,
+   *  plus the subject of every accepted DeviceAdd that sorts after its introduction (pairing hands
+   *  over all epochs). For `needsRekey` only: it does not show that such a device has the key, so it
+   *  is no reason not to wrap it to one. Sorted, unique and the same on every view of one epoch. */
   readonly holders: readonly string[];
 }
 

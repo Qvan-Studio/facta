@@ -21,7 +21,7 @@ export function currentRecovery(ops: readonly Op[], trust: TrustState, given: Re
 }
 
 /** Accepted epochs, in introduction order, each with the recipients of its accepted wraps. */
-function recipientsByEpoch(ops: readonly Op[], trust: TrustState): ReadonlyMap<string, ReadonlySet<string>> {
+export function recipientsByEpoch(ops: readonly Op[], trust: TrustState): ReadonlyMap<string, ReadonlySet<string>> {
   const epochs = new Map<string, Set<string>>();
   for (const { structure } of acceptedInOrder(ops, trust)) {
     if (structure.type !== "key-epoch/v1") continue;
@@ -44,4 +44,12 @@ export function epochsWithoutWrap(ops: readonly Op[], trust: TrustState, recover
 export function epochsDropped(ops: readonly Op[], before: TrustState, after: TrustState): readonly string[] {
   const kept = recipientsByEpoch(ops, after);
   return [...recipientsByEpoch(ops, before).keys()].filter((epochId) => !kept.has(epochId));
+}
+
+/**
+ * What whoever emits a DeviceRemove wraps again: the epochs the removal drops, and those whose wrap
+ * to the current recovery key it takes away while an accepted repair wrap keeps the epoch itself.
+ */
+export function epochsToRewrap(ops: readonly Op[], before: TrustState, after: TrustState): readonly string[] {
+  return [...new Set([...epochsDropped(ops, before, after), ...epochsWithoutWrap(ops, after, after.recoveryKey)])];
 }

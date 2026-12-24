@@ -95,7 +95,8 @@ describe("content a bootstrapping device holds in its pending queue", () => {
     await a.memory.update(CTX, { id: first, text: "Second made-up text", source: "manual" });
     await a.sync.syncOnce();
     await c.sync.syncOnce(); // A's ops are an hour ahead of C's clock: held, with their text
-    expect((await c.store.sync.pending()).map((e) => e.reason.kind)).toEqual(["clock-ahead", "clock-ahead"]);
+    // A's two memory ops, and its wrap of the epoch for C.
+    expect((await c.store.sync.pending()).map((e) => e.reason.kind)).toEqual(["clock-ahead", "clock-ahead", "clock-ahead"]);
     await produce(a);
     c.clock.advance(2 * HOUR_MS);
     const spy = spyOn(c.transport);

@@ -5,7 +5,7 @@ import type { DeviceResetSession } from "../core/ports/crypto.ts";
 import type { Envelope } from "../core/ports/index.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
 import { deviceDirectory, type DeviceEntry } from "../core/trust/directory.ts";
-import { epochsDropped } from "../core/trust/recovery.ts";
+import { epochsToRewrap } from "../core/trust/recovery.ts";
 import type { TrustState } from "../core/trust.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
 import { buildOp } from "./build-op.ts";
@@ -105,17 +105,23 @@ async function resetClock(parts: Parts, deviceId: string, ops: readonly Op[]) {
   return stampingFrom(clock, from);
 }
 
-interface Built {
-  readonly add: Op;
+interface Sealed {
+  readonly op: Op;
   readonly envelope: Envelope;
-  readonly rest: readonly Op[];
+}
+
+interface Built {
+  readonly add: Sealed;
+  /** Sealed now too, with the epoch the group already holds. */
+  readonly remove: Sealed;
+  readonly epochs: readonly Op[];
 }
 
 /** Wraps again what removing the old id would drop, then the new epoch, which has to come last. */
 function epochStructures(parts: Parts, group: Group, after: readonly Op[], epochId: string): readonly KeyEpochStructure[] {
   const trust = reduceGroup(after, group.genesisKey).trust;
   const held = new Set(parts.crypto.epochIds());
-  const dropped = epochsDropped(after, group.trust, trust).filter((id) => held.has(id));
+  const dropped = epochsToRewrap(after, group.trust, trust).filter((id) => held.has(id));
   return [...dropped, epochId].map((id) => keyEpochStructure(parts, after, id));
 }
 
@@ -132,7 +138,8 @@ async function build(parts: Parts, group: Group, session: DeviceResetSession, ep
   for (const structure of epochStructures(parts, group, [...group.ops, add, remove], epochId)) {
     epochs.push(await buildTrustOp(deps, structure));
   }
-  return { add, envelope, rest: [remove, ...epochs] };
+  const removal = sealWith(crypto, group.syncGroupId, remove, (unsigned) => crypto.signHeader(unsigned));
+  return { add: { op: add, envelope }, remove: { op: remove, envelope: removal }, epochs };
 }
 
 /** The opId of the DeviceAdd that enrolls the new id: the stored one, or built and committed here. */
@@ -148,11 +155,11 @@ export async function commitSwap(parts: Parts, session: DeviceResetSession): Pro
   );
   if (stored !== undefined) return stored.opId;
   const epochId = await parts.crypto.createEpoch();
-  const { add, envelope, rest } = await build(parts, group, session, epochId);
+  const { add, remove, epochs } = await build(parts, group, session, epochId);
   await parts.store.transact((tx) => {
-    applySealed(tx, add, envelope);
-    applyOpsInTx(tx, rest);
+    for (const { op, envelope } of [add, remove]) applySealed(tx, op, envelope);
+    applyOpsInTx(tx, epochs);
   });
   await parts.crypto.setCurrentEpoch(epochId);
-  return add.opId;
+  return add.op.opId;
 }

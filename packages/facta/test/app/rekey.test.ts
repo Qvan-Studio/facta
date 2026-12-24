@@ -6,9 +6,11 @@ import { keyEpochViews, needsRekey } from "../../src/core/trust/epochs.ts";
 import { buildTrustedDevices } from "../../src/core/trust.ts";
 import type { Op, Structure } from "../../src/core/op/types.ts";
 import type { Transport } from "../../src/core/ports/index.ts";
+import { headerSigningInput } from "@qvan-studio/facta-protocol";
+import { hlcAt } from "../support/ops.ts";
 import { makeKey } from "../contract/transport-world.ts";
 import { enroll, START, type Replica } from "./sync/replica.ts";
-import { TEN_MINUTES, useWorld, write } from "./sync/world.ts";
+import { OP, TEN_MINUTES, useWorld, write } from "./sync/world.ts";
 
 /* The automatic re-key: the last step of a complete pull (docs/design.md, "Devices and keys"). */
 
@@ -114,18 +116,48 @@ describe("the automatic re-key", () => {
     expect(await epochCount(b)).toBe(before);
   });
 
-  it("waits while the DeviceAdd of an unknown holder is held for its body", async () => {
+  const recipientsOf = async (on: Replica, epochId: string): Promise<string[]> =>
+    (await on.store.ops.groupOps()).flatMap((op) =>
+      op.structure.type === "key-epoch/v1" && op.structure.epochId === epochId
+        ? op.structure.wrappedKeys.map((wrap) => wrap.recipient)
+        : [],
+    );
+
+  it("is not held back by a device-add header that nothing backs", async () => {
+    const { b, c, before } = await loneRemoval();
+    const stranger = makeKey();
+    const unsigned = {
+      v: 1 as const,
+      opId: OP,
+      hlc: hlcAt(START + 60_000),
+      deviceId: stranger.publicKey,
+      syncGroupId: b.syncGroupId(),
+      structureHash: "A".repeat(43),
+      contentHash: "A".repeat(43),
+      trustType: "device-add" as const,
+      subjectKey: c.deviceId,
+      signerKey: stranger.publicKey,
+    };
+    await b.transport.pushHeaders([{ ...unsigned, signature: stranger.sign(headerSigningInput(unsigned)) }]);
+
+    await b.sync.syncOnce();
+
+    expect(await epochCount(b)).toBeGreaterThan(before);
+    expect((await holdersOfCurrent(b)).holders).not.toContain(c.deviceId);
+  });
+
+  it("re-keys while a DeviceAdd is held for its body, and wraps to that device once it applies", async () => {
     const { a, b, c } = await group(3);
-    const unknown = makeKey().publicKey;
+    const late = makeKey().publicKey;
     const added = await commit(a, {
       type: "device-add/v1",
-      key: unknown,
+      key: late,
       kemPublicKey: c.crypto.device().kemPublicKey,
       name: "new",
     });
     const current = a.crypto.currentEpochId() as string;
     const wrapped = a.crypto.wrapKey(current, c.crypto.device().kemPublicKey);
-    await commit(a, { type: "key-epoch/v1", epochId: current, wrappedKeys: [{ recipient: unknown, wrapped }] });
+    await commit(a, { type: "key-epoch/v1", epochId: current, wrappedKeys: [{ recipient: late, wrapped }] });
     let body: Uint8Array | undefined;
     const withheld: Transport = {
       ...a.transport,
@@ -135,15 +167,16 @@ describe("the automatic re-key", () => {
       },
     };
     await a.restart(withheld).push();
-    const before = await epochCount(b);
 
-    await b.sync.pull();
-    expect(await epochCount(b)).toBe(before + 1); // the wrap, and nothing of its own
+    await b.sync.syncOnce();
+    const next = b.crypto.currentEpochId() as string;
+    expect(next).not.toBe(current);
+    expect(await recipientsOf(b, next)).not.toContain(late);
 
     await a.transport.putBody(added.opId, "structure", body!);
     b.clock.advance(TEN_MINUTES);
-    await b.sync.pull();
-    expect(await epochCount(b)).toBe(before + 1);
+    await b.sync.syncOnce();
+    expect(await recipientsOf(b, next)).toContain(late);
     expect((await holdersOfCurrent(b)).dirty).toBe(false);
   });
 

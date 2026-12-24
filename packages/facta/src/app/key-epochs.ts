@@ -24,13 +24,34 @@ export interface KeyEpochDeps {
   readonly log: (event: KeyEpochEvent) => void;
 }
 
+/**
+ * The ids this device had before a reset, from the accepted DeviceAdds: each new id was added by the
+ * one before, a device. Its KEM key stayed, so a wrap to one of them opens here too.
+ */
+function idsOf(ops: readonly Op[], trust: TrustState, deviceId: string): ReadonlySet<string> {
+  const ignored = new Set(trust.ignored);
+  const adds = ops.flatMap((op) =>
+    op.structure.type === "device-add/v1" && !ignored.has(op.opId)
+      ? [{ key: op.structure.key, author: op.deviceId, signer: op.signerKey ?? op.deviceId }]
+      : [],
+  );
+  const devices = new Set(adds.map((add) => add.key));
+  const ids = new Set([deviceId]);
+  // A set visits what is added while it is walked, and adds nothing twice.
+  for (const id of ids) {
+    for (const add of adds) if (add.key === id && add.author === id && devices.has(add.signer)) ids.add(add.signer);
+  }
+  return ids;
+}
+
 /** Wraps in authorized ops only. A wrap that does not open is logged, never fatal. */
-async function unwrapMine(deps: KeyEpochDeps, ops: readonly Op[], authorized: readonly KeyEpochView[]): Promise<number> {
-  const accepted = new Set(authorized.map((view) => view.opId));
+async function unwrapMine(deps: KeyEpochDeps, { ops, trust, views }: KeyEpochReplay): Promise<number> {
+  const accepted = new Set(views.map((view) => view.opId));
+  const mineIds = idsOf(ops, trust, deps.localDeviceId);
   let unwrapped = 0;
   for (const { opId, structure } of ops) {
     if (structure.type !== "key-epoch/v1" || !accepted.has(opId)) continue;
-    const mine = structure.wrappedKeys.find((wrap) => wrap.recipient === deps.localDeviceId);
+    const mine = structure.wrappedKeys.find((wrap) => mineIds.has(wrap.recipient));
     if (mine === undefined || deps.crypto.epochIds().includes(structure.epochId)) continue;
     try {
       await deps.crypto.unwrapKey(structure.epochId, mine.wrapped);
@@ -65,7 +86,7 @@ export async function absorbKeyEpochs(deps: KeyEpochDeps): Promise<{ unwrapped: 
   const replayed = await replayKeyEpochs(deps);
   if (replayed === null) return { unwrapped: 0 };
   const { ops, views: authorized } = replayed;
-  const unwrapped = await unwrapMine(deps, ops, authorized);
+  const unwrapped = await unwrapMine(deps, replayed);
 
   const held = new Set(crypto.epochIds());
   const next = currentEpoch(authorized, (epochId) => held.has(epochId));

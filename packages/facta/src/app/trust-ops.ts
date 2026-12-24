@@ -4,7 +4,7 @@ import type { DeviceAddStructure, KeyEpochStructure, Op, Structure } from "../co
 import { ClockAheadError, CryptoError, type Clock, type Crypto, type RecoveryPublicKeys, type Store } from "../core/ports/index.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
 import { deviceDirectory, type DeviceEntry } from "../core/trust/directory.ts";
-import { currentRecovery, epochsWithoutWrap } from "../core/trust/recovery.ts";
+import { currentRecovery, epochsWithoutWrap, recipientsByEpoch } from "../core/trust/recovery.ts";
 import type { TrustState } from "../core/trust.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
 import { buildOp } from "./build-op.ts";
@@ -106,4 +106,31 @@ export function recoveryWraps(crypto: Crypto, ops: readonly Op[], recovery: Reco
       const wrapped = crypto.wrapKey(epochId, recovery.kemPublicKey);
       return { type: "key-epoch/v1", epochId, wrappedKeys: [{ recipient: recovery.signPublicKey, wrapped }] };
     });
+}
+
+/**
+ * One KeyEpoch per accepted epoch this device holds that another trusted device or the current
+ * recovery key has no wrap of. Only a wrap counts: a DeviceAdd does not show what its signer handed over, and
+ * an epoch made while a device was joining, restoring or resetting was never wrapped to it.
+ */
+export function missingWraps(
+  deps: Pick<EpochOpDeps, "crypto" | "log">,
+  ops: readonly Op[],
+  self: string,
+): readonly KeyEpochStructure[] {
+  const { trust, given } = replay(deps.crypto, ops);
+  const others = deviceDirectory(ops, trust).filter((d) => d.status === "trusted" && d.deviceId !== self);
+  const recovery = currentRecovery(ops, trust, given);
+  const held = new Set(deps.crypto.epochIds());
+  return [...recipientsByEpoch(ops, trust)].flatMap(([epochId, to]) => {
+    if (!held.has(epochId)) return [];
+    const wrappedKeys = others
+      .filter((device) => !to.has(device.deviceId))
+      .flatMap((device) => wrapFor(deps, epochId, device) ?? []);
+    if (!to.has(recovery.signPublicKey)) {
+      const wrapped = deps.crypto.wrapKey(epochId, recovery.kemPublicKey);
+      wrappedKeys.push({ recipient: recovery.signPublicKey, wrapped });
+    }
+    return wrappedKeys.length === 0 ? [] : [{ type: "key-epoch/v1" as const, epochId, wrappedKeys }];
+  });
 }

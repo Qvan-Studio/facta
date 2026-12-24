@@ -26,6 +26,7 @@ describe("device reset over the real relay", { timeout: 60_000 }, () => {
     await a.sync.registerGroup();
     await enroll(a, b);
     await b.sync.syncOnce();
+    await a.sync.syncOnce(); // the wrap of the epoch for B leaves before the clock jumps
     a.clock.setWallMs(Date.now() + HOUR);
     await write(a, "written ahead");
     await a.sync.syncOnce();
@@ -65,6 +66,7 @@ describe("device reset over the real relay", { timeout: 60_000 }, () => {
       },
     };
     await expect(resetDevice({ ...parts, crypto: dies }, OPTIONS)).rejects.toThrow("killed");
+    a.clock.advance(1_000); // a daemon starts later than the pull that wrote the last trust op
     await write(a, "written by the daemon meanwhile");
 
     await expect(resetDevice(parts, OPTIONS)).resolves.toMatchObject({ kind: "done" });

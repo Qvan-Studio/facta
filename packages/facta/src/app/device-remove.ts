@@ -1,12 +1,13 @@
 import type { KeyEpochStructure, Op } from "../core/op/types.ts";
 import { TransportError, type Clock } from "../core/ports/index.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
-import { epochsDropped } from "../core/trust/recovery.ts";
+import { epochsToRewrap } from "../core/trust/recovery.ts";
 import type { TrustState } from "../core/trust.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
 import { CURRENT_DEVICE, DeviceCommandError } from "./device-errors.ts";
 import type { SyncService } from "./sync/index.ts";
 import { DeviceRefusedError } from "./sync/refused.ts";
+import { applySealed, sealWith } from "./sealed-trust-op.ts";
 import { clockBeforeUnsent } from "./trust-stamp.ts";
 import { buildTrustOp, keyEpochStructure, type EpochOpDeps } from "./trust-ops.ts";
 
@@ -82,7 +83,7 @@ function epochStructures(
   epochId: string,
 ): readonly KeyEpochStructure[] {
   const held = new Set(deps.crypto.epochIds());
-  const dropped = epochsDropped(after.ops, group.trust, after.trust).filter((id) => held.has(id));
+  const dropped = epochsToRewrap(after.ops, group.trust, after.trust).filter((id) => held.has(id));
   return [...dropped, epochId].map((id) => keyEpochStructure(deps, after.ops, id));
 }
 
@@ -98,10 +99,18 @@ async function commitRemoval(deps: DeviceRemoveDeps, deviceIds: readonly string[
   for (const structure of epochStructures(deps, group, after, epochId)) {
     epochs.push(await buildTrustOp({ ...deps, clock }, structure));
   }
-  const ops = [...after.removes, ...epochs];
-  await deps.store.transact((tx) => applyOpsInTx(tx, ops));
+  // Sealed now, with the epoch the group already holds: a device that joins meanwhile has no wrap of
+  // the new one, and has to learn of the removal.
+  const sealed = after.removes.map((op) => ({
+    op,
+    envelope: sealWith(deps.crypto, deps.syncGroupId, op, (unsigned) => deps.crypto.signHeader(unsigned)),
+  }));
+  await deps.store.transact((tx) => {
+    for (const { op, envelope } of sealed) applySealed(tx, op, envelope);
+    applyOpsInTx(tx, epochs);
+  });
   await deps.crypto.setCurrentEpoch(epochId);
-  return ops.map((op) => op.opId);
+  return [...after.removes, ...epochs].map((op) => op.opId);
 }
 
 /** Why the relay does not have `opIds` after a push, or null when it does. */
