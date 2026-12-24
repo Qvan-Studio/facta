@@ -21,8 +21,10 @@ const isUnsent = (entry: OutboxEntry): boolean => entry.state === "unsealed" || 
 
 /**
  * A clock whose stamps put trust ops ahead of this device's unsent ordinary ops, or null when there
- * is no room. Call only right after a complete pull in the same locked run: it relies on the pull
- * frontier being current.
+ * is no room. Invariant: use it only when the last thing this process did with the relay is a
+ * complete pull, in the same locked run. A push in between, whatever its result, breaks that: its
+ * answer can be lost, and the relay then has ops this device still counts as unsent. A stamp before
+ * those is refused for good.
  */
 export async function clockBeforeUnsent(deps: { store: Store; clock: Clock; deviceId: string }): Promise<Clock | null> {
   const { store, clock, deviceId } = deps;

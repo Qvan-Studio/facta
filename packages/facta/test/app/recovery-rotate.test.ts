@@ -147,6 +147,24 @@ describe("facta recovery rotate", () => {
     expect([(await a.store.ops.groupOps()).length, a.crypto.currentEpochId()]).toEqual(before);
   });
 
+  it("rotates nothing when the log cannot be read again after the wraps", async () => {
+    const { a, old } = await group();
+    // The first body goes up with the wraps: from then on the relay cannot be read.
+    const connect = (id: string): Transport => {
+      const real = partsOf(a, world.relay()).connect(id);
+      return { ...real, putBody: (...sent) => (world.relay().failNext("pullHeaders", offline()), real.putBody(...sent)) };
+    };
+
+    await expect(rotate(a, { connect })).rejects.toThrow(
+      "Nothing was rotated. Your old recovery phrase still works. The keys for the new phrase were sent, " +
+        "but the relay could not be read again.",
+    );
+
+    const rotations = (await a.store.ops.groupOps()).filter((op) => op.structure.type === "recovery-rotate/v1");
+    expect(rotations).toEqual([]);
+    expect(await textsOn(await restore(old))).toEqual(["before the rotation"]);
+  });
+
   const boom = async (): Promise<never> => Promise.reject(new Error("killed"));
 
   it("leaves only an unused key when killed after step 2, the new epoch", async () => {

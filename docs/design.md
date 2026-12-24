@@ -1161,12 +1161,14 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   epoch until it pulls, because a push goes before the pull. The relay does not serve the removed
   device, so only a dishonest relay could pass those ops on to it. It never held the phrase.
 - **Rotating the recovery phrase (`facta recovery rotate`).** For a phrase that may have been seen.
-  It shows a new phrase and asks for three of its words. The pull has to succeed first, and the
-  relay must not be turning this device's waiting changes away for lack of room. Then, in
+  It shows a new phrase and asks for three of its words. The relay must not be turning this
+  device's waiting changes away for lack of room, and then the pull has to succeed. Then, in
   two steps, because the relay switches the recovery key at the `RecoveryRotate` header while wraps
   are bodies that follow:
   1. Wrap every epoch this device holds to the new key, and push. If the relay does not have all of
      it, nothing is rotated and the old phrase stays the only one.
+     Then pull again: the answer of that push can be lost, and step 2 is stamped ahead of what is
+     still unsent. This pull re-keys nothing. If it fails, nothing is rotated either.
   2. Commit and push a `RecoveryRotate` (signed by this device), a `DeviceRemove` of the genesis
      recovery key signed by the **new** recovery key, and a new epoch. The first two are sealed with
      the epoch from before, so the other devices open them at once. If the group is full and the

@@ -139,9 +139,11 @@ async function requireRoom(service: SyncService): Promise<void> {
   });
 }
 
-async function pullAll(service: SyncService): Promise<void> {
+const UNREAD = `${NOT_ROTATED} The keys for the new phrase were sent, but the relay could not be read again.`;
+
+async function pullAll(service: SyncService, failed: string): Promise<void> {
   await service.pull().catch(() => {
-    throw new DeviceCommandError(NOTHING_ROTATED);
+    throw new DeviceCommandError(failed);
   });
 }
 
@@ -151,9 +153,9 @@ export async function rotateRecovery(parts: SyncParts, session: RecoverySession)
   if (group === null) throw new DeviceCommandError(NO_GROUP);
   const how = { deviceId: parts.crypto.device().deviceId, syncGroupId: group.syncGroupId };
   const sync = createSyncService(syncDepsFor(parts, how));
-  await pullAll(sync);
+  await requireRoom(sync); // before the pull: the answer of its push can be lost
+  await pullAll(sync, NOTHING_ROTATED);
   await requireMember(parts); // the pull may have brought this device's removal
-  await requireRoom(sync);
   const { store, crypto, clock, log } = parts;
   const deps = { store, crypto, clock, log, ...how };
   const genesisKey = group.recovery.signPublicKey;
@@ -164,6 +166,10 @@ export async function rotateRecovery(parts: SyncParts, session: RecoverySession)
     throw new DeviceCommandError(`${NOT_ROTATED} The relay did not take the keys for the new phrase: ${missing}.`);
   }
 
+  // That push can have lost an answer too, and step 2 is stamped ahead of what is still unsent. This
+  // pull re-keys nothing: the new key holds the current epoch and has no say until step 2.
+  await pullAll(createSyncService({ ...syncDepsFor(parts, how), joinPending: () => true }), UNREAD);
+  await requireMember(parts);
   const opIds = await commitRotation(deps, genesisKey, session);
   const notSent = await shortOf(deps, sync, opIds);
   if (notSent === null) return { inForce: true, notSent };
