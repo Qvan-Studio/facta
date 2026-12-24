@@ -9,14 +9,41 @@ import type { TrustState } from "../trust.ts";
 
 export interface KeyEpochView extends OrderKeyed {
   readonly epochId: string;
+  /** Every key that can open the epoch: recipients of any accepted KeyEpoch naming it, plus the
+   *  subject of every accepted DeviceAdd that sorts after its introduction (pairing hands over all
+   *  epochs). Sorted, unique and the same on every view of one epoch. */
+  readonly holders: readonly string[];
+}
+
+function holdersByEpoch(accepted: readonly Op[]): ReadonlyMap<string, readonly string[]> {
+  const holders = new Map<string, Set<string>>();
+  for (const { structure } of sortByOrderKey(accepted)) {
+    if (structure.type === "key-epoch/v1") {
+      const recipients = structure.wrappedKeys.map((wrap) => wrap.recipient);
+      holders.set(structure.epochId, new Set([...(holders.get(structure.epochId) ?? []), ...recipients]));
+    } else if (structure.type === "device-add/v1") {
+      for (const [epochId, keys] of holders) holders.set(epochId, new Set([...keys, structure.key]));
+    }
+  }
+  return new Map([...holders].map(([epochId, keys]) => [epochId, [...keys].sort()]));
 }
 
 /** The KeyEpoch ops the trust replay accepted. */
 export function keyEpochViews(ops: readonly Op[], trust: TrustState): KeyEpochView[] {
   const ignored = new Set(trust.ignored);
-  return ops.flatMap(({ opId, hlc, deviceId, structure }) =>
-    structure.type === "key-epoch/v1" && !ignored.has(opId) ? [{ opId, hlc, deviceId, epochId: structure.epochId }] : [],
-  );
+  const accepted = ops.filter((op) => !ignored.has(op.opId));
+  const holders = holdersByEpoch(accepted);
+  return accepted.flatMap(({ opId, hlc, deviceId, structure }) => {
+    if (structure.type !== "key-epoch/v1") return [];
+    const { epochId } = structure;
+    return [{ opId, hlc, deviceId, epochId, holders: holders.get(epochId) ?? [] }];
+  });
+}
+
+/** Some holder is neither a trusted device nor the current recovery key. False for an unknown epoch. */
+export function needsRekey(epochId: string, views: readonly KeyEpochView[], trust: TrustState): boolean {
+  const allowed = new Set([...trust.trusted, trust.recoveryKey]);
+  return views.find((view) => view.epochId === epochId)?.holders.some((holder) => !allowed.has(holder)) ?? false;
 }
 
 /**

@@ -23,5 +23,12 @@ export const addOp = (at: number, key: string, signer: string, name = "device"):
 export const removeOp = (at: number, key: string, signer: string): Op =>
   op(at, signer, { type: "device-remove/v1", key }, signer);
 
-export const epochOp = (at: number, author: string, epochId: string): Op =>
-  op(at, author, { type: "key-epoch/v1", epochId, wrappedKeys: [{ recipient: author, wrapped: "AAAA" }] }, author);
+export const epochOp = (at: number, author: string, epochId: string, recipients: readonly string[] = [author]): Op => {
+  const wrappedKeys = recipients.map((recipient) => ({ recipient, wrapped: "AAAA" }));
+  return op(at, author, { type: "key-epoch/v1", epochId, wrappedKeys }, author);
+};
+
+export const rotateOp = (at: number, signPublicKey: string, author: string): Op => {
+  const structure = { type: "recovery-rotate/v1", signPublicKey, kemPublicKey: `kem-${signPublicKey.slice(0, 4)}` } as const;
+  return op(at, author, structure, author);
+};

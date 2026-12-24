@@ -95,6 +95,25 @@ describe("buildTrustedDevices", () => {
     expect(state.knownSigners).not.toContain(R2);
   });
 
+  it("ignores an add signed by a removed key, though its subject becomes a known signer", () => {
+    const removed = deviceRemove(d2, { at: 2000, device: d1 });
+    const late = deviceAdd(d3, { at: 3000, device: d2 });
+    const state = buildTrustedDevices([first(d1, 1000), first(d2, 1500), removed, late], G);
+    expect(state.ignored).toEqual([late.opId]);
+    expect(state.trusted).not.toContain(d3);
+    // knownSigners only grows: a client would apply d3's ops if a relay passed them on. The relay
+    // refuses that push, because d3 was never trusted.
+    expect(state.knownSigners).toContain(d3);
+  });
+
+  it("ignores an add signed by the old recovery key after a rotation", () => {
+    const rotate = recoveryRotate(R2, { at: 2000, device: d1 });
+    const late = first(d2, 3000, G);
+    const state = buildTrustedDevices([first(d1, 1000), rotate, late], G);
+    expect(state.ignored).toEqual([late.opId]);
+    expect(state.trusted).toEqual([d1]);
+  });
+
   it("skips ops that are not trust ops", () => {
     const state = buildTrustedDevices([first(d1, 1000), remember({}, { at: 1500, device: d1 })], G);
     expect(state.ignored).toEqual([]);

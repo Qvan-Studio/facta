@@ -1,0 +1,47 @@
+import { sortByOrderKey } from "../op/order.ts";
+import type { Op } from "../op/types.ts";
+import type { RecoveryPublicKeys } from "../ports/crypto.ts";
+import type { TrustState } from "../trust.ts";
+
+/* The recovery keys and what they can open, from the accepted ops (docs/design.md, "Devices and keys"). Pure. */
+
+function acceptedInOrder(ops: readonly Op[], trust: TrustState): readonly Op[] {
+  const ignored = new Set(trust.ignored);
+  return sortByOrderKey(ops.filter((op) => !ignored.has(op.opId)));
+}
+
+/** The last accepted RecoveryRotate's keys, else `given` (genesis, grant or phrase). */
+export function currentRecovery(ops: readonly Op[], trust: TrustState, given: RecoveryPublicKeys): RecoveryPublicKeys {
+  let current = given;
+  for (const { structure } of acceptedInOrder(ops, trust)) {
+    if (structure.type !== "recovery-rotate/v1") continue;
+    current = { signPublicKey: structure.signPublicKey, kemPublicKey: structure.kemPublicKey };
+  }
+  return current;
+}
+
+/** Accepted epochs, in introduction order, each with the recipients of its accepted wraps. */
+function recipientsByEpoch(ops: readonly Op[], trust: TrustState): ReadonlyMap<string, ReadonlySet<string>> {
+  const epochs = new Map<string, Set<string>>();
+  for (const { structure } of acceptedInOrder(ops, trust)) {
+    if (structure.type !== "key-epoch/v1") continue;
+    const recipients = structure.wrappedKeys.map((wrap) => wrap.recipient);
+    epochs.set(structure.epochId, new Set([...(epochs.get(structure.epochId) ?? []), ...recipients]));
+  }
+  return epochs;
+}
+
+/** Accepted epochs with no accepted wrap to `recoveryKey`, in introduction order. */
+export function epochsWithoutWrap(ops: readonly Op[], trust: TrustState, recoveryKey: string): readonly string[] {
+  return [...recipientsByEpoch(ops, trust)].flatMap(([epochId, to]) => (to.has(recoveryKey) ? [] : [epochId]));
+}
+
+/**
+ * Epochs with an accepted KeyEpoch under `before` and none under `after`, in introduction order. A
+ * removed device whose clock ran ahead may have dated one after its own removal: whoever emits the
+ * DeviceRemove wraps these again, or a later recovery would not find their keys.
+ */
+export function epochsDropped(ops: readonly Op[], before: TrustState, after: TrustState): readonly string[] {
+  const kept = recipientsByEpoch(ops, after);
+  return [...recipientsByEpoch(ops, before).keys()].filter((epochId) => !kept.has(epochId));
+}
