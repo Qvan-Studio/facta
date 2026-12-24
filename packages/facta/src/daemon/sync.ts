@@ -1,3 +1,4 @@
+import { removeDevices, type Removal } from "../app/device-remove.ts";
 import { markForksSeen } from "../app/seen-forks.ts";
 import { markIgnoredSeen } from "../app/snapshot/status.ts";
 import type { LogGate } from "../app/deps.ts";
@@ -10,7 +11,13 @@ import type { Clock, Crypto, Store, Transport } from "../core/ports/index.ts";
 import type { FactaConfig } from "../home/config.ts";
 import type { MethodParams, SyncPreview, SyncRun } from "../ipc/methods.ts";
 import type { Logger } from "./log.ts";
-import { BAD_KEYS_MESSAGE, NO_KEYS_MESSAGE, NO_RELAY_MESSAGE, SyncUnavailableError } from "./sync-errors.ts";
+import {
+  BAD_KEYS_MESSAGE,
+  JOIN_UNCHECKED_MESSAGE,
+  NO_KEYS_MESSAGE,
+  NO_RELAY_MESSAGE,
+  SyncUnavailableError,
+} from "./sync-errors.ts";
 import { checkingJoin, joinNotice, refuseCutShortJoin } from "./sync-join.ts";
 import { createSyncLoop, type CycleResult, type RunKind, type SyncLoop } from "./sync-loop.ts";
 
@@ -29,6 +36,8 @@ export interface DaemonSync {
   notifyLocalWrite(): void;
   /** `facta pair`'s DeviceAdd, stamped by this process's clock. */
   addDevice(device: MethodParams<"sync.addDevice">): Promise<string>;
+  /** `facta device remove`: stamped and pushed here, never beside a cycle. */
+  removeDevice(deviceId: string): Promise<Removal>;
   push(): Promise<SyncRun>;
   pull(dryRun: boolean): Promise<SyncPreview>;
   /** `resync`: take the best snapshot first. */
@@ -156,6 +165,25 @@ async function addDevice(deps: DaemonSyncDeps, state: State, { key, kemPublicKey
   return commitDeviceAdd(trust, { type: "device-add/v1", key, kemPublicKey, name });
 }
 
+/** Under the loop's lock. Without a relay the removal waits in the outbox. */
+function removeDevice(deps: DaemonSyncDeps, state: State, deviceId: string): Promise<Removal> {
+  const { store, clock, device } = deps;
+  const { crypto } = state;
+  if (crypto === null) throw new SyncUnavailableError(BAD_KEYS_MESSAGE);
+  const syncGroupId = crypto.group()?.syncGroupId;
+  if (syncGroupId === undefined) throw new SyncUnavailableError(NO_KEYS_MESSAGE);
+  const removal = {
+    store,
+    crypto,
+    clock,
+    deviceId: device.deviceId,
+    syncGroupId,
+    log: (event: SyncLogEvent) => logEvent(deps.log, event),
+    sync: state.settings.relay === null ? null : serviceFor(deps, state),
+  };
+  return removeDevices(removal, [deviceId]);
+}
+
 /**
  * With a relay, a log that lacks another device's ops could expire or drop what is in use there. So
  * the gate is open only while this group's log was pulled up to its last page within the last 24
@@ -243,6 +271,12 @@ export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
       return logGate(deps, state, loop);
     },
     addDevice: (added) => addDevice(deps, state, added),
+    async removeDevice(deviceId) {
+      await reload();
+      // The log is not one to act on until the join has been checked against it.
+      if (state.settings.sync.pendingJoin !== undefined) throw new SyncUnavailableError(JOIN_UNCHECKED_MESSAGE);
+      return loop.exclusive(() => removeDevice(deps, state, deviceId));
+    },
     push: () => runNow("push"),
     run: (resync) => runNow(resync === true ? "resync" : "sync"),
     pull: async (dryRun) => (dryRun ? preview() : runNow("pull")),

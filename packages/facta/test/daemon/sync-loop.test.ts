@@ -163,6 +163,25 @@ describe("sync loop", () => {
     expect(calls.slice(0, 2)).toEqual(["sync", "push"]);
   });
 
+  it("runs other work after the running cycle, and its failure is not the loop's", async () => {
+    const { loop, calls, stub } = setup();
+    let open = (): void => undefined;
+    stub.gate = new Promise<void>((resolve) => (open = resolve));
+    loop.start();
+    await after(5_000);
+    const work = loop.exclusive(async () => {
+      calls.push("work");
+      throw new RangeError("made up");
+    });
+    const outcome = expect(work).rejects.toThrow("made up");
+    await after(0);
+    expect(calls).toEqual(["sync"]);
+    open();
+    await outcome;
+    expect(calls).toEqual(["sync", "work"]);
+    expect(loop.state()).toMatchObject({ state: "idle", lastError: null });
+  });
+
   it("runs one kind of cycle on demand and records what moved when", async () => {
     const { loop, stub } = setup({ auto: false });
     stub.summary = { ...NOTHING, pushed: 3, applied: 10, released: 2, rejected: 1, held: 1 };

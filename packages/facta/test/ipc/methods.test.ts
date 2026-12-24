@@ -83,6 +83,7 @@ const EXAMPLES: Record<MethodName, { params: unknown; result: unknown }> = {
     params: { key: "device-key", kemPublicKey: "kem-key", name: "desktop" },
     result: { opId: "01900000-0000-7000-8000-000000000000" },
   },
+  "sync.removeDevice": { params: { deviceId: "device-key" }, result: { notSent: null } },
   "sync.push": { params: {}, result: { pushed: 3, pulled: 0, held: 1, rejected: 0, conflicts: 0 } },
   "sync.pull": {
     params: { dryRun: true },

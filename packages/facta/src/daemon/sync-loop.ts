@@ -41,6 +41,8 @@ export interface SyncLoop {
   stop(): Promise<void>;
   runNow(kind: RunKind): Promise<CycleResult>;
   register(): Promise<"registered" | "already-registered">;
+  /** Other work that must not overlap a cycle. Its outcome says nothing about the loop. */
+  exclusive<T>(run: () => Promise<T>): Promise<T>;
   /** A dry-run pull: writes nothing and leaves the loop's state alone, a Retry-After apart. */
   preview(): Promise<PullSummary>;
   notifyLocalWrite(): void;
@@ -223,6 +225,7 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
       await tail;
     },
     runNow: (kind) => locked(() => cycle(kind)),
+    exclusive: locked,
     register: () =>
       locked(() =>
         tracked(

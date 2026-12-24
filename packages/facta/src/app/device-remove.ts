@@ -1,0 +1,126 @@
+import type { KeyEpochStructure, Op } from "../core/op/types.ts";
+import { TransportError, type Clock } from "../core/ports/index.ts";
+import { reduceGroup } from "../core/reduce/reduce-group.ts";
+import { epochsDropped } from "../core/trust/recovery.ts";
+import type { TrustState } from "../core/trust.ts";
+import { applyOpsInTx } from "./apply-ops.ts";
+import { DeviceCommandError } from "./device-errors.ts";
+import type { SyncService } from "./sync/index.ts";
+import { clockBeforeUnsent } from "./trust-stamp.ts";
+import { buildTrustOp, keyEpochStructure, type EpochOpDeps } from "./trust-ops.ts";
+
+/*
+ * Removing devices (docs/design.md, "Devices and keys"): a DeviceRemove per device and a new epoch
+ * they are not wrapped to, committed together. It takes ids, asks nothing and prints nothing: the
+ * daemon runs it, or the CLI when no daemon does.
+ */
+
+export interface DeviceRemoveDeps extends EpochOpDeps {
+  /** Null when no relay is configured. */
+  readonly sync: Pick<SyncService, "pull" | "push"> | null;
+}
+
+export interface Removal {
+  readonly removed: readonly string[];
+  /** Null when the relay has it. Otherwise why not, in words that may be shown. */
+  readonly notSent: string | null;
+}
+
+const CURRENT = 'This is the current device. Use "facta device reset" to give it a new identity.';
+const NO_GROUP = "This device has no sync group on a relay yet.";
+const NOT_MEMBER = "This device is not in the sync group any more.";
+const NOT_TRUSTED = "That device is not in the group any more.";
+const ADDED_AHEAD =
+  "The device was added with a clock far ahead, so it cannot be removed yet. Check the clocks and try again.";
+
+/** True when a relay answered the pull. A transport failure leaves the log as it was, and is not fatal. */
+async function pulled({ sync }: DeviceRemoveDeps): Promise<boolean> {
+  if (sync === null) return false;
+  try {
+    await sync.pull();
+    return true;
+  } catch (error) {
+    if (!(error instanceof TransportError)) throw error;
+    return false;
+  }
+}
+
+interface Group {
+  readonly genesisKey: string;
+  readonly ops: readonly Op[];
+  readonly trust: TrustState;
+}
+
+async function checked(deps: DeviceRemoveDeps, deviceIds: readonly string[]): Promise<Group> {
+  const group = deps.crypto.group();
+  if (group === null || deps.crypto.pendingBootstrap() !== null) throw new DeviceCommandError(NO_GROUP);
+  if (deviceIds.includes(deps.deviceId)) throw new DeviceCommandError(CURRENT);
+  const genesisKey = group.recovery.signPublicKey;
+  const ops = await deps.store.ops.groupOps();
+  const { trust } = reduceGroup(ops, genesisKey);
+  if (!trust.trusted.includes(deps.deviceId)) throw new DeviceCommandError(NOT_MEMBER);
+  if (deviceIds.some((id) => !trust.trusted.includes(id))) throw new DeviceCommandError(NOT_TRUSTED);
+  return { genesisKey, ops, trust };
+}
+
+/** The DeviceRemove ops, and the group as it is with them. */
+async function removals(deps: DeviceRemoveDeps, clock: Clock, group: Group, deviceIds: readonly string[]) {
+  const removes: Op[] = [];
+  for (const key of deviceIds) removes.push(await buildTrustOp({ ...deps, clock }, { type: "device-remove/v1", key }));
+  const ops = [...group.ops, ...removes];
+  const { trust } = reduceGroup(ops, group.genesisKey);
+  if (deviceIds.some((id) => trust.trusted.includes(id))) throw new DeviceCommandError(ADDED_AHEAD);
+  return { removes, ops, trust };
+}
+
+/** Wraps again what the removals would drop, then the new epoch, which has to come last. */
+function epochStructures(
+  deps: DeviceRemoveDeps,
+  group: Group,
+  after: { readonly ops: readonly Op[]; readonly trust: TrustState },
+  epochId: string,
+): readonly KeyEpochStructure[] {
+  const held = new Set(deps.crypto.epochIds());
+  const dropped = epochsDropped(after.ops, group.trust, after.trust).filter((id) => held.has(id));
+  return [...dropped, epochId].map((id) => keyEpochStructure(deps, after.ops, id));
+}
+
+/** Commits the removals and the new epoch in one transaction; the ids of the ops. */
+async function commitRemoval(deps: DeviceRemoveDeps, deviceIds: readonly string[], fresh: boolean): Promise<string[]> {
+  const group = await checked(deps, deviceIds);
+  // Ahead of the unsent ops only when the log is current: clockBeforeUnsent relies on it.
+  const stamp = fresh ? await clockBeforeUnsent(deps) : null;
+  const clock = stamp ?? deps.clock;
+  const after = await removals(deps, clock, group, deviceIds);
+  const epochId = await deps.crypto.createEpoch();
+  const epochs: Op[] = [];
+  for (const structure of epochStructures(deps, group, after, epochId)) {
+    epochs.push(await buildTrustOp({ ...deps, clock }, structure));
+  }
+  const ops = [...after.removes, ...epochs];
+  await deps.store.transact((tx) => applyOpsInTx(tx, ops));
+  await deps.crypto.setCurrentEpoch(epochId);
+  return ops.map((op) => op.opId);
+}
+
+/** Why the relay does not have `opIds` after a push, or null when it does. */
+async function send(deps: DeviceRemoveDeps, opIds: readonly string[]): Promise<string | null> {
+  if (deps.sync === null) return "no relay configured";
+  try {
+    await deps.sync.push();
+  } catch (error) {
+    if (!(error instanceof TransportError)) throw error;
+    return error.message;
+  }
+  const { store, deviceId } = deps;
+  const waiting = await store.sync.outbox(deviceId, Math.max(1, await store.sync.outboxCount(deviceId)));
+  const refused = await store.sync.rejected(opIds.length);
+  const unsent = new Set([...waiting, ...refused].map((entry) => entry.opId));
+  return opIds.some((id) => unsent.has(id)) ? "the relay has not taken it yet" : null;
+}
+
+export async function removeDevices(deps: DeviceRemoveDeps, deviceIds: readonly string[]): Promise<Removal> {
+  const fresh = await pulled(deps);
+  const opIds = await commitRemoval(deps, deviceIds, fresh);
+  return { removed: deviceIds, notSent: await send(deps, opIds) };
+}

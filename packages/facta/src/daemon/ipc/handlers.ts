@@ -109,6 +109,7 @@ function readHandlers({ services }: HandlerContext): ReadHandlers {
 
 type SyncMethod =
   | "sync.addDevice"
+  | "sync.removeDevice"
   | "sync.push"
   | "sync.pull"
   | "sync.run"
@@ -122,6 +123,10 @@ function syncHandlers({ sync }: HandlerContext): SyncHandlers {
   return {
     async "sync.addDevice"(p) {
       return { opId: await sync.addDevice(p) };
+    },
+    async "sync.removeDevice"(p) {
+      const { notSent } = await sync.removeDevice(p.deviceId);
+      return { notSent };
     },
     "sync.push": () => sync.push(),
     "sync.pull": (p) => sync.pull(p.dryRun === true),
