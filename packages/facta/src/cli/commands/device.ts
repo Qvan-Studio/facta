@@ -4,13 +4,17 @@ import type { DeviceRow } from "../../app/device-list.ts";
 import { decodeHlc } from "../../core/hlc.ts";
 import { factaPaths, type FactaPaths } from "../../home/paths.ts";
 import { findDevice } from "../device-target.ts";
+import type { DaemonControl } from "../exclusive.ts";
 import { failed } from "../pairing-exit.ts";
 import { localTime, printable } from "../printable.ts";
 import { processIo } from "../prompts/sas.ts";
 
-/* `facta device list` and `facta device remove`. Exit 0 done, 1 failed or refused, 2 usage. */
+/* `facta device list`, `remove` and `reset`. Exit 0 done, 1 failed or refused, 2 usage. */
 
-const USAGE = "usage: facta device list | facta device remove <name|id-prefix> [--yes]";
+const USAGE = "usage: facta device list | facta device remove <name|id-prefix> [--yes] | facta device reset [--force]";
+const LOCAL_QUESTION =
+  "This device is in no sync group. It gets a new identity, and the memories written so far will stay on " +
+  "this device only. Continue? [y/N] ";
 const NO_GROUP = 'No sync group yet: run "facta init" in a terminal, or "facta join <code>".';
 const SHORT_ID = 8;
 
@@ -20,6 +24,8 @@ export interface DeviceIo {
   readonly err: (line: string) => void;
   /** One line of input; null when it closed or the user interrupted. */
   readonly ask: (question: string) => Promise<string | null>;
+  /** The daemon of this home; tests replace it. */
+  readonly control?: DaemonControl;
 }
 
 function lines(rows: readonly DeviceRow[]): string[] {
@@ -34,16 +40,22 @@ function lines(rows: readonly DeviceRow[]): string[] {
   });
 }
 
-type Command = { readonly kind: "list" } | { readonly kind: "remove"; readonly target: string; readonly yes: boolean };
+type Command =
+  | { readonly kind: "list" }
+  | { readonly kind: "remove"; readonly target: string; readonly yes: boolean }
+  | { readonly kind: "reset"; readonly force: boolean };
 
-/** Null for anything that is not one of the two forms. */
+/** Null for anything that is not one of the three forms. */
 function parse(args: readonly string[]): Command | null {
   try {
-    const options = { yes: { type: "boolean" as const } };
+    const options = { yes: { type: "boolean" as const }, force: { type: "boolean" as const } };
     const { positionals, values } = parseArgs({ args: [...args], options, allowPositionals: true, strict: true });
     const [sub, target] = positionals;
-    if (sub === "list" && positionals.length === 1 && values.yes === undefined) return { kind: "list" };
-    if (sub !== "remove" || positionals.length !== 2 || target === undefined || target === "") return null;
+    const { yes, force } = values;
+    if (sub === "list" && positionals.length === 1 && yes === undefined && force === undefined) return { kind: "list" };
+    if (sub === "reset" && positionals.length === 1 && yes === undefined) return { kind: "reset", force: force === true };
+    if (sub !== "remove" || force !== undefined) return null;
+    if (positionals.length !== 2 || target === undefined || target === "") return null;
     return { kind: "remove", target, yes: values.yes === true };
   } catch {
     return null;
@@ -78,8 +90,27 @@ async function chosen(io: DeviceIo, target: string): Promise<DeviceRow | null> {
 
 async function confirmed(io: DeviceIo, row: DeviceRow): Promise<boolean> {
   const question = `Remove ${printable(row.name)} (${row.deviceId.slice(0, SHORT_ID)}) from the sync group? [y/N] `;
+  return agreed(io, question);
+}
+
+/** Only a yes; a closed input is a no. */
+async function agreed(io: DeviceIo, question: string): Promise<boolean> {
   const answer = await io.ask(question);
   return answer !== null && /^y(es)?$/i.test(answer.trim());
+}
+
+async function reset(io: DeviceIo, force: boolean): Promise<number> {
+  const { planResetAt, resetDeviceAt } = await import("../device-wire.ts");
+  // Asked, and refused, before a running daemon is touched.
+  const plan = await planResetAt(io.paths, force);
+  if (plan === "local-only" && !(await agreed(io, LOCAL_QUESTION))) {
+    io.out("Nothing was changed.");
+    return 1;
+  }
+  const options = { force, localConfirmed: plan === "local-only", time: localTime };
+  const { deviceId } = await resetDeviceAt(io.paths, options, { control: io.control, say: io.out });
+  io.out(`This device has a new identity: ${deviceId.slice(0, SHORT_ID)}. Its memories and keys are unchanged.`);
+  return 0;
 }
 
 async function remove(io: DeviceIo, target: string, yes: boolean): Promise<number> {
@@ -102,7 +133,9 @@ export async function runDevice(args: readonly string[], io: DeviceIo): Promise<
   const command = parse(args);
   if (command === null) return failed(io, "device", new Error(USAGE), 2);
   try {
-    return await (command.kind === "list" ? list(io) : remove(io, command.target, command.yes));
+    if (command.kind === "list") return await list(io);
+    if (command.kind === "reset") return await reset(io, command.force);
+    return await remove(io, command.target, command.yes);
   } catch (error) {
     return failed(io, "device", error);
   }

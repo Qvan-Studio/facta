@@ -129,7 +129,7 @@ async function relayState(paths: FactaPaths, url: string): Promise<RelayState> {
   return origin === undefined ? "unverified" : "registered";
 }
 
-function httpTransportFor(url: string, syncGroupId: string, { crypto, clock, device }: SyncIdentityDeps) {
+export function httpTransportFor(url: string, syncGroupId: string, { crypto, clock, device }: SyncIdentityDeps) {
   return createHttpTransport({
     baseUrl: url,
     syncGroupId,

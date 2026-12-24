@@ -5,17 +5,20 @@ import { createSystemClock } from "../../src/adapters/clock-system/index.ts";
 import { createSqliteStore } from "../../src/adapters/sqlite/index.ts";
 import { acquireProcessLock } from "../../src/adapters/sqlite/process-lock.ts";
 import { applyOpsInTx } from "../../src/app/apply-ops.ts";
+import { createFakeEmbedder } from "../../src/adapters/embedder-fake/fake-embedder.ts";
+import { createMemoryService } from "../../src/app/index.ts";
 import { buildTrustOp } from "../../src/app/trust-ops.ts";
 import { runDevice } from "../../src/cli/commands/device.ts";
 import { createRelaySetup, listDevicesAt } from "../../src/cli/wire.ts";
 import { loadOrCreateDeviceIdentity } from "../../src/home/identity.ts";
 import type { FactaPaths } from "../../src/home/paths.ts";
 import { DaemonConnectionClosedError } from "../../src/ipc/client.ts";
+import { testControl } from "../support/daemon-control.ts";
 import { terminal } from "../support/pairing-terminal.ts";
 import { useRelays } from "../support/relay.ts";
 import { enrollIn, startGroupIn, useSyncHomes } from "../support/sync-homes.ts";
 
-/* `facta device remove`, run in this process, with and without a daemon on the home. */
+/* `facta device remove` and `reset`, run in this process, with and without a daemon on the home. */
 
 /** While set, the daemon's answer to a removal is lost on its way back. */
 const lose = vi.hoisted(() => ({ answer: false }));
@@ -38,6 +41,19 @@ vi.mock("../../src/cli/daemon-probe.ts", async (original) => {
     },
   };
 });
+
+// No test may reach this machine's service manager, whatever it forgets to pass.
+vi.mock("../../src/cli/service-access.ts", () => ({
+  createServiceFor: () => null,
+  startInstalledService: async () => false,
+}));
+
+const HOUR = 3_600_000;
+const CTX = { agent: "test-agent", sessionId: "session-1" };
+const LOCAL_QUESTION =
+  "This device is in no sync group. It gets a new identity, and the memories written so far will stay on " +
+  "this device only. Continue? [y/N] ";
+const USAGE = "facta device: usage: facta device list | facta device remove <name|id-prefix> [--yes] | facta device reset [--force]";
 
 const DONE = (name: string): string[] => [
   `Removed ${name}. It cannot read anything written from now on. What it already pulled stays readable on it.`,
@@ -231,14 +247,125 @@ describe("facta device remove", { timeout: 60_000 }, () => {
     expect(await statusOf(a, deviceId)).toBe("removed");
   });
 
-  it.each([[["remove"]], [["remove", ""]], [["remove", "a", "b"]], [["remove", "a", "--force"]], [["list", "--yes"]]])(
+  it.each([[["remove"]], [["remove", ""]], [["remove", "a", "b"]], [["remove", "a", "--force"]], [["list", "--yes"]], [["reset", "now"]], [["reset", "--yes"]]])(
     "is a usage error: %j",
     async (args) => {
       const a = await home();
       expect(await run(a, args)).toMatchObject({
         exit: 2,
-        err: ["facta device: usage: facta device list | facta device remove <name|id-prefix> [--yes]"],
+        err: [USAGE],
       });
     },
   );
+});
+
+describe("facta device reset", { timeout: 60_000 }, () => {
+  const relays = useRelays();
+  const { home, daemon } = useSyncHomes();
+
+  /** A registered device; with `ahead`, one that wrote while its clock was an hour ahead. */
+  async function device({ ahead = false } = {}) {
+    const { url } = await relays();
+    const a = await home({ relay: { url }, sync: { mode: "manual" } });
+    await startGroupIn(a);
+    await createRelaySetup(a, url).register();
+    if (ahead) await writeAhead(a);
+    return { a, url };
+  }
+
+  async function writeAhead(paths: FactaPaths): Promise<void> {
+    const { deviceId, syncGroupId } = await loadOrCreateDeviceIdentity(paths);
+    const store = await createSqliteStore({ path: paths.db });
+    try {
+      const clock = createSystemClock({ physicalMs: () => Date.now() + HOUR });
+      const service = createMemoryService({ store, embedder: createFakeEmbedder(), clock, device: { deviceId, syncGroupId } });
+      await service.remember(CTX, { text: "written ahead", scope: "repo:acme/widgets", source: "manual" });
+    } finally {
+      await store.close();
+    }
+  }
+
+  async function run(paths: FactaPaths, args: readonly string[], answer: string | null = "y") {
+    const screen = terminal(paths, true, async () => answer);
+    const control = testControl(paths);
+    const exit = await runDevice(args, { ...screen.io, control });
+    return { exit, out: screen.out, err: screen.err, questions: screen.questions, control };
+  }
+
+  const idOf = async (paths: FactaPaths) => (await loadOrCreateDeviceIdentity(paths)).deviceId;
+  const freeLock = (paths: FactaPaths): boolean => {
+    acquireProcessLock(paths.lock).release();
+    return true;
+  };
+  const success = async (paths: FactaPaths) =>
+    `This device has a new identity: ${(await idOf(paths)).slice(0, 8)}. Its memories and keys are unchanged.`;
+
+  it.each([
+    ["without a daemon", false],
+    ["with a daemon", true],
+  ])("gives a device whose clock ran ahead a new identity, %s", async (_name, withDaemon) => {
+    const { a } = await device({ ahead: true });
+    const before = await idOf(a);
+    if (withDaemon) await daemon(a);
+
+    const done = await run(a, ["reset"]);
+
+    expect(done.err).toEqual([]);
+    expect(done).toMatchObject({ exit: 0, questions: [] });
+    expect(await idOf(a)).not.toBe(before);
+    expect(done.out).toContain(await success(a));
+    expect(done.control.starts).toBe(withDaemon ? 1 : 0);
+    const stopped = "The Facta daemon was stopped for this. It starts again with your next agent session.";
+    expect(done.out.includes(stopped)).toBe(withDaemon);
+    expect(freeLock(a)).toBe(true);
+  });
+
+  it("refuses while the clock is fine and leaves a running daemon alone; --force goes on", async () => {
+    const { a } = await device();
+    const before = await idOf(a);
+    await daemon(a);
+
+    const refused = await run(a, ["reset"]);
+
+    expect(refused).toMatchObject({
+      exit: 1,
+      err: ["facta device: The clock is fine, so there is nothing to reset. Use --force to get a new device identity anyway."],
+    });
+    expect(refused.control.starts).toBe(0);
+    expect(() => freeLock(a)).toThrow();
+    expect((await run(a, ["reset", "--force"])).exit).toBe(0);
+    expect(await idOf(a)).not.toBe(before);
+  });
+
+  it.each(["y", "n"])("asks before it resets a device in no group, and takes %s", async (answer) => {
+    const a = await home();
+    const before = await idOf(a);
+
+    const done = await run(a, ["reset", "--force"], answer);
+
+    expect(done.questions).toEqual([LOCAL_QUESTION]);
+    expect(done.exit).toBe(answer === "y" ? 0 : 1);
+    expect(done.out).toEqual([answer === "y" ? await success(a) : "Nothing was changed."]);
+    expect((await idOf(a)) === before).toBe(answer === "n");
+  });
+
+  it("refuses while a join is unchecked", async () => {
+    const { a, url } = await device();
+    await writeFile(a.config, JSON.stringify({ relay: { url }, sync: { mode: "manual", pendingJoin: { resume: "auto" } } }));
+
+    const done = await run(a, ["reset", "--force"]);
+
+    expect(done.exit).toBe(1);
+    expect(done.err.join()).toContain('run "facta sync"');
+  });
+
+  it("refuses without a relay when the device's group is on one", async () => {
+    const { a } = await device();
+    await writeFile(a.config, "{}");
+
+    expect(await run(a, ["reset", "--force"])).toMatchObject({
+      exit: 1,
+      err: ["facta device: no relay configured; run facta init --relay <url>"],
+    });
+  });
 });
