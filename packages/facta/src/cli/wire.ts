@@ -6,12 +6,13 @@ import { createNobleCrypto, KeyFileError, readKeyFile } from "../adapters/crypto
 import { checkModelFiles, ensureModel } from "../adapters/embedder-onnx/model-files.ts";
 import { createHttpTransport } from "../adapters/transport-http/transport-http.ts";
 import { draftSyncIdentity, repairBootstrapOps, type SyncIdentityDeps } from "../app/sync-identity.ts";
+import { hookSync } from "../app/sync/hooks.ts";
 import { createSyncService, type SyncService } from "../app/sync/index.ts";
 import { registeredOrigin, RelayChangeError } from "../app/sync/relay-origin.ts";
 import { listDevices, type DeviceRow } from "../app/device-list.ts";
 import { commitDeviceAdd } from "../app/trust-ops.ts";
 import { pairJoiner } from "../app/join.ts";
-import { pairInitiator } from "../app/pair.ts";
+import { ADD_UNCONFIRMED, pairInitiator } from "../app/pair.ts";
 import { PairingRefusedError, type PairingDeps, type PairResult, type PairSync, type PairUi } from "../app/pairing-channel.ts";
 import { latestHlc } from "../core/hlc.ts";
 import type { Store } from "../core/ports/index.ts";
@@ -20,7 +21,7 @@ import { readDaemonInfo } from "../home/daemon-info.ts";
 import { loadOrCreateDeviceIdentity } from "../home/identity.ts";
 import { factaPaths, type FactaPaths } from "../home/paths.ts";
 import { checkingJoin, refuseCutShortJoin } from "../daemon/sync-join.ts";
-import { DaemonHandshakeTimeoutError, type DaemonClient } from "../ipc/client.ts";
+import { DaemonConnectionError, DaemonHandshakeTimeoutError, type DaemonClient } from "../ipc/client.ts";
 import { FACTA_VERSION } from "../ipc/version.ts";
 import { openDaemon, within } from "./daemon-probe.ts";
 import { exec } from "./exec.ts";
@@ -161,13 +162,12 @@ function syncServiceFor(paths: FactaPaths, url: string, deps: SyncIdentityDeps):
     pendingJoin,
     endPause: () => endJoinPause(paths),
   });
-  return {
-    ...checked,
-    async registerGroup() {
+  return hookSync(checked, {
+    async registerGroup(next) {
       refuseCutShortJoin(crypto, await pendingJoin());
-      return checked.registerGroup();
+      return next();
     },
-  };
+  });
 }
 
 async function registerHere(paths: FactaPaths, url: string): Promise<void> {
@@ -320,7 +320,13 @@ function pairSync(paths: FactaPaths, url: string, deps: SyncIdentityDeps, settle
       through(
         async (client) => {
           const { key, kemPublicKey, name } = structure;
-          return (await client.call("sync.addDevice", { key, kemPublicKey, name })).opId;
+          try {
+            return (await client.call("sync.addDevice", { key, kemPublicKey, name })).opId;
+          } catch (error) {
+            // An error the daemon answered with added nothing; a lost connection says neither.
+            if (!(error instanceof DaemonConnectionError)) throw error;
+            throw new PairingRefusedError(ADD_UNCONFIRMED, { cause: error });
+          }
         },
         () => {
           const { crypto, store, clock, device } = deps;

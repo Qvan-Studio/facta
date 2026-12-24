@@ -164,7 +164,9 @@ the other device may already have added this one: run `facta pair` and `facta jo
 follow what the command and `facta status` say to give up. A group with more than
 about 28 key epochs cannot pair yet.
 
-Both exit 0 when paired, 1 when aborted or refused and 2 on wrong usage. When stdout is not a
+Both exit 0 when paired, 1 when aborted or refused and 2 on wrong usage. `join` exits 3 when it
+got the group's keys but could not read the group's log to check that this device was added: run
+`facta sync`, which checks. When stdout is not a
 terminal, `pair` prints `FACTA_PAIR_CODE=<code>`, both print `FACTA_SAS=<6 digits>`, and each
 question is answered by one line (`y` or `n`) on stdin.
 

@@ -14,6 +14,11 @@ const WHY: Readonly<Record<Aborted, string>> = {
   "code-in-use": 'This pairing code is already in use. Run "facta pair" again.',
 };
 
+/** Not 0, so a script does not take it for a join, and not 1: the keys are here and sync can go on. */
+const UNCHECKED_EXIT = 3;
+const UNCHECKED =
+  "This device has the group's keys, but it is not checked yet that the group's log shows it was added.";
+
 interface Out {
   readonly out: (line: string) => void;
   readonly err: (line: string) => void;
@@ -23,6 +28,10 @@ export function exitFor(io: Out, result: PairResult, success: string): number {
   if (result.status === "paired") {
     io.out(success);
     return 0;
+  }
+  if (result.status === "unchecked") {
+    io.err(UNCHECKED);
+    return UNCHECKED_EXIT;
   }
   io.err(WHY[result.reason]);
   return 1;

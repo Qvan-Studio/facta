@@ -1,4 +1,5 @@
 import { isAdmitted, NOT_ADMITTED } from "../app/admission.ts";
+import { hookSync } from "../app/sync/hooks.ts";
 import type { PullSummary, SyncService, SyncSummary } from "../app/sync/index.ts";
 import type { Crypto, Store } from "../core/ports/index.ts";
 import type { SyncConfig } from "../home/config.ts";
@@ -59,23 +60,22 @@ export function checkingJoin(service: SyncService, deps: PendingJoinDeps): SyncS
     if (!passed) throw new SyncUnavailableError(NOT_ADMITTED);
     await deps.endPause();
   }
-  const pull: SyncService["pull"] = async (opts) => {
-    const summary = await service.pull(opts);
-    if (opts?.dryRun !== true) await check();
-    return summary;
-  };
-  return {
-    ...service,
-    pull,
-    async push() {
+  const checked: SyncService = hookSync(service, {
+    async pull(next, opts) {
+      const summary = await next();
+      if (opts?.dryRun !== true) await check();
+      return summary;
+    },
+    async push(next) {
       if ((await deps.pendingJoin()) !== undefined) throw new SyncUnavailableError(JOIN_UNCHECKED_MESSAGE);
-      return service.push();
+      return next();
     },
-    async syncOnce() {
-      if ((await deps.pendingJoin()) === undefined) return service.syncOnce();
+    async syncOnce(next) {
+      if ((await deps.pendingJoin()) === undefined) return next();
       // Pull and check first: a refused push must not stand in the way of the check.
-      const first = await pull();
-      return summed(first, await service.syncOnce());
+      const first = await checked.pull();
+      return summed(first, await next());
     },
-  };
+  });
+  return checked;
 }

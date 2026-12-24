@@ -10,7 +10,9 @@ import type { KeyEpochEvent } from "./key-epochs.ts";
 
 export type PairResult =
   | { readonly status: "paired"; readonly deviceId: string }
-  | { readonly status: "aborted"; readonly reason: PairingAbortReason | "code-in-use" };
+  | { readonly status: "aborted"; readonly reason: PairingAbortReason | "code-in-use" }
+  /** The joiner holds the group's keys, but could not read its log to check that it was added. */
+  | { readonly status: "unchecked"; readonly deviceId: string };
 
 export interface PairUi {
   /** The initiator's mailbox code, to type on the new device. */

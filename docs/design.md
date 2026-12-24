@@ -993,7 +993,9 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
      then nothing is pushed, by the daemon or by a command: `push` is refused, and `sync` pulls
      and checks first, so a relay that refuses the push cannot stand in the way of the check.
      Every pull that writes repeats the check, a pass restores the mode, and a failed check is an
-     error of the command that pulled (`facta join` itself exits 1). A join killed before J took
+     error of the command that pulled (`facta join` itself exits 1). When the first pull keeps
+     failing, `join` does not say that the device is in the group, and exits 3, which no other end
+     of it uses: the keys are here and the check is still to be made. A join killed before J took
      up the group has to be run again; until then J syncs nothing, so that it does not register
      its own group on the new relay.
 
@@ -1010,7 +1012,9 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   each tried a few times over errors that may pass, while the mailbox lives; a write whose answer
   was lost is settled by reading the slot back. If the push still fails, A says that the device
   was added but received no keys, and if the grant does, that it may not have received them;
-  pairing it again gives it them.
+  pairing it again gives it them. A `DeviceAdd` the relay refuses as a conflict was not accepted,
+  so no grant follows it. If the daemon connection is lost after `sync.addDevice` was sent, A says
+  that the device may have been added: `facta device list` shows whether it was.
 
   **One clock.** Device-trust ops are stamped by the process that stamps the device's other ops:
   the daemon when one runs (`sync.addDevice` on its socket), else the command itself, after every

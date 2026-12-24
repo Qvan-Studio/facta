@@ -47,7 +47,7 @@ describe("a join and the relay its group is on", () => {
 
     const run = await runPairing(a, j, { j: { sync } });
 
-    expect(run.j).toMatchObject({ status: "paired" });
+    expect(run.j).toMatchObject({ status: "unchecked" });
     expect(await originOf(j)).toBe(RELAY_URL);
     expect(await caughtUp(j)).toBe(false); // nothing was pulled, so nothing may be cleaned
   });

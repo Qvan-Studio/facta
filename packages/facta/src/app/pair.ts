@@ -33,6 +33,10 @@ const ADDED_WITHOUT_KEYS =
 const KEYS_UNCONFIRMED =
   "The new device was added to the group, but it may not have received its keys. " +
   'If it did not join, run "facta sync", then pair it again.';
+export const ADD_UNCONFIRMED =
+  "The connection to the Facta daemon was lost while it added the new device, so it may have been " +
+  'added. It received no keys. Run "facta device list": if it is listed, run "facta sync", then ' +
+  '"facta pair" again; if not, run "facta pair" again.';
 const TOO_MANY_EPOCHS =
   "This group has too many key epochs for their keys to fit in one pairing message, so no device was added.";
 
@@ -122,7 +126,12 @@ async function publish(deps: PairingDeps, opId: string): Promise<void> {
   await deps.sync.push();
   const waiting = await deps.store.sync.outboxCount(deps.deviceId);
   const unpushed = await deps.store.sync.outbox(deps.deviceId, Math.max(1, waiting));
-  if (unpushed.some((entry) => entry.opId === opId)) throw new Error("the relay did not accept the DeviceAdd");
+  // An op the relay has another version of leaves the outbox too, and is recorded as rejected.
+  const count = await deps.store.sync.rejectedCount();
+  const refused = await deps.store.sync.rejected(Math.max(1, count));
+  if ([...unpushed, ...refused].some((entry) => entry.opId === opId)) {
+    throw new Error("the relay did not accept the DeviceAdd");
+  }
 }
 
 /** `work` after the DeviceAdd: what still fails is said in our own words. */

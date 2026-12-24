@@ -164,17 +164,20 @@ async function firstPull(deps: JoinerDeps): Promise<boolean> {
   );
 }
 
-/** Step 9, the log: pull, check, and only then let sync run on its own. False: the check failed. */
-async function verifyAdmission(deps: JoinerDeps, ui: PairUi, grant: PairingGrant): Promise<boolean> {
+/** "unchecked": the log could not be read. "refused": it was, and does not show this device. */
+type Verdict = "admitted" | "unchecked" | "refused";
+
+/** Step 9, the log: pull, check, and only then let sync run on its own. */
+async function verifyAdmission(deps: JoinerDeps, ui: PairUi, grant: PairingGrant): Promise<Verdict> {
   if (!(await firstPull(deps))) {
     ui.write(NOT_CHECKED);
-    return true;
+    return "unchecked";
   }
   const admission = { deviceAddOpId: grant.deviceAddOpId, deviceId: deps.deviceId };
-  if (!(await isAdmitted(deps, admission))) return false;
+  if (!(await isAdmitted(deps, admission))) return "refused";
   await deps.relay.resume();
   await deps.sync.run().catch(() => ui.write(FIRST_SYNC_FAILED));
-  return true;
+  return "admitted";
 }
 
 interface Attempt {
@@ -200,9 +203,9 @@ async function offerIdentity(deps: JoinerDeps, channel: Channel, session: Pairin
   }
 }
 
-/** Steps 2 to 9. False: paired, but the log does not show that this device was added. */
+/** Steps 2 to 9, and what the group's log then said. */
 async function joinOver(deps: JoinerDeps, ui: PairUi, channel: Channel, attempt: Attempt) {
-  let admitted = true;
+  let verdict: Verdict = "admitted";
   const result = await runHandshake(channel, async () => {
     const { sas, session } = await exchange(deps, ui, channel);
     try {
@@ -211,13 +214,14 @@ async function joinOver(deps: JoinerDeps, ui: PairUi, channel: Channel, attempt:
       const grant = await receiveGrant(deps, channel, session);
       await takeUpGroup(deps, grant, attempt.relayUrl, attempt.discard);
       attempt.takenUp = true;
-      admitted = await verifyAdmission(deps, ui, grant);
-      return { status: "paired", deviceId: deps.deviceId };
+      verdict = await verifyAdmission(deps, ui, grant);
+      const status = verdict === "unchecked" ? "unchecked" : "paired";
+      return { status, deviceId: deps.deviceId };
     } finally {
       session.dispose();
     }
   });
-  return { result, admitted };
+  return { result, verdict: verdict as Verdict };
 }
 
 /** A pairing that ended early: the earlier settings, unless this device may have been added. */
@@ -237,8 +241,8 @@ export async function pairJoiner(
   try {
     if (discard) await deps.relay.hold(input.relayUrl);
     const channel = createChannel(deps, input.code, "j");
-    const { result, admitted } = await joinOver(deps, ui, channel, attempt);
-    if (!admitted) throw new PairingRefusedError(NOT_ADMITTED);
+    const { result, verdict } = await joinOver(deps, ui, channel, attempt);
+    if (verdict === "refused") throw new PairingRefusedError(NOT_ADMITTED);
     return result;
   } finally {
     if (!attempt.takenUp) await leave(deps, ui, attempt.identityOut);

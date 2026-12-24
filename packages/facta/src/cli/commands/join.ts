@@ -4,7 +4,8 @@ import { factaPaths } from "../../home/paths.ts";
 import { exitFor, failed } from "../pairing-exit.ts";
 import { pairingUi, parseCode, processIo, type PairingIo } from "../prompts/sas.ts";
 
-/* `facta join <code> [--relay <url>]`: on the new device. Exit 0 joined, 1 aborted or refused, 2 usage. */
+/* `facta join <code> [--relay <url>]`: on the new device. Exit 0 joined, 1 aborted or refused, 2 usage,
+ * 3 paired but not checked against the group's log. */
 
 const USAGE = "usage: facta join <code> [--relay <url>], with the code facta pair printed";
 /** Never echoes the value: a URL can carry a password. */

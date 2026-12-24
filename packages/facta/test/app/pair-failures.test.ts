@@ -143,6 +143,29 @@ describe("a pairing that fails after the new device is added", () => {
   });
 });
 
+describe("a DeviceAdd the relay refuses as a conflict", () => {
+  const world = usePairingWorld();
+
+  it("is not taken for an accepted one: no keys are sent", async () => {
+    const a = await world.host();
+    const j = await world.side();
+    const written: string[] = [];
+    const refusing: Transport = {
+      ...a.replica.transport,
+      pushHeaders: async (headers) => {
+        throw new TransportError("conflict", "made up", 409, undefined, headers.at(-1)?.opId);
+      },
+    };
+    const sync = syncOf(a, { push: () => a.replica.restart(refusing).push() });
+
+    const pairing = runPairing(a, j, { a: { sync, mailbox: recording(a.deps().mailbox, written) } });
+
+    await expect(pairing).rejects.toThrow("received no keys");
+    expect(written).not.toContain("a-grant");
+    expect(j.replica.crypto.group()).toBeNull();
+  });
+});
+
 describe("a joiner whose own registration was cut short", () => {
   const world = usePairingWorld();
 
@@ -200,21 +223,25 @@ describe("the joiner's first pull", () => {
     expect(run.screenJ.lines).toEqual([]);
   });
 
-  it("that keeps failing is called a failed sync, not a failed trust check", async () => {
+  it.each([
+    ["busy", busy],
+    ["refusing for good", () => new TransportError("forbidden", "made up", 403)],
+  ])("that keeps failing on a relay %s ends unchecked, not as a failed trust check", async (_name, error) => {
     const a = await world.host();
     const j = await world.side();
     let tries = 0;
     const sync = syncOf(j, {
       pull: async () => {
         tries += 1;
-        throw busy();
+        throw error();
       },
     });
 
     const run = await runPairing(a, j, { j: { sync } });
 
-    expect(tries).toBeGreaterThan(1);
-    expect(run.j).toMatchObject(PAIRED);
+    expect(tries).toBeGreaterThan(0);
+    expect(run.a).toMatchObject(PAIRED);
+    expect(run.j).toMatchObject({ status: "unchecked" });
     expect(run.settings.resumed).toBe(0);
     expect(run.screenJ.lines.join()).toContain('first sync failed');
     expect(run.screenJ.lines.join()).toContain('facta sync');
