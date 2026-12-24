@@ -16,7 +16,7 @@ import {
   UpdateInputSchema,
   type MemoryService,
 } from "../../src/app/index.ts";
-import { buildMethodHandlers } from "../../src/daemon/ipc/handlers.ts";
+import { buildMethodHandlers, type HandlerContext } from "../../src/daemon/ipc/handlers.ts";
 import { METHODS, type MethodName, type MethodParams } from "../../src/ipc/methods.ts";
 import { FakeClock } from "../support/fake-clock.ts";
 
@@ -63,6 +63,9 @@ describe("METHODS and the services agree", () => {
     const handlers = buildMethodHandlers({
       services: checkedServices(real),
       embedWorker: { kick: () => undefined },
+      // The sync methods are checked against a real daemon in test/daemon/sync-e2e-inprocess.test.ts:
+      // every reply there is parsed with METHODS by the client.
+      sync: {} as HandlerContext["sync"],
       status: () =>
         Promise.resolve({
           pid: 1,
@@ -138,6 +141,11 @@ describe("METHODS and the services agree", () => {
         "memory.recall",
         "memory.remember",
         "memory.update",
+        "sync.pull",
+        "sync.push",
+        "sync.register",
+        "sync.run",
+        "sync.status",
         "viewer.launchCode",
       ].sort(),
     );

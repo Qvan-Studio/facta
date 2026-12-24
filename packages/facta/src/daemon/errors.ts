@@ -1,5 +1,7 @@
 import { AppError, InvalidInputError } from "../app/errors.ts";
+import { TransportError } from "../core/ports/index.ts";
 import { JsonRpcCode } from "../ipc/jsonrpc.ts";
+import { SyncUnavailableError } from "./sync-errors.ts";
 
 /*
  * Maps what handlers throw to JSON-RPC errors and to HTTP responses. Only fixed
@@ -62,6 +64,10 @@ export function toRpcError(error: unknown): MappedError {
     const rpc: RpcError = { code: APP_CODES[error.code], message: error.message };
     if (error instanceof InvalidInputError) rpc.data = { paths: [error.field] };
     return { rpc, log };
+  }
+  // Sync's own messages: ours, and they carry no request data.
+  if (error instanceof SyncUnavailableError || error instanceof TransportError) {
+    return { rpc: { code: JsonRpcCode.refused, message: error.message }, log };
   }
   // #17's error, matched by name: the daemon may not import adapters outside wire.ts.
   if (error instanceof NoRepositoryScopeError || (error instanceof Error && error.name === "ModelMissingError")) {
