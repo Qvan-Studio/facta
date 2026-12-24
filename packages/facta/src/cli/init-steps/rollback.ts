@@ -1,9 +1,10 @@
+import { readDaemonInfo } from "../../home/daemon-info.ts";
 import { readInstallJson } from "../../home/installed-home.ts";
 import { switchCurrent } from "../install/current-link.ts";
 import { installLayout } from "../install/layout.ts";
 import { claudeCode } from "./claude-code.ts";
 import { codex } from "./codex.ts";
-import { StepFailure, type InitContext } from "./contract.ts";
+import { DaemonRefusedError, StepFailure, type InitContext } from "./contract.ts";
 import { installAndStart, ownService, stopDaemon } from "./service-control.ts";
 
 /*
@@ -23,10 +24,29 @@ async function attempt(ctx: InitContext, work: () => Promise<void>): Promise<voi
   }
 }
 
+/**
+ * After a protocol change the restored daemon refuses this newer package, which is running the
+ * rollback. It is up all the same when `daemon.json` names its version.
+ */
+function acceptingRefusal(ctx: InitContext): InitContext["daemon"] {
+  return {
+    shutdown: () => ctx.daemon.shutdown(),
+    async version() {
+      try {
+        return await ctx.daemon.version();
+      } catch (error) {
+        const named = (await readDaemonInfo(ctx.paths))?.daemonVersion;
+        if (!(error instanceof DaemonRefusedError) || named !== ctx.version) throw error;
+        return ctx.version;
+      }
+    },
+  };
+}
+
 async function restartOld(ctx: InitContext): Promise<void> {
   const service = await ownService(ctx);
   if (service === null) return stopDaemon(ctx);
-  await installAndStart(ctx, service);
+  await installAndStart({ ...ctx, daemon: acceptingRefusal(ctx) }, service);
   ctx.print(`Facta ${ctx.version} is running again.`);
 }
 

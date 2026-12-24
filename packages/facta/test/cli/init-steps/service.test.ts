@@ -121,6 +121,17 @@ describe("the service step", () => {
     });
   });
 
+  it("asks for no stop when the daemon that refused is gone and the new one does not come up", async () => {
+    const world = await installed();
+    await daemonInfo(world);
+    refuse(world, { owned: true });
+    world.fake.service.broken = [FACTA_VERSION];
+    await expect(runStep("service", world.ctx)).rejects.toMatchObject({
+      name: "DaemonStartError",
+      manual: expect.not.stringContaining("Stop the running") as string,
+    });
+  });
+
   it("lets the restart replace a refusing daemon that is the service's own", async () => {
     const world = await installed();
     refuse(world, { owned: true });
@@ -192,6 +203,17 @@ describe("the service step", () => {
       expect(await runStep("service", ctx)).toMatchObject({
         state: "skipped",
         detail: expect.stringContaining("stays and is still used") as string,
+        manual: expect.not.stringContaining("when an agent needs it") as string,
+      });
+      expect(world.fake.service.calls).toEqual([]);
+    });
+
+    it("keeps the definition when the service manager cannot be reached", async () => {
+      const { world, ctx } = await withDefinition(false);
+      world.fake.service.unreachable = true;
+      expect(await runStep("service", ctx)).toMatchObject({
+        state: "skipped",
+        detail: expect.stringContaining("cannot be reached from this session") as string,
         manual: expect.not.stringContaining("when an agent needs it") as string,
       });
       expect(world.fake.service.calls).toEqual([]);

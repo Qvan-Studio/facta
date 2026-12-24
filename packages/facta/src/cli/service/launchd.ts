@@ -88,7 +88,8 @@ async function undoInstall(job: Launchd, deps: ServiceDeps, { previous, changed,
 
 async function registration(job: Launchd): Promise<Registration> {
   if ((await job.definition()).owner !== "this") return "none";
-  return (await job.loaded()) ? "loaded" : "idle";
+  if (await job.loaded()) return "loaded";
+  return (await job.hasDomain()) ? "idle" : "unreachable";
 }
 
 async function state(job: Launchd, deps: ServiceDeps): Promise<ServiceState> {

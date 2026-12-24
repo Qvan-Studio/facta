@@ -50,6 +50,8 @@ export interface FakeService {
   restartError: Error | null;
   /** Whether the manager has the job of an installed definition. */
   loaded: boolean;
+  /** The manager does not answer this session. */
+  unreachable: boolean;
   /** A daemon the service does not run holds the lock: a start changes nothing until it is stopped. */
   holder: boolean;
   /** Versions whose daemon never comes up. */
@@ -89,10 +91,14 @@ function fakeManager(home: string, fake: FakeWorld["fake"]): ServiceManager {
       service.installed = false;
       return Promise.resolve();
     },
-    registration: () => Promise.resolve(!service.installed ? "none" : service.loaded ? "loaded" : "idle"),
+    registration: () => {
+      if (!service.installed) return Promise.resolve("none");
+      return Promise.resolve(service.unreachable ? "unreachable" : service.loaded ? "loaded" : "idle");
+    },
     state: () => {
       const answers = fake.daemonError === null && fake.daemonVersion !== null;
-      return Promise.resolve(!service.installed ? "not-installed" : answers ? "running" : "stopped");
+      const down = service.unreachable ? "unavailable" : "stopped";
+      return Promise.resolve(!service.installed ? "not-installed" : answers ? "running" : down);
     },
   };
 }
@@ -174,7 +180,7 @@ async function makeWorld(options: WorldOptions = {}): Promise<FakeWorld> {
     shutdowns: 0,
     shutdownError: null,
     nodeCheck: ok(`${process.versions.node}\n`),
-    service: { calls: [], installed: false, blocker: null, installError: null, broken: [], spec: null, restartError: null, loaded: true, holder: false },
+    service: { calls: [], installed: false, blocker: null, installError: null, broken: [], spec: null, restartError: null, loaded: true, holder: false, unreachable: false },
   };
   const ctx: InitContext = {
     paths,

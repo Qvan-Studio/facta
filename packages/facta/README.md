@@ -22,7 +22,8 @@ administrator rights. `--no-service` leaves it out, and then the MCP server star
 it needs it; the same happens where there is no user service manager. There is one service per
 user: a second Facta home does not take it over. When registering the service fails, `init` leaves
 no new definition behind. Run with `--no-service` where a service is already set up, `init`
-removes a definition that is not loaded; a loaded service stays and is still used.
+removes a definition that is not loaded; a loaded service stays and is still used, and so does one
+whose service manager cannot be reached from that session.
 
 `init` downloads the embedding model (about 111 MB). After that, Facta works with no network.
 

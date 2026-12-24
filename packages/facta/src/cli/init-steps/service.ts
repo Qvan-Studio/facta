@@ -10,6 +10,7 @@ const STILL_USED = "It keeps starting the daemon. There is no command to remove 
 
 const skipped = (detail: string): StepPlan => ({ state: "skipped", detail, manual: ON_DEMAND });
 const NOT_SET_UP = "not set up by this run";
+const RUN_AGAIN = "Run facta init --no-service from a desktop session to remove it.";
 
 function blockedDetail(blocker: ServiceBlocker): string {
   if (blocker.kind === "unavailable") return "no user service manager; the daemon will start on demand";
@@ -28,6 +29,10 @@ async function isUp(ctx: InitContext, service: ServiceManager): Promise<boolean>
 async function planWithout({ noService, service }: InitContext): Promise<StepPlan> {
   const registration = noService ? ((await service?.registration()) ?? "none") : "none";
   if (service === null || registration === "none") return skipped(NOT_SET_UP);
+  if (registration === "unreachable") {
+    const detail = `${NOT_SET_UP}; the service manager cannot be reached from this session, so the installed definition stays`;
+    return { state: "skipped", detail, manual: RUN_AGAIN };
+  }
   if (registration === "loaded") {
     return { state: "skipped", detail: `${NOT_SET_UP}; the installed service stays and is still used`, manual: STILL_USED };
   }
@@ -57,13 +62,21 @@ async function stopFailure(ctx: InitContext): Promise<StepFailure | null> {
   }
 }
 
+/** A daemon of this home still listens, whether it takes this version or refuses it. */
+const listens = (ctx: InitContext): Promise<boolean> =>
+  ctx.daemon.version().then(
+    (version) => version !== null,
+    () => true,
+  );
+
 /** For a daemon the service does not run: the service's can only take the lock once that one is gone. */
 async function stopThenStart(ctx: InitContext, service: ServiceManager): Promise<void> {
   const unstopped = await stopFailure(ctx);
   try {
     await installAndStart(ctx, service);
   } catch (error) {
-    if (unstopped === null || !(error instanceof DaemonStartError)) throw error;
+    // A refusing daemon that was the service's own is gone with the restart: nothing left to stop.
+    if (unstopped === null || !(error instanceof DaemonStartError) || !(await listens(ctx))) throw error;
     throw new DaemonStartError(error.message, ctx.paths.daemonLog, unstopped.manual);
   }
 }

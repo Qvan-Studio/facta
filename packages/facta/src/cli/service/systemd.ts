@@ -72,7 +72,8 @@ async function install(unit: Systemd, deps: ServiceDeps, spec: ServiceSpec): Pro
 async function registration(unit: Systemd): Promise<Registration> {
   if ((await unit.definition()).owner !== "this") return "none";
   const loaded = (await unit.succeeds("is-enabled", SYSTEMD_UNIT)) || (await unit.succeeds("is-active", SYSTEMD_UNIT));
-  return loaded ? "loaded" : "idle";
+  if (loaded) return "loaded";
+  return (await unit.hasManager()) ? "idle" : "unreachable";
 }
 
 async function state(unit: Systemd, deps: ServiceDeps): Promise<ServiceState> {

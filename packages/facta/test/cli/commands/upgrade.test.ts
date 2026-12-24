@@ -5,6 +5,7 @@ import { runUpgrade, type UpgradeIo } from "../../../src/cli/commands/upgrade.ts
 import type { ExecResult } from "../../../src/cli/exec.ts";
 import { DaemonRefusedError } from "../../../src/cli/init-steps/index.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
+import { writeDaemonInfo } from "../../../src/home/daemon-info.ts";
 import { entryIn } from "../../../src/home/install-paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { runStep, useWorlds, type FakeWorld } from "../init-steps/context.ts";
@@ -96,6 +97,36 @@ describe("facta upgrade", () => {
     expect(await current(world)).toContain(FACTA_VERSION);
     expect(world.fake.daemonVersion).toBe(FACTA_VERSION);
     expect(world.fake.service.calls).toEqual(["restart", "restart"]);
+  });
+
+  it.each([
+    [FACTA_VERSION, true],
+    ["0.0.9", false],
+  ])("counts a refusing daemon that daemon.json calls %s as the restored one: %s", async (named, restoredIsUp) => {
+    const world = await setUp();
+    world.fake.service.broken = ["9.0.0"];
+    const newer = await running(world, "9.0.0");
+    // Once current is back, the restored daemon listens but speaks an older protocol.
+    const restored = {
+      ...newer.ctx.daemon,
+      version: async (): Promise<string | null> => {
+        const version = await newer.ctx.daemon.version();
+        if (version === FACTA_VERSION && (await current(world)).includes(FACTA_VERSION)) throw new DaemonRefusedError(4242);
+        return version;
+      },
+    };
+    await writeDaemonInfo(world.ctx.paths, {
+      pid: 4242,
+      httpPort: null,
+      protocolVersion: "1.0",
+      daemonVersion: named,
+      socketPath: "/made/up.sock",
+      startedAt: "2026-12-15T10:00:00.000Z",
+    });
+    const run = await upgrade({ ...newer, ctx: { ...newer.ctx, daemon: restored } });
+    expect(run.code).toBe(1);
+    expect(run.out.includes(`Facta ${FACTA_VERSION} is running again.`)).toBe(restoredIsUp);
+    expect(run.out.includes(`daemon ${FACTA_VERSION} did not start`)).toBe(!restoredIsUp);
   });
 
   it("only asks the daemon to stop when no service is installed, and installs none", async () => {

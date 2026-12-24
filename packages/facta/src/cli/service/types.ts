@@ -22,8 +22,8 @@ export type ServiceKind = "launchd" | "systemd" | "schtasks";
 /** Why this home cannot have the service. `home` is null when the other one cannot be named. */
 export type ServiceBlocker = { readonly kind: "unavailable" } | { readonly kind: "foreign"; readonly home: string | null };
 
-/** This home's definition: there is none, the manager does not have its job, or it does. */
-export type Registration = "none" | "idle" | "loaded";
+/** This home's definition: there is none, the manager does not have its job, it does, or it cannot be asked. */
+export type Registration = "none" | "idle" | "loaded" | "unreachable";
 
 export interface ServiceManager {
   readonly kind: ServiceKind;

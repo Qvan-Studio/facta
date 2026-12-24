@@ -272,7 +272,8 @@ however many agent tools are open.
     and what was partly registered. A home whose first registration failed therefore has no
     service, and a changed definition is registered again by the next `init`. `init --no-service`
     removes this home's definition when the service manager does not have it loaded; a loaded one
-    stays and is still used.
+    stays and is still used, and one whose manager cannot be reached from this session stays too,
+    since it may be loaded.
   - The Windows task runs `facta daemon --detach`, because a logon task that keeps a console
     program running keeps its window open. Without a user service manager (containers, WSL
     without systemd, a Mac with no GUI session) `init` says so and goes on. Lingering is never
@@ -282,7 +283,8 @@ however many agent tools are open.
     manager (`launchctl kickstart`, `systemctl --user restart`, `schtasks`). Nothing spawns a
     competing daemon. When the new daemon does not report its version within 10 seconds, `current`
     goes back, the agents and the service are set up again with the old version's Node, and the
-    command exits 1 with the log path. Without a service the old daemon is only asked to stop, so
+    command exits 1 with the log path. A restored daemon that refuses the newer package (another
+    protocol) counts as up when `daemon.json` names its version. Without a service the old daemon is only asked to stop, so
     there is nothing to wait for and no rollback. `facta upgrade` run from the installed copy runs
     the latest package with `npx`, and an older package refuses to downgrade without `--force`.
     `--system-node` is per run: an upgrade does not remember it from the version before.

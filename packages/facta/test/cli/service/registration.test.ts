@@ -168,7 +168,16 @@ describe("the registration of this home's definition", () => {
     }
     expect(await manager.registration()).toBe("loaded");
     system.answers.length = 0;
-    system.answers.push(["launchctl print", fail(113)], [`${UNIT} is-`, fail(1)], [QUERY, fail(1)]);
+    system.answers.push(["launchctl print gui/501/", fail(113)], [`${UNIT} is-`, fail(1)], [QUERY, fail(1)]);
     expect(await manager.registration()).toBe("idle");
+  });
+
+  it.each(CASES)("is unreachable on $platform when the manager does not answer", async (made) => {
+    const { system, manager, file } = setup(made);
+    system.put(file, made.platform === "linux" ? 'Environment="FACTA_HOME=/home/alex/.facta"\n' : "made up");
+    if (made.platform === "darwin") system.put(file, "<key>FACTA_HOME</key><string>/Users/alex/.facta</string>");
+    system.answers.push(["launchctl print", fail(125)], [UNIT, fail(1)], [QUERY, fail(null)]);
+    expect(await manager.registration()).toBe("unreachable");
+    expect(system.files.has(file)).toBe(true);
   });
 });

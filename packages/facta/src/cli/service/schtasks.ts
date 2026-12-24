@@ -81,7 +81,9 @@ async function install(scheduled: Scheduled, deps: ServiceDeps, spec: ServiceSpe
 
 async function registration(scheduled: Scheduled, deps: ServiceDeps): Promise<Registration> {
   if (!(await scheduled.written())) return "none";
-  return (await registeredTask(deps)).owner === "this" ? "loaded" : "idle";
+  const { owner } = await registeredTask(deps);
+  if (owner === "unknown") return "unreachable";
+  return owner === "this" ? "loaded" : "idle";
 }
 
 async function state(scheduled: Scheduled, deps: ServiceDeps): Promise<ServiceState> {
