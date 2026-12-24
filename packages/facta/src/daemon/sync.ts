@@ -8,8 +8,8 @@ import { BAD_KEYS_MESSAGE, NO_KEYS_MESSAGE, NO_RELAY_MESSAGE, SyncUnavailableErr
 import { createSyncLoop, type CycleResult, type RunKind, type SyncLoop } from "./sync-loop.ts";
 
 /*
- * The daemon's side of sync: the settings from config.json, read again on every request, the sync
- * service for the configured relay, and the loop that runs it.
+ * The daemon's side of sync: the settings from config.json, read again on every request and before
+ * every cycle of the loop's own, the sync service for the configured relay, and that loop.
  */
 
 /** Preview entries in one answer. */
@@ -103,6 +103,7 @@ export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
   const state: State = { settings: settingsOf(deps.config), service: null, afterCommit: () => undefined };
   const loop = createSyncLoop({
     service: () => serviceFor(deps, state),
+    refresh: () => refresh(),
     config: () => ({
       auto: state.settings.relay !== null && state.settings.sync.mode === "auto",
       intervalSeconds: state.settings.sync.intervalSeconds,
@@ -119,6 +120,11 @@ export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
     if (JSON.stringify(next) === JSON.stringify(state.settings)) return;
     state.settings = next;
     loop.reconfigure();
+  }
+
+  /** `reload`, where a bad file must not fail anything. */
+  async function refresh(): Promise<void> {
+    await reload().catch(() => deps.log.warn("config.json could not be read; keeping the earlier settings"));
   }
 
   async function ready(): Promise<void> {
@@ -157,7 +163,7 @@ export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
       return loop.register();
     },
     async status(markSeen) {
-      await reload().catch(() => deps.log.warn("config.json could not be read; keeping the earlier settings"));
+      await refresh();
       return status(deps, state, loop, markSeen);
     },
   };

@@ -63,6 +63,7 @@ export interface SyncStateReads {
   pending(): Promise<readonly PendingEntry[]>;
   /** Newest first. */
   rejected(limit: number): Promise<readonly RejectedEntry[]>;
+  rejectedCount(): Promise<number>;
   getValue(key: string): Promise<string | undefined>;
 }
 

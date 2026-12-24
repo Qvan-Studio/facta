@@ -24,21 +24,22 @@ function loopRows(sync: SyncStatus, row: Row, time: TimeText): string[] {
   ];
 }
 
+const andMore = (total: number, listed: number): string[] => (total > listed ? [`  and ${total - listed} more`] : []);
+
 function outboundRows({ outbound, inbound }: SyncStatus, row: Row, time: TimeText): string[] {
   const items = outbound.items.map(({ type, scope, excerpt, at }) => {
     const what = [type, scope, excerpt === "" ? null : `"${excerpt}"`].filter((part) => part !== null);
     return `  ${printable(what.join("  "))}  ${time(at)}`;
   });
-  const more = outbound.count - outbound.items.length;
   return [
     row("to push", String(outbound.count)),
     ...items,
-    ...(more > 0 ? [`  and ${more} more`] : []),
+    ...andMore(outbound.count, outbound.items.length),
     row("to receive", `${inbound.awaitingBody} waiting for their content`),
   ];
 }
 
-function heldRows({ held, rejected }: SyncStatus, row: Row, time: TimeText): string[] {
+function heldRows({ held, rejected, totals }: SyncStatus, row: Row, time: TimeText): string[] {
   const lines = held.map(({ opId, deviceName, reason, clockOffsetMs, since }) => {
     const clock = reason === "clock-ahead" && clockOffsetMs !== null ? `, its clock is ${ahead(clockOffsetMs)} ahead` : "";
     return `  ${short(opId)} from ${printable(deviceName)}: ${reason}${clock}; held since ${time(since)}`;
@@ -46,10 +47,17 @@ function heldRows({ held, rejected }: SyncStatus, row: Row, time: TimeText): str
   const refused = rejected.map(
     ({ opId, deviceId, why, at }) => `  ${short(opId)} from ${short(deviceId)}: ${why}; ${time(at)}`,
   );
-  return [row("held ops", String(held.length)), ...lines, row("rejected", String(rejected.length)), ...refused];
+  return [
+    row("held ops", String(totals.held)),
+    ...lines,
+    ...andMore(totals.held, held.length),
+    row("rejected", String(totals.rejected)),
+    ...refused,
+    ...andMore(totals.rejected, rejected.length),
+  ];
 }
 
-function historyRows({ forks, droppedVersions }: SyncStatus, row: Row, time: TimeText): string[] {
+function historyRows({ forks, droppedVersions, totals }: SyncStatus, row: Row, time: TimeText): string[] {
   const forked = forks.map(
     ({ winnerId, demotedId, seen }) =>
       `  ${short(winnerId)} kept, ${short(demotedId)} demoted${seen ? "" : " (new)"}`,
@@ -57,7 +65,14 @@ function historyRows({ forks, droppedVersions }: SyncStatus, row: Row, time: Tim
   const dropped = droppedVersions.map(
     ({ versionId, forgottenBy, at }) => `  ${short(versionId)}: forgotten by ${printable(forgottenBy)} on ${time(at)}`,
   );
-  return [row("forks", String(forks.length)), ...forked, row("dropped", String(droppedVersions.length)), ...dropped];
+  return [
+    row("forks", String(totals.forks)),
+    ...forked,
+    ...andMore(totals.forks, forks.length),
+    row("dropped", String(totals.droppedVersions)),
+    ...dropped,
+    ...andMore(totals.droppedVersions, droppedVersions.length),
+  ];
 }
 
 export function syncRows({ sync, syncProblem }: StatusReport, row: Row, time: TimeText): string[] {

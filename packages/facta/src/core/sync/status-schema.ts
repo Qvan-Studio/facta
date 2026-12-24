@@ -47,6 +47,8 @@ export const syncStatusSchema = z.strictObject({
   forks: z.array(z.strictObject({ componentId: z.string(), winnerId: z.string(), demotedId: z.string(), seen: z.boolean() })),
   droppedVersions: z.array(z.strictObject({ versionId: z.string(), forgetOpId: z.string(), forgottenBy: z.string(), at: time })),
   indexingBacklog: count,
+  /** How many there are: the lists above are capped. */
+  totals: z.strictObject({ held: count, rejected: count, forks: count, droppedVersions: count }),
 });
 export type SyncStatus = z.infer<typeof syncStatusSchema>;
 

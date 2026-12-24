@@ -83,6 +83,7 @@ describe("readSyncStatus", () => {
     await exchange(a, b);
 
     const [fork] = (await readSyncStatus(depsFor(a))).forks;
+    expect((await readSyncStatus(depsFor(a))).totals.forks).toBe(1);
     expect(fork).toMatchObject({ componentId: id, seen: false });
     expect((await readSyncStatus(depsFor(a, { markSeen: true }))).forks[0]?.seen).toBe(false); // as it was
     expect((await readSyncStatus(depsFor(a))).forks).toEqual([{ ...fork, seen: true }]);
@@ -105,6 +106,7 @@ describe("readSyncStatus", () => {
     await a.memory.forget(CTX, { id });
     await exchange(a, b);
     const [dropped] = (await readSyncStatus(depsFor(b))).droppedVersions;
+    expect((await readSyncStatus(depsFor(b))).totals.droppedVersions).toBe(1);
     expect(dropped).toMatchObject({ versionId: revised.id, forgottenBy: "test laptop", at: new Date(a.clock.wallMs()).toISOString() });
     expect((await b.store.ops.header(dropped!.forgetOpId))?.type).toBe("forget/v1");
   });
@@ -117,6 +119,25 @@ describe("readSyncStatus", () => {
     const status = await readSyncStatus(depsFor(a, { loop, indexingBacklog: () => Promise.resolve(3) }));
     expect(status).toMatchObject({ ...loop, mode: "auto", indexingBacklog: 3 });
     expect(status.frontier).toEqual(await a.store.ops.frontier());
+  });
+
+  it("counts the held and rejected ops its capped lists leave out", async () => {
+    const { a, b } = await world.pair();
+    const id = await write(a);
+    await a.sync.push();
+    const header = (await a.store.ops.header(id))!;
+    const signed = (await a.store.sync.envelope(id))!.header;
+    await b.store.transact((tx) => {
+      for (let n = 0; n < 510; n++) {
+        const opId = `${header.opId.slice(0, 24)}${String(n).padStart(12, "0")}`;
+        const entry = { opId, deviceId: a.deviceId, header: { ...signed, opId }, op: null, envelope: null };
+        tx.sync.putPending({ ...entry, reason: { kind: "unknown-signer" }, firstSeenAt: 1, nextAttemptAt: 1 });
+        tx.sync.recordRejected({ opId, deviceId: a.deviceId, why: "conflict", at: n });
+      }
+    });
+    const status = await readSyncStatus(depsFor(b));
+    expect([status.held.length, status.rejected.length]).toEqual([500, 500]);
+    expect(status.totals).toEqual({ held: 510, rejected: 510, forks: 0, droppedVersions: 0 });
   });
 
   it("gives two converged replicas the same heads, and a pin changes the digest", async () => {

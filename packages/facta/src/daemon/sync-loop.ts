@@ -24,6 +24,8 @@ export interface CycleResult {
 export interface SyncLoopDeps {
   /** Throws `SyncUnavailableError` when there is no relay or no sync key. */
   readonly service: () => Pick<SyncService, "registerGroup" | "push" | "pull" | "syncOnce">;
+  /** Re-reads config.json before a cycle of the loop's own. Never rejects: a bad file changes nothing. */
+  readonly refresh: () => Promise<void>;
   /** `auto`: auto mode with a relay configured. Read before every timer is set. */
   readonly config: () => { readonly auto: boolean; readonly intervalSeconds: number };
   readonly timers: { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void };
@@ -76,6 +78,7 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
   let stopped = false;
   let failures = 0;
   let retryAt = 0;
+  let notBefore = 0; // the relay's own Retry-After; other failures and settings never shorten it
   let tail: Promise<unknown> = Promise.resolve();
   let periodic: unknown = null;
   let debounce: unknown = null;
@@ -95,28 +98,35 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
     if (debounce !== null) deps.timers.clear(debounce);
     debounce = null;
   };
-  const clearTimers = (): void => {
-    clearDebounce();
+  const clearPeriodic = (): void => {
     if (periodic !== null) deps.timers.clear(periodic);
     periodic = null;
     nextAt = null;
   };
+  const clearTimers = (): void => {
+    clearDebounce();
+    clearPeriodic();
+  };
   /** A timer's cycle. Its failure is already recorded in the state. */
-  const tick = (): void => void locked(async () => (deps.config().auto ? cycle("sync") : undefined)).catch(() => undefined);
+  const tick = (): void =>
+    void locked(async () => {
+      await deps.refresh();
+      return deps.config().auto ? cycle("sync") : undefined;
+    }).catch(() => undefined);
 
   const schedule = (delayMs?: number): void => {
-    if (periodic !== null) deps.timers.clear(periodic);
-    periodic = null;
-    nextAt = null;
+    clearPeriodic();
     const { auto, intervalSeconds } = deps.config();
     if (!started || stopped || !auto) return;
-    const delay = delayMs ?? (failures > 0 ? Math.max(0, retryAt - deps.wallMs()) : intervalSeconds * 1000);
+    const wanted = delayMs ?? (failures > 0 ? retryAt - deps.wallMs() : intervalSeconds * 1000);
+    const delay = Math.max(0, wanted, notBefore - deps.wallMs());
     nextAt = deps.wallMs() + delay;
     periodic = deps.timers.set(tick, delay);
   };
 
   function succeeded(kind: RunKind): void {
     failures = 0;
+    if (kind !== "push") notBefore = 0; // a push with nothing to send never asked the relay
     const at = new Date(deps.wallMs()).toISOString();
     snapshot = {
       state: "idle",
@@ -129,7 +139,8 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
   function failed(error: unknown): void {
     failures += 1;
     const retryAfter = error instanceof TransportError ? error.retryAfterMs : undefined;
-    retryAt = deps.wallMs() + nextDelayMs(failures, deps.random(), retryAfter);
+    notBefore = Math.max(notBefore, deps.wallMs() + (retryAfter ?? 0));
+    retryAt = deps.wallMs() + nextDelayMs(failures, deps.random());
     clearDebounce(); // a write must not cut the wait short
     snapshot = { ...snapshot, state: stateFor(error), lastError: describe(error) };
     const errName = error instanceof Error ? error.name : "unknown";
@@ -138,8 +149,10 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
   }
 
   /** `run` with the failure bookkeeping; only under the lock. */
-  async function tracked<T>(run: () => Promise<T>, onSuccess: () => void): Promise<T> {
-    clearTimers();
+  async function tracked<T>(run: () => Promise<T>, onSuccess: () => void, pushes: boolean): Promise<T> {
+    // A run that pushes nothing leaves a written op waiting, so its debounce stays.
+    if (pushes) clearDebounce();
+    clearPeriodic();
     snapshot = { ...snapshot, state: "syncing" };
     try {
       const result = await run();
@@ -154,7 +167,7 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
   }
 
   const cycle = (kind: RunKind): Promise<CycleResult> =>
-    tracked(() => runKind(deps.service(), kind), () => succeeded(kind));
+    tracked(() => runKind(deps.service(), kind), () => succeeded(kind), kind !== "pull");
 
   return {
     start() {
@@ -175,11 +188,12 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
             failures = 0;
             snapshot = { ...snapshot, state: "idle", lastError: null };
           },
+          false,
         ),
       ),
     preview: () => locked(() => deps.service().pull({ dryRun: true })),
     notifyLocalWrite() {
-      if (!started || stopped || failures > 0 || !deps.config().auto) return;
+      if (!started || stopped || failures > 0 || deps.wallMs() < notBefore || !deps.config().auto) return;
       clearDebounce();
       debounce = deps.timers.set(tick, WRITE_DEBOUNCE_MS);
     },

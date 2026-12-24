@@ -10,7 +10,14 @@ interface Setup {
   readonly calls: string[];
   readonly warnings: unknown[];
   /** Change these to steer the stub. */
-  readonly stub: { fail: Error | null; summary: SyncSummary; gate: Promise<void> | null; auto: boolean };
+  readonly stub: {
+    fail: Error | null;
+    summary: SyncSummary;
+    gate: Promise<void> | null;
+    auto: boolean;
+    /** What the next re-read of config.json turns `auto` into. */
+    fileAuto: boolean | null;
+  };
 }
 
 const loops: SyncLoop[] = [];
@@ -18,7 +25,7 @@ const loops: SyncLoop[] = [];
 function setup({ auto = true, intervalSeconds = 30, random = 0.5 } = {}): Setup {
   const calls: string[] = [];
   const warnings: unknown[] = [];
-  const stub: Setup["stub"] = { fail: null, summary: NOTHING, gate: null, auto };
+  const stub: Setup["stub"] = { fail: null, summary: NOTHING, gate: null, auto, fileAuto: null };
   const call = async (name: string): Promise<SyncSummary> => {
     calls.push(name);
     await stub.gate;
@@ -33,6 +40,7 @@ function setup({ auto = true, intervalSeconds = 30, random = 0.5 } = {}): Setup 
       syncOnce: () => call("sync"),
     }),
     config: () => ({ auto: stub.auto, intervalSeconds }),
+    refresh: async () => void (stub.auto = stub.fileAuto ?? stub.auto),
     timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (handle) => clearTimeout(handle as NodeJS.Timeout) },
     random: () => random,
     wallMs: () => Date.now(),
@@ -187,6 +195,78 @@ describe("sync loop", () => {
     stub.auto = false;
     loop.reconfigure();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(["pull", "register"] as const)("keeps a pending write through a %s, which pushes nothing", async (kind) => {
+    const { loop, calls } = setup({ intervalSeconds: 3_600 });
+    loop.start();
+    await after(5_000);
+    loop.notifyLocalWrite();
+    await after(500);
+    await (kind === "pull" ? loop.runNow("pull") : loop.register());
+    await after(1_500);
+    expect(calls.at(-1)).toBe("sync");
+    expect(calls.filter((call) => call === "sync")).toHaveLength(2);
+  });
+
+  it("drops a pending write once a push has run", async () => {
+    const { loop, calls } = setup({ intervalSeconds: 3_600 });
+    loop.start();
+    await after(5_000);
+    loop.notifyLocalWrite();
+    await loop.runNow("push");
+    await after(10_000);
+    expect(calls).toEqual(["sync", "push"]);
+  });
+
+  it.each(["the interval", "a local write"] as const)("re-reads the settings before a cycle for %s", async (trigger) => {
+    const { loop, calls, stub } = setup();
+    loop.start();
+    await after(5_000);
+    stub.fileAuto = false;
+    if (trigger === "a local write") loop.notifyLocalWrite();
+    await after(3_600_000);
+    expect(calls).toEqual(["sync"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  /** A 429 with ten minutes of Retry-After, then another failure that names no time. */
+  async function limited(): Promise<Setup> {
+    const made = setup({ random: 0.1 });
+    made.stub.fail = new TransportError("rate-limited", "slow down", 429, 600_000);
+    made.loop.start();
+    await after(5_000);
+    return made;
+  }
+
+  it("keeps the relay's deadline when a later run fails for another reason", async () => {
+    const { loop, calls, stub } = await limited();
+    stub.fail = offline();
+    await expect(loop.runNow("push")).rejects.toThrow("made up outage");
+    await after(599_999);
+    expect(calls).toEqual(["sync", "push"]);
+    await after(1);
+    expect(calls).toEqual(["sync", "push", "sync"]);
+  });
+
+  it("keeps the relay's deadline through a settings change and a push with nothing to send", async () => {
+    const { loop, calls, stub } = await limited();
+    stub.fail = null;
+    await loop.runNow("push");
+    loop.reconfigure();
+    loop.notifyLocalWrite();
+    await after(599_999);
+    expect(calls).toEqual(["sync", "push"]);
+    await after(1);
+    expect(calls).toEqual(["sync", "push", "sync"]);
+  });
+
+  it("forgets the relay's deadline once a pull gets through", async () => {
+    const { loop, calls, stub } = await limited();
+    stub.fail = null;
+    await loop.runNow("pull");
+    await after(30_000);
+    expect(calls).toEqual(["sync", "pull", "sync"]);
   });
 
   it("stops cleanly: no timer left, the running cycle awaited, nothing after", async () => {

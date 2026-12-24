@@ -31,6 +31,7 @@ const SYNC: SyncStatus = {
   ],
   droppedVersions: [{ versionId: "version-id-0", forgetOpId: "forget-op", forgottenBy: "laptop", at: "2026-01-01T07:00:00.000Z" }],
   indexingBacklog: 2,
+  totals: { held: 2, rejected: 1, forks: 2, droppedVersions: 1 },
 };
 
 const REPORT: StatusReport = {
@@ -78,10 +79,16 @@ describe("facta status, the sync section", () => {
     `);
   });
 
+  it("says how many entries each capped list leaves out", () => {
+    const shown = syncSection({ ...REPORT, sync: { ...SYNC, totals: { held: 512, rejected: 511, forks: 510, droppedVersions: 509 } } });
+    expect(shown).toMatch(/held ops +512\n.*\n.*\n  and 510 more\nrejected +511\n.*\n  and 510 more\nforks +510\n.*\n.*\n  and 508 more\ndropped +509\n.*\n  and 508 more\n/);
+  });
+
   it("is one line when there is no relay", () => {
     const off: SyncStatus = {
       ...SYNC, mode: "off", relayUrl: null, state: "off", lastPushAt: null, nextAttemptAt: null, lastError: null,
       outbound: { count: 0, items: [] }, inbound: { awaitingBody: 0 }, held: [], rejected: [], forks: [], droppedVersions: [], indexingBacklog: 0,
+      totals: { held: 0, rejected: 0, forks: 0, droppedVersions: 0 },
     };
     expect(syncSection({ ...REPORT, sync: off })).toBe("sync         off; run facta init --relay <url>");
   });

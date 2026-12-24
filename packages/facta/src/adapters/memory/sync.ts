@@ -32,6 +32,7 @@ export function createSyncReads(read: () => Tables): SyncStateReads {
           .sort((a, b) => b.at - a.at || (a.opId < b.opId ? 1 : -1))
           .slice(0, limit),
       ),
+    rejectedCount: () => attempt(() => read().sync.rejected.size),
     getValue: (key) => attempt(() => read().sync.values.get(key)),
   };
 }

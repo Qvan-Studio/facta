@@ -1,4 +1,5 @@
 import { writeFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import { useRelays } from "../support/relay.ts";
 import { enrollIn, startGroupIn, useSyncHomes, type SyncDaemon } from "../support/sync-homes.ts";
@@ -49,6 +50,31 @@ describe("two daemons over a relay in this process", { timeout: 40_000 }, () => 
     await remember(a, "Release notes live in the changelog");
     expect((await status(a)).sync.outbound.count).toBe(1);
     await vi.waitFor(async () => expect((await status(a)).sync.outbound.count).toBe(0), { timeout: 6_000, interval: 100 });
+  });
+
+  it.each([
+    ["switching to manual", (url: string) => ({ relay: { url }, sync: { mode: "manual" } }), "manual"],
+    ["removing the relay", () => ({ sync: { intervalSeconds: 3_600 } }), "off"],
+  ])("%s in config.json stops the write from being pushed", async (_name, edited, mode) => {
+    const homes = await pair({ intervalSeconds: 3_600 });
+    const a = await daemon(homes.a);
+    await vi.waitFor(async () => expect((await status(a)).sync.lastPushAt).not.toBeNull(), { timeout: 10_000 });
+    await writeFile(homes.a.config, JSON.stringify(edited(homes.url)));
+    await remember(a, "This one stays on the machine");
+    await sleep(4_000); // past the 2 s debounce, with no request that would re-read the file
+    const { sync } = await status(a);
+    expect(sync).toMatchObject({ mode, nextAttemptAt: null });
+    expect(sync.outbound.count).toBe(1);
+  });
+
+  it("keeps syncing on the earlier settings while config.json is invalid", async () => {
+    const homes = await pair({ intervalSeconds: 3_600 });
+    const a = await daemon(homes.a);
+    await vi.waitFor(async () => expect((await status(a)).sync.lastPushAt).not.toBeNull(), { timeout: 10_000 });
+    await writeFile(homes.a.config, "{ not json");
+    await remember(a, "Release notes live in the changelog");
+    await sleep(4_000);
+    expect((await status(a)).sync.outbound.count).toBe(0);
   });
 
   it("manual mode: nothing moves until asked, and a dry run applies nothing", async () => {

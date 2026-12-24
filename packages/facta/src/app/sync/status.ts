@@ -76,7 +76,7 @@ async function seenForks(store: Store): Promise<ReadonlySet<string>> {
 }
 
 /** Forks and dropped versions; marks the listed forks seen when asked. */
-async function componentLists(deps: SyncStatusDeps, nameOf: NameOf): Promise<Pick<SyncStatus, "forks" | "droppedVersions">> {
+async function componentLists(deps: SyncStatusDeps, nameOf: NameOf) {
   const { forks, dropped } = await componentFacts(deps.store);
   const seen = await seenForks(deps.store);
   const listed = forks.slice(0, LIST_LIMIT).map((fork) => ({ ...fork, seen: seen.has(fork.demotedId) }));
@@ -91,7 +91,7 @@ async function componentLists(deps: SyncStatusDeps, nameOf: NameOf): Promise<Pic
     forgottenBy: nameOf(forget.deviceId),
     at: hlcTime(forget.hlc),
   }));
-  return { forks: listed, droppedVersions };
+  return { forks: listed, droppedVersions, totals: { forks: forks.length, droppedVersions: dropped.length } };
 }
 
 export async function readSyncStatus(deps: SyncStatusDeps): Promise<SyncStatus> {
@@ -100,6 +100,7 @@ export async function readSyncStatus(deps: SyncStatusDeps): Promise<SyncStatus> 
   const pending = await store.sync.pending();
   const outbox = await store.sync.outbox(localDeviceId, OUTBOUND_LIMIT);
   const nowMs = deps.clock.wallMs();
+  const { forks, droppedVersions, totals } = await componentLists(deps, nameOf);
   return {
     mode,
     relayUrl,
@@ -110,7 +111,9 @@ export async function readSyncStatus(deps: SyncStatusDeps): Promise<SyncStatus> 
     inbound: { awaitingBody: pending.filter((entry) => entry.reason.kind === "awaiting-body").length },
     held: pending.slice(0, LIST_LIMIT).map((entry) => heldItem(entry, nameOf, nowMs)),
     rejected: (await store.sync.rejected(LIST_LIMIT)).map((entry) => ({ ...entry })),
-    ...(await componentLists(deps, nameOf)),
+    forks,
+    droppedVersions,
+    totals: { held: pending.length, rejected: await store.sync.rejectedCount(), ...totals },
     indexingBacklog: await deps.indexingBacklog(),
   };
 }

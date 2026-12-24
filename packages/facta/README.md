@@ -144,6 +144,11 @@ ops only when you ask, set this in `config.json`:
 { "sync": { "mode": "manual" } }
 ```
 
+The daemon reads the file again before every cycle it starts on its own, so switching to manual, or
+removing `relay`, stops the next one. In manual mode or without a relay it starts none, so a change
+back to auto is picked up by the next `facta push`, `pull`, `sync` or `status`. A file that is
+invalid changes nothing: the daemon keeps the settings it had.
+
 `intervalSeconds` sets the interval in auto mode. `push`, `pull` and `sync` need a running daemon
 and exit 1 when they fail. `facta status --json` carries the same under `sync`, plus `heads`, a
 count and digest of the live memories for comparing two devices.

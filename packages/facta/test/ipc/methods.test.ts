@@ -113,6 +113,7 @@ const EXAMPLES: Record<MethodName, { params: unknown; result: unknown }> = {
         forks: [],
         droppedVersions: [],
         indexingBacklog: 0,
+        totals: { held: 0, rejected: 0, forks: 0, droppedVersions: 0 },
       },
       heads: { count: 0, digest: "0".repeat(64) },
     },
