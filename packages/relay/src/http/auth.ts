@@ -4,7 +4,7 @@
  * Every authentication failure is the same 401: a stolen group id learns nothing.
  */
 import type { IncomingHttpHeaders } from "node:http";
-import { AUTH_HEADERS, syncGroupId, uuidV7, verifyRequestSignature } from "@qvan-studio/facta-protocol";
+import { readAuthHeaders, syncGroupId, uuidV7, verifyRequestSignature } from "@qvan-studio/facta-protocol";
 import { z } from "zod";
 import { RelayError } from "../errors.ts";
 import type { PushDeps } from "../services/context.ts";
@@ -18,8 +18,8 @@ export interface AuthOptions {
   readonly group: boolean;
   readonly signer: "device" | "device-or-recovery" | "recovery" | "any";
   readonly maxBody: number;
-  /** For a group route with a large cap: see `admitClaimedSigner`. */
-  readonly checkSignerFirst?: boolean;
+  /** For a group route with a large cap: see `admitUpload`. */
+  readonly admitFirst?: boolean;
 }
 
 export interface SignedRequest {
@@ -60,13 +60,14 @@ function checkGroupSigner(deps: PushDeps, group: string, signer: string, require
 }
 
 /*
- * Runs before a large body is read, so that only somebody who knows the group id and one of its
- * keys can make the relay buffer it. It proves nothing: `authenticate` still checks everything.
+ * Runs before a large body is read: the auth headers must be complete, well formed and current, and
+ * name a key of the group. It proves nothing: `authenticate` still checks everything.
  */
-export function admitClaimedSigner(deps: PushDeps, headers: IncomingHttpHeaders, params: SignedRequest["params"]): void {
-  const claimed = headers[AUTH_HEADERS.device];
-  const state = loadSigners(deps.db, params.g ?? "");
-  const known = typeof claimed === "string" && (state?.recoveryKey === claimed || state?.trusted.includes(claimed) === true);
+export function admitClaimedSigner(deps: PushDeps, request: Omit<SignedRequest, "body">): void {
+  const head = readAuthHeaders({ ...request, nowMs: deps.now() });
+  if (!head.ok) throw unauthenticated();
+  const state = loadSigners(deps.db, request.params.g ?? "");
+  const known = state?.recoveryKey === head.signer || state?.trusted.includes(head.signer) === true;
   if (!known) throw unauthenticated();
 }
 

@@ -12,7 +12,7 @@ export const snapshotRoutes = (context: RelayContext): SignedRoute[] => [
   {
     method: "PUT",
     pattern: `${BASE}/:id`,
-    auth: { ...device, maxBody: context.maxSnapshotBytes, checkSignerFirst: true },
+    auth: { ...device, maxBody: context.maxSnapshotBytes, admitFirst: true },
     async handle({ signer, params, body }) {
       const head = parseJson(SnapshotUploadHeadSchema, body);
       await putSnapshot(context, { group: params.g ?? "", id: params.id ?? "", signer, head, bytes: body });

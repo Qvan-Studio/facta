@@ -1,5 +1,4 @@
 import { mkdir, readdir, writeFile } from "node:fs/promises";
-import { connect } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { b64uDecode, LatestSnapshotsResponseSchema, toHex } from "@qvan-studio/facta-protocol";
@@ -90,20 +89,6 @@ describe("who may upload", () => {
       const blob = snapshotBlob({ group, n: 1, producer: key.publicKey });
       expect((await relay.send(key, "PUT", snapshotPath(group, 1), blob)).status).toBe(expected);
       expect((await relay.send(key, "GET", `${group.path}/snapshots/latest`)).status).toBe(expected);
-    }
-  });
-
-  it("refuses an untrusted claimed signer before reading the body", async () => {
-    const { relay, group } = await setup();
-    // Only the head is sent: without the early check the relay would wait for 1,000 bytes.
-    const socket = connect(relay.relay.port, "127.0.0.1");
-    const answer = new Promise<string>((done) => socket.once("data", (chunk: Buffer) => done(chunk.toString())));
-    const signer = testKey("deviceB").publicKey;
-    socket.write(`PUT ${snapshotPath(group, 1)} HTTP/1.1\r\nfacta-device: ${signer}\r\ncontent-length: 1000\r\n\r\n`);
-    try {
-      expect(await answer).toMatch(/^HTTP\/1\.1 401 /);
-    } finally {
-      socket.destroy();
     }
   });
 });

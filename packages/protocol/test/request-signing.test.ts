@@ -3,6 +3,7 @@ import {
   AUTH_HEADERS,
   authHeaders,
   bodySha256,
+  readAuthHeaders,
   REQUEST_WINDOW_MS,
   requestSigningInput,
   verifyRequestSignature,
@@ -125,5 +126,28 @@ describe("verifyRequestSignature verdicts", () => {
       ok: false,
       reason: "stale-timestamp",
     });
+  });
+});
+
+describe("readAuthHeaders, what is known before the body", () => {
+  const r = goldenRequests()[1] as GoldenRequest;
+  const read = (extra: Partial<Parameters<typeof readAuthHeaders>[0]> = {}) =>
+    readAuthHeaders({ method: r.method, path: r.path, headers: headersOf(r), nowMs: r.timestamp, ...extra });
+
+  it("returns the four values without checking the signature", () => {
+    const forged = b64uEncode(new Uint8Array(64));
+    expect(read({ headers: headersOf(r, { [AUTH_HEADERS.signature]: forged }) })).toEqual({
+      ok: true,
+      signer: goldenKeys()[r.signer]?.publicKey,
+      nonce: r.nonce,
+      timestamp: r.timestamp,
+      signature: forged,
+    });
+  });
+
+  it("gives the same reasons as verifyRequestSignature", () => {
+    expect(read({ headers: {} })).toEqual({ ok: false, reason: "missing-auth" });
+    expect(read({ headers: headersOf(r, { [AUTH_HEADERS.nonce]: "short" }) })).toEqual({ ok: false, reason: "malformed-auth" });
+    expect(read({ nowMs: r.timestamp + REQUEST_WINDOW_MS + 1 })).toEqual({ ok: false, reason: "stale-timestamp" });
   });
 });

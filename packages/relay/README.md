@@ -68,8 +68,14 @@ deleted. Creating a group does not use the reserve.
 
 A group keeps the two newest snapshots, each at most `--max-snapshot-bytes`. The manifest inside is
 stored a second time for listings: at most 64 KiB of JSON (413) and 8 objects and arrays deep (400).
-An upload, blob and stored manifest, is checked against the quota net of the snapshot it replaces. The relay holds a whole snapshot in memory while
-it takes it, and, like any request, the upload has 60 seconds to arrive.
+An upload, blob and stored manifest, is checked against the quota net of the snapshot it replaces. 
+
+The relay holds a whole snapshot in memory while it takes it, so it decides from the headers whether
+to read one at all: 401 unless the four `facta-*` headers are complete, well formed, inside the time
+window and name a key of the group, and 429 with `retry-after` over `--requests-per-minute` uploads
+a minute from the group (counted apart from its other requests) or while the group already has an
+upload running, or the relay four. Like any request, an upload has 60 seconds to arrive, and it holds
+its place until then.
 
 The pairing mailbox takes, per client address, 10 new mailboxes and 120 slot requests a minute.
 At most 1,000 mailboxes are open, each for 10 minutes, with up to 64 KiB per slot and 256 KiB in

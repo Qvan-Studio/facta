@@ -6,10 +6,11 @@ import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:
 import { RelayError, STATUS_OF } from "../errors.ts";
 import type { Log } from "../log.ts";
 import type { PushDeps } from "../services/context.ts";
-import { admitClaimedSigner, authenticate, type AuthOptions } from "./auth.ts";
+import { authenticate, type AuthOptions } from "./auth.ts";
 import { readBody } from "./body.ts";
 import { clientAddress, type RateLimiter } from "./rate-limit.ts";
 import { refusedStatus, send, sendError, type RelayResponse } from "./respond.ts";
+import { admitUpload, type UploadSlots } from "./upload-gate.ts";
 
 export interface RouteRequest {
   readonly signer: string;
@@ -43,6 +44,7 @@ export type Route = SignedRoute | OpenRoute;
 
 export interface RouterDeps extends PushDeps {
   readonly limiter: RateLimiter;
+  readonly uploads: UploadSlots;
   readonly log: Log;
   /** How long a refused upload is still read. */
   readonly lingerMs: number;
@@ -83,11 +85,15 @@ async function dispatch(deps: RouterDeps, match: Match, req: IncomingMessage, pa
     route.gate?.(clientAddress(req, deps.trustProxy));
     return route.handle({ params, body: await readBody(req, route.maxBody) });
   }
-  if (route.auth.checkSignerFirst === true) admitClaimedSigner(deps, req.headers, params);
-  const body = await readBody(req, route.auth.maxBody);
-  const signed = { method: route.method, path, headers: req.headers, body, params };
-  const { signer } = authenticate(deps, deps.limiter, signed, route.auth);
-  return route.handle({ signer, params, headers: req.headers, body });
+  const head = { method: route.method, path, headers: req.headers, params };
+  const release = route.auth.admitFirst === true ? admitUpload(deps, head) : undefined;
+  try {
+    const body = await readBody(req, route.auth.maxBody);
+    const { signer } = authenticate(deps, deps.limiter, { ...head, body }, route.auth);
+    return await route.handle({ signer, params, headers: req.headers, body });
+  } finally {
+    release?.(); // the body is not held past the handler
+  }
 }
 
 function fail(deps: RouterDeps, res: ServerResponse, error: unknown): void {

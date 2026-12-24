@@ -631,8 +631,13 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   The relay checks the ids, keeps the two newest by upload order and verifies neither the signature
   nor the Merkle root. The stored manifest is at most 64 KiB of JSON and 8 levels deep, because
   every listing sends it whole. An upload counts against the quota, blob and stored manifest, net of
-  the snapshot it replaces, and has no reserve. Because the cap is large, the relay reads the body only when the request names a
-  key of the group; the signature is still checked afterwards.
+  the snapshot it replaces, and has no reserve.
+- **Admitting an upload.** The relay holds a whole snapshot in memory, so before it reads one the
+  auth headers must be complete, well formed and inside the time window and name a key of the group,
+  a token is taken from a per-group upload limit (apart from the limit on signed requests, so this
+  unproven claim cannot use that up), and one of the slots must be free: one upload at a time per
+  group, four in all. Otherwise it answers 401, or 429 with `retry-after`, and the client tries
+  again. The signature is still checked once the body is there.
 - **Recovery lookup.** Signed by a recovery key; the answer is the ids of the groups that have it as
   their current recovery key. Any other signer gets the same 401 as every authentication failure.
   Nothing proves that whoever sent a `recovery-rotate` holds the new key, so a group can name a

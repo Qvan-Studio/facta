@@ -70,7 +70,15 @@ function pick(headers: VerifyRequestInput["headers"], name: string): Pick {
   return typeof value === "string" ? { found: value } : { malformed: true };
 }
 
-export function verifyRequestSignature(input: VerifyRequestInput): RequestVerdict {
+export type AuthHeadersVerdict =
+  | { ok: true; signer: string; nonce: string; timestamp: number; signature: string }
+  | { ok: false; reason: "missing-auth" | "malformed-auth" | "stale-timestamp" };
+
+/**
+ * What the request line and headers say before the body is read: all four auth headers, well formed
+ * and inside the time window. It proves nothing about the signer: only `verifyRequestSignature` does.
+ */
+export function readAuthHeaders(input: Omit<VerifyRequestInput, "body">): AuthHeadersVerdict {
   const raw = Object.values(AUTH_HEADERS).map((name) => pick(input.headers, name));
   if (raw.some((r) => "missing" in r)) return { ok: false, reason: "missing-auth" };
   const [signer, timestampText, nonce, signature] = raw.map((r) => ("found" in r ? r.found : undefined));
@@ -82,6 +90,13 @@ export function verifyRequestSignature(input: VerifyRequestInput): RequestVerdic
   if (malformed) return { ok: false, reason: "malformed-auth" };
   const timestamp = Number(timestampText);
   if (Math.abs(input.nowMs - timestamp) > REQUEST_WINDOW_MS) return { ok: false, reason: "stale-timestamp" };
+  return { ok: true, signer, nonce, timestamp, signature };
+}
+
+export function verifyRequestSignature(input: VerifyRequestInput): RequestVerdict {
+  const head = readAuthHeaders(input);
+  if (!head.ok) return head;
+  const { signer, nonce, timestamp, signature } = head;
   const signed = requestSigningInput({ method: input.method, path: input.path, bodySha256: bodySha256(input.body), timestamp, nonce });
   if (!verifyEd25519(signature, signed, signer)) return { ok: false, reason: "bad-signature" };
   return { ok: true, signer, nonce, timestamp };

@@ -7,6 +7,7 @@ import { RelayError } from "./errors.ts";
 import { createRateLimiter, type RateLimiter } from "./http/rate-limit.ts";
 import { applyBaseHeaders, refuseSocket, sendError } from "./http/respond.ts";
 import { createRouter, type Route } from "./http/router.ts";
+import { createUploadSlots, type UploadSlots } from "./http/upload-gate.ts";
 import { createLog, type Log } from "./log.ts";
 import { bodyRoutes } from "./routes/bodies.ts";
 import { deleteRoutes } from "./routes/delete.ts";
@@ -104,6 +105,7 @@ function every(ms: number, task: () => void, log: Log): NodeJS.Timeout {
 
 interface Memory {
   readonly limiter: RateLimiter; // signed requests
+  readonly uploads: UploadSlots;
   readonly pairingLimits: PairingLimits;
   readonly mailboxes: PairingMailboxes;
 }
@@ -111,6 +113,7 @@ interface Memory {
 function createMemory(config: RelayConfig, now: Now): Memory {
   return {
     limiter: createRateLimiter(config.requestsPerMinute, now),
+    uploads: createUploadSlots(),
     pairingLimits: createPairingLimits(now),
     mailboxes: createPairingMailboxes(now),
   };
@@ -142,7 +145,7 @@ export async function startRelay(config: RelayConfig, deps: RelayDeps = {}): Pro
   const { db } = context;
   const memory = createMemory(config, now);
   const timeouts = { ...TIMEOUTS, ...deps.timeouts };
-  const routerDeps = { ...context, limiter: memory.limiter, log, lingerMs: timeouts.lingerMs };
+  const routerDeps = { ...context, limiter: memory.limiter, uploads: memory.uploads, log, lingerMs: timeouts.lingerMs };
   const router = createRouter(buildRoutes(context, memory), routerDeps);
   const { server, inFlight } = createHttpServer(router, timeouts);
   let port: number;
