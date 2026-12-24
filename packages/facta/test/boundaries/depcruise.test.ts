@@ -95,6 +95,10 @@ describe("dependency boundaries", () => {
     ["hook-to-eval", ["eval-root-is-private", "hook-allowed-imports"]],
     ["home-to-eval", ["eval-root-is-private", "home-ipc-client-safe"]],
     ["ipc-to-eval", ["eval-root-is-private", "home-ipc-client-safe"]],
+    ["facta-to-relay-outside-wire", ["relay-only-from-cli-wire"]],
+    ["cli-wire-static-relay", ["relay-dynamic-only"]],
+    ["relay-route-to-storage", ["relay-routes-no-storage"]],
+    ["relay-storage-to-service", ["relay-storage-no-upper-layers"]],
     ["unresolvable", ["not-to-unresolvable"]],
   ])("fixture %s reports exactly %j", async (fixture, rules) => {
     const violations = await cruiseFixture(fixture);

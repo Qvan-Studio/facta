@@ -7,5 +7,5 @@
     "tsBuildInfoFile": ".tsbuild/src.tsbuildinfo"
   },
   "include": ["src"],
-  "references": [{ "path": "../protocol" }]
+  "references": [{ "path": "../protocol" }, { "path": "../relay" }]
 }

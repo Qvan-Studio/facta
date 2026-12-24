@@ -5,6 +5,8 @@
   "type": "module",
   "license": "AGPL-3.0-only",
   "engines": { "node": ">=24.12.0" },
+  "bin": { "facta-relay": "./dist/bin.js" },
+  "files": ["dist", "README.md"],
   "exports": {
     ".": {
       "facta-source": "./src/index.ts",
@@ -13,6 +15,11 @@
     }
   },
   "dependencies": {
-    "@qvan-studio/facta-protocol": "workspace:*"
+    "@qvan-studio/facta-protocol": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/curves": "2.5.0"
   }
 }
