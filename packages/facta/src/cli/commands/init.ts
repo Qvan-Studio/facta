@@ -1,12 +1,12 @@
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { INIT_STEPS, type InitContext } from "../init-steps/index.ts";
-import { unsupportedPlatformMessage } from "../init-steps/preflight.ts";
+import { unsupportedNodeMessage, unsupportedPlatformMessage } from "../init-steps/preflight.ts";
 import { nextSteps } from "../next-steps.ts";
 import { applySteps, line, messageOf, planSteps, type Planned } from "../step-runner.ts";
 
 /*
- * `facta init [--yes] [--no-service] [--system-node]`: flags, the platform check, then every step's plan, one
+ * `facta init [--yes] [--no-service] [--system-node]`: flags, the platform and Node checks, then every step's plan, one
  * confirmation and the applies. Exit 0 done, 1 failed, 2 usage or not confirmed.
  */
 
@@ -82,7 +82,8 @@ export async function runInit(args: readonly string[], io: InitIo): Promise<numb
     io.err(`facta init: ${flags.error}`);
     return 2;
   }
-  const unsupported = unsupportedPlatformMessage(io.platform, io.arch);
+  // Checked here as well as in preflight: an old Node cannot load what `createContext` needs.
+  const unsupported = unsupportedPlatformMessage(io.platform, io.arch) ?? unsupportedNodeMessage(process.versions.node);
   if (unsupported !== null) {
     io.err(unsupported);
     return 1;

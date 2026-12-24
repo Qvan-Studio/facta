@@ -3,7 +3,6 @@ import { homedir, hostname } from "node:os";
 import { createSystemClock } from "../adapters/clock-system/index.ts";
 import { createNobleCrypto, KeyFileError, readKeyFile } from "../adapters/crypto-noble/index.ts";
 import { checkModelFiles, ensureModel } from "../adapters/embedder-onnx/model-files.ts";
-import { createSqliteStore } from "../adapters/sqlite/index.ts";
 import { draftSyncIdentity, repairBootstrapOps, type SyncIdentityDeps } from "../app/sync-identity.ts";
 import { latestHlc } from "../core/hlc.ts";
 import type { Store } from "../core/ports/index.ts";
@@ -42,6 +41,8 @@ function peekKeys(home: string): ReturnType<typeof readKeyFile> | null {
 }
 
 async function withStore<T>(paths: FactaPaths, run: (store: Store) => Promise<T>): Promise<T> {
+  // Loaded here, not at the top: a Node without `node:sqlite` must still load this file.
+  const { createSqliteStore } = await import("../adapters/sqlite/index.ts");
   const store = await createSqliteStore({ path: paths.db });
   try {
     return await run(store);
