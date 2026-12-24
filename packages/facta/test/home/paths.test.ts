@@ -46,33 +46,34 @@ describe("factaPaths on POSIX", () => {
 });
 
 describe("factaPaths on Windows", () => {
-  it("names the pipe after the user, with no suffix for the default home", () => {
-    const paths = factaPaths({ USERPROFILE: "C:\\Users\\dev" }, "win32");
-    expect(paths.home).toBe("C:\\Users\\dev\\.facta");
-    expect(paths.socket).toBe(`\\\\.\\pipe\\facta-${safeUser}`);
-    expect(paths.deviceKeys).toBe("C:\\Users\\dev\\.facta\\keys\\device.json");
-  });
-
   const hashed = (home: string): string => {
     const hash = createHash("sha256").update(home.toLowerCase()).digest("hex").slice(0, 12);
     return `\\\\.\\pipe\\facta-${safeUser}-${hash}`;
   };
 
-  it("appends 12 hex characters of the SHA-256 of the lower-cased home for another home", () => {
+  it("names the pipe after the user and 12 hex characters of the SHA-256 of the lower-cased home", () => {
+    const paths = factaPaths({ USERPROFILE: "C:\\Users\\dev" }, "win32");
+    expect(paths.home).toBe("C:\\Users\\dev\\.facta");
+    expect(paths.socket).toBe(hashed(paths.home));
+    expect(paths.deviceKeys).toBe("C:\\Users\\dev\\.facta\\keys\\device.json");
+  });
+
+  it("ignores the case of the home", () => {
     const home = "C:\\Temp\\F-1";
     const env = { USERPROFILE: "C:\\Users\\dev", FACTA_HOME: home };
     expect(factaPaths(env, "win32").socket).toBe(hashed(home));
     expect(factaPaths({ ...env, FACTA_HOME: home.toLowerCase() }, "win32").socket).toBe(hashed(home));
   });
 
-  // The installed entry always sets FACTA_HOME, `npx … init` does not: both must reach the same daemon.
+  // The installed entry always sets FACTA_HOME, `npx … init` does not, and a service may see another
+  // USERPROFILE than the terminal: all must reach the same daemon.
   it.each([
-    "C:\\Users\\dev\\.facta",
-    "c:\\users\\DEV\\.FACTA",
-    "C:/Users/dev/.facta/",
-  ])("has no suffix when FACTA_HOME is the default home, written as %s", (factaHome) => {
-    const paths = factaPaths({ USERPROFILE: "C:\\Users\\dev", FACTA_HOME: factaHome }, "win32");
-    expect(paths.socket).toBe(`\\\\.\\pipe\\facta-${safeUser}`);
+    { USERPROFILE: "C:\\Users\\dev", FACTA_HOME: "C:\\Users\\dev\\.facta" },
+    { USERPROFILE: "C:\\Users\\dev", FACTA_HOME: "c:\\users\\DEV\\.FACTA" },
+    { USERPROFILE: "C:\\Users\\dev", FACTA_HOME: "C:/Users/dev/.facta/" },
+    { USERPROFILE: "D:\\elsewhere", FACTA_HOME: "C:\\Users\\dev\\.facta" },
+  ])("depends only on the home: %j", (env) => {
+    expect(factaPaths(env, "win32").socket).toBe(hashed("C:\\Users\\dev\\.facta"));
   });
 
   it("gives different homes different pipes", () => {

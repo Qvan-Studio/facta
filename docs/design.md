@@ -258,8 +258,8 @@ however many agent tools are open.
     `--system-node` asks for the same. An installed version keeps the Node it was installed with.
   - The installed entry finds its home in the `install.json` of its own version when `FACTA_HOME`
     is not set: a hook run without a shell cannot set variables on Windows.
-  - On Windows the pipe name has no suffix for the default home, and a hash of the path for any
-    other, whether or not `FACTA_HOME` is set.
+  - On Windows the pipe is named after the user and a hash of the home's path, and nothing else: a
+    service may see another `USERPROFILE` than the user's terminal.
   - `init` changes Claude Code's MCP servers only through `claude mcp`. To see what is registered
     it reads Claude Code's state file (`~/.claude.json`, or under `CLAUDE_CONFIG_DIR`), because
     `claude mcp get` can start the server, and with it the daemon, before the user confirmed.
