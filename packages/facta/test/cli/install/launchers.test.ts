@@ -3,7 +3,7 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import { renderLauncher } from "../../../src/cli/install/launchers.ts";
+import { launcherName, renderLauncher } from "../../../src/cli/install/launchers.ts";
 import { useTempDirs } from "../../support/temp-dir.ts";
 
 const run = promisify(execFile);
@@ -13,6 +13,17 @@ const posixLauncher = (nodePath: string, factaHome: string) => renderLauncher({ 
 const cmdLauncher = (nodePath: string, userProfile?: string) =>
   renderLauncher({ platform: "win32", nodePath, factaHome: "C:\\h", userProfile, ownNode: false });
 const ENTRY_LINE = '"%~dp0..\\node_modules\\@qvan-studio\\facta\\bin\\facta.js" %*\r\n';
+
+describe("launcherName", () => {
+  it.each([
+    ["win32", "facta.cmd"],
+    ["darwin", "facta"],
+    ["linux", "facta"],
+  ] as const)("on %s is %s, the name renderLauncher writes", (platform, name) => {
+    expect(launcherName(platform)).toBe(name);
+    expect(renderLauncher({ platform, nodePath: "/made/up/node", factaHome: "/made/up", ownNode: true }).name).toBe(name);
+  });
+});
 
 describe("renderLauncher", () => {
   it.each(["darwin", "linux"] as const)("writes a POSIX launcher named facta on %s", (platform) => {

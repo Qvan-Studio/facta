@@ -3,27 +3,35 @@
 Long-term memory for coding agents that runs on your machine and syncs between your devices
 without anyone else being able to read it.
 
-> **Status: design stage.** There is no code yet. This repository holds the design and the
-> build plan; each build step lands as its own pull request. Watch or star the repo to follow
-> along, and see [docs/design.md](docs/design.md) for the full design.
+> **Status: in development.** Local memory works when built from this repository: the daemon, the
+> MCP tools, the Claude Code hooks, `facta init`, `facta status`, the user service and
+> `facta upgrade`. Nothing is published to npm yet, so to try it you build and pack it yourself
+> ([the install test](.github/workflows/e2e.yml) shows how). Sync, the relay and the viewer are not
+> built yet, and anything, including the formats, may change before the first release.
 
-## What it will be
+## What it is
 
-Facta will remember what your coding agents learn: decisions, conventions, gotchas and
-preferences, and give that memory back when it is relevant. Agents will use it through MCP, so it
-is designed to work with Claude Code, Codex, Cursor, opencode and any other MCP client.
+Facta remembers what your coding agents learn: decisions, conventions, gotchas and preferences,
+and gives that memory back when it is relevant. Agents use it through MCP. `facta init` sets up
+Claude Code and Codex; Cursor, opencode and other MCP clients you add yourself.
 
-- **Local first.** Everything will run on your machine: SQLite with full-text and vector search,
-  a local embedding model and a small daemon. No account is needed, and after a one-time setup
-  that downloads the embedding model, no network either.
-- **Sync you can trust.** Devices will sync through a relay that only ever sees ciphertext. Every
-  change is a signed operation, encrypted end to end with post-quantum key exchange.
-- **Free self-hosted sync.** Run the relay yourself and sync your own devices at no cost. Shared
-  groups, planned after the first release, will use the same open protocol.
-- **A signed history.** Every memory will have a history of signed operations, so you can see
-  who changed what. A forget propagates to every device and the relay deletes the content.
+- **Local first.** Everything runs on your machine: SQLite with full-text and vector search, a
+  local embedding model and a small daemon that runs as a user service. No account is needed, and
+  after a one-time setup that downloads the embedding model, no network either.
+- **Sync you can trust** (planned). Devices will sync through a relay that only ever sees
+  ciphertext, with end-to-end encryption and post-quantum key exchange.
+- **Free self-hosted sync** (planned). You will run the relay yourself and sync your own devices
+  at no cost. Shared groups, planned after the first release, will use the same open protocol.
+- **A history of changes.** Every memory has a history of operations, so you can see who
+  changed what. Signing comes with sync, and with it a forget will propagate to every device and
+  the relay will delete the content.
 
-## How it will work
+For installing, upgrading and what `init` changes on your machine, see
+[packages/facta/README.md](packages/facta/README.md).
+
+## How it works
+
+The diagrams show the target. The relay, sync and the viewer are not built yet.
 
 ```
   coding agent ──MCP──▶ facta mcp (shim) ──▶ facta daemon ──▶ SQLite (FTS5 + vectors)
@@ -57,6 +65,8 @@ it.
 
 ## Contributing
 
-The project is at the design stage, so the most useful contributions right now are questions
-and design feedback in issues. See [CONTRIBUTING.md](CONTRIBUTING.md). To report a security
+Questions, design feedback and code are welcome: see the
+[open issues](https://github.com/Qvan-Studio/facta/issues) and the
+[roadmap](https://github.com/Qvan-Studio/facta/issues/1), and read
+[CONTRIBUTING.md](CONTRIBUTING.md). To report a security
 problem, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.

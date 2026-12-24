@@ -5,9 +5,11 @@ import { parse } from "smol-toml";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInit, type InitIo } from "../../../src/cli/commands/init.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
+import { launcherName } from "../../../src/cli/install/launchers.ts";
 import { chooseNode } from "../../../src/cli/install/node-path.ts";
 import { ServiceRefusedError } from "../../../src/cli/service/index.ts";
 import { nodeIn } from "../../../src/home/install-paths.ts";
+import { nextSteps } from "../../../src/cli/next-steps.ts";
 import { factaPaths } from "../../../src/home/paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { snapshot, useWorlds, type FakeWorld } from "../init-steps/context.ts";
@@ -146,6 +148,39 @@ describe("facta init", () => {
     expect(await snapshot(world.root, { directories: false })).toEqual(before);
     expect(adds(world)).toHaveLength(added);
     expect(run.out).not.toMatch(/^→/m);
+  });
+
+  const RESTART = "Facta is set up. Restart any open agent sessions so they load it.";
+  /** The command as `nextSteps` prints it; its own tests say what that is. */
+  const checkLine = (world: FakeWorld): string =>
+    nextSteps({ home: world.ctx.paths.home, platform: world.ctx.platform, agentsChanged: false }).trimStart();
+
+  it("ends with what to do next, naming a launcher that is there", async () => {
+    const world = await makeWorld();
+    const run = await init(world, ["--yes", "--no-service"]);
+    expect(run.code).toBe(0);
+    expect(run.out.endsWith(`\n\n${RESTART}\n${checkLine(world)}`)).toBe(true);
+    expect(existsSync(join(installLayout(world.ctx.paths.home).current, "bin", launcherName(world.ctx.platform)))).toBe(true);
+  });
+
+  it("ends with only the command to check on it when no agent changed", async () => {
+    const world = await makeWorld();
+    await init(world);
+    const run = await init(world);
+    expect(run.out.endsWith(`\n\n${checkLine(world)}`)).toBe(true);
+    expect(run.out).not.toContain(RESTART);
+  });
+
+  it("says nothing of what is next when an agent fails or the question is answered no", async () => {
+    const world = await makeWorld();
+    const refused = await init(world, [], { isTTY: true, confirm: () => Promise.resolve(false) });
+    world.fake.addFails = true;
+    const failed = await init(world);
+    expect([refused.code, failed.code]).toEqual([2, 1]);
+    for (const run of [refused, failed]) {
+      expect(run.out).not.toContain("To check on it");
+      expect(run.out).not.toContain(RESTART);
+    }
   });
 
   it("asks once when it has changes, and changes nothing when refused", async () => {

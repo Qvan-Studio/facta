@@ -2,6 +2,7 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { INIT_STEPS, type InitContext } from "../init-steps/index.ts";
 import { unsupportedPlatformMessage } from "../init-steps/preflight.ts";
+import { nextSteps } from "../next-steps.ts";
 import { applySteps, line, messageOf, planSteps, type Planned } from "../step-runner.ts";
 
 /*
@@ -54,6 +55,11 @@ async function confirmed(planned: readonly Planned[], io: InitIo): Promise<boole
   return io.confirm("Make these changes? [y/N] ");
 }
 
+const AGENT_STEPS: ReadonlySet<string> = new Set(["claude-code", "codex"]);
+
+const agentsChanged = (planned: readonly Planned[]): boolean =>
+  planned.some((item) => "plan" in item && item.plan.state === "change" && AGENT_STEPS.has(item.step.name));
+
 async function runSteps({ yes, systemNode, noService }: Flags, io: InitIo): Promise<number> {
   // An empty text only erases the line.
   const progress = process.stdout.isTTY
@@ -65,7 +71,9 @@ async function runSteps({ yes, systemNode, noService }: Flags, io: InitIo): Prom
     io.err("Nothing was changed.");
     return 2;
   }
-  return applySteps(planned, ctx, io.out);
+  const code = await applySteps(planned, ctx, io.out);
+  if (code === 0) io.out(nextSteps({ home: ctx.paths.home, platform: ctx.platform, agentsChanged: agentsChanged(planned) }));
+  return code;
 }
 
 export async function runInit(args: readonly string[], io: InitIo): Promise<number> {

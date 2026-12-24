@@ -7,6 +7,7 @@ import { checkInstall, checkProtocolFromTarball, snapshot, USER_CODEX_CONFIG, US
 import { daemonPid, shutdownDaemon } from "./daemon-control.mjs";
 import { childEnv, findOnPath, nodeOptionsRequire } from "./env.mjs";
 import { assertFreshUserHome, assertServiceAllowed, assertUsableHome, findTarballs } from "./preflight.mjs";
+import { printedCommands, runPrinted } from "./printed-command.mjs";
 import { run } from "./run.mjs";
 import { assertSystemdRunsDaemon, checkRunning, checkUpgrade, definitionState, guardService, installedVersion } from "./service-checks.mjs";
 import { assertNoDecoyRan, plantDecoys, upgradeFromInstalledCopy } from "./windows-decoys.mjs";
@@ -93,11 +94,20 @@ function shareMemory(home, env) {
   return succeed(process.execPath, [script, "--home", home], { cwd: join(home, "driver"), env: guarded, timeoutMs: SCENARIO_TIMEOUT_MS });
 }
 
+/** The command `init` ends with must work as printed, in every shell it could be pasted into. */
+async function checkStatus(home, env, initOutput) {
+  for (const { code, stdout } of await runPrinted(printedCommands(initOutput), { cwd: home, env })) {
+    assert.equal(code, 0, `the printed command exited ${code}`);
+    assert.match(stdout, /claude code {2}MCP registered/, "status does not show Claude Code's registration");
+  }
+}
+
 /** Installs without the service, checks, installs again and shares a memory offline. */
 async function installAndShare(home, env, tarballs) {
   try {
-    await step("facta init", () => init(home, env, tarballs));
+    const first = await step("facta init", () => init(home, env, tarballs));
     const installed = await step("check what init did", () => checkInstall(home));
+    await step("run the command init ends with", () => checkStatus(home, env, first.stdout));
     const before = snapshot(home, installed);
     await step("facta init again", () => init(home, env, tarballs));
     assert.deepEqual(snapshot(home, installed), before, "the second init changed something");

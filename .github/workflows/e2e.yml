@@ -42,7 +42,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # A space in the Windows home: `init` then prints the quoted commands, which the test runs.
+        include:
+          - { os: ubuntu-latest, home: home }
+          - { os: macos-latest, home: home }
+          - { os: windows-latest, home: "home dir" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,7 +92,7 @@ jobs:
       - name: Restore model cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/home/.facta/models
+          path: ${{ runner.temp }}/${{ matrix.home }}/.facta/models
           key: facta-model-${{ hashFiles('packages/facta/src/adapters/embedder-onnx/manifest.ts') }}
 
       # `--service` registers a real LaunchAgent or Scheduled Task, and upgrades it.
@@ -97,7 +101,7 @@ jobs:
         env:
           PACKAGES_DIR: ${{ runner.temp }}/pkgs
           NEWER_DIR: ${{ runner.temp }}/newer
-          E2E_HOME: ${{ runner.temp }}/home
+          E2E_HOME: ${{ runner.temp }}/${{ matrix.home }}
         run: |
           service=()
           if [ "$RUNNER_OS" != Linux ]; then service=(--service --newer "$NEWER_DIR"); fi
@@ -109,7 +113,7 @@ jobs:
         env:
           PACKAGES_DIR: ${{ runner.temp }}/pkgs
           NEWER_DIR: ${{ runner.temp }}/newer
-          MODELS_DIR: ${{ runner.temp }}/home/.facta/models
+          MODELS_DIR: ${{ runner.temp }}/${{ matrix.home }}/.facta/models
         run: |
           sudo useradd --create-home factae2e
           sudo loginctl enable-linger factae2e
@@ -190,8 +194,8 @@ jobs:
         with:
           name: e2e-logs-${{ matrix.os }}
           path: |
-            ${{ runner.temp }}/home/.facta/logs
-            ${{ runner.temp }}/home/netguard.log*
+            ${{ runner.temp }}/${{ matrix.home }}/.facta/logs
+            ${{ runner.temp }}/${{ matrix.home }}/netguard.log*
             ${{ runner.temp }}/factae2e
           include-hidden-files: true
           if-no-files-found: ignore

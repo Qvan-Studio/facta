@@ -20,9 +20,12 @@ function start(program, args, options) {
   });
 }
 
-/** Resolves with `{ code, pid, stdout, stderr }`; rejects when the program cannot start or takes too long. */
-export function run(program, args, { cwd, env, input = "", timeoutMs = 60_000, quiet = false } = {}) {
-  const child = start(program, args, { cwd, env, windowsHide: true });
+/**
+ * Resolves with `{ code, pid, stdout, stderr }`; rejects when the program cannot start or takes too long.
+ * `verbatim` hands Windows the arguments unquoted.
+ */
+export function run(program, args, { cwd, env, input = "", timeoutMs = 60_000, quiet = false, verbatim = false } = {}) {
+  const child = start(program, args, { cwd, env, windowsHide: true, windowsVerbatimArguments: verbatim });
   const output = { stdout: "", stderr: "" };
   for (const name of ["stdout", "stderr"]) {
     child[name].setEncoding("utf8");

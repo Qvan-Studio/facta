@@ -26,6 +26,8 @@ export interface LauncherOptions {
 const CMD_UNSAFE = /["%^\r\n]/;
 const PROFILE_VARIABLE = "%USERPROFILE%";
 
+export const launcherName = (platform: NodeJS.Platform): Launcher["name"] => (platform === "win32" ? "facta.cmd" : "facta");
+
 const shQuote = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
 function posixLauncher(nodePath: string, factaHome: string): string {
@@ -63,7 +65,7 @@ function cmdLauncher(node: string): string {
 export function renderLauncher({ platform, nodePath, factaHome, userProfile, ownNode }: LauncherOptions): Launcher {
   if (platform === "win32") {
     const node = ownNode ? "%~dp0node.exe" : cmdPath(nodePath, userProfile);
-    return { name: "facta.cmd", content: cmdLauncher(node) };
+    return { name: launcherName(platform), content: cmdLauncher(node) };
   }
-  return { name: "facta", content: posixLauncher(nodePath, factaHome) };
+  return { name: launcherName(platform), content: posixLauncher(nodePath, factaHome) };
 }
