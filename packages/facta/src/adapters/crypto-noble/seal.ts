@@ -55,8 +55,9 @@ export function openPart(input: OpenInput, keyFor: (epochId: string) => Uint8Arr
   if (blob[0] !== SEALED || boxBytes < BLOCK_BYTES || boxBytes % BLOCK_BYTES !== 0) {
     throw new CryptoError("malformed", "not a sealed part");
   }
-  const key = keyFor(uuidFromBytes(blob.subarray(1, 1 + EPOCH_ID_BYTES)));
-  if (key === undefined) throw new CryptoError("unknown-epoch", "no key for the epoch of this part");
+  const epochId = uuidFromBytes(blob.subarray(1, 1 + EPOCH_ID_BYTES));
+  const key = keyFor(epochId);
+  if (key === undefined) throw new CryptoError("unknown-epoch", "no key for the epoch of this part", epochId);
   let padded: Uint8Array;
   try {
     const nonce = blob.subarray(1 + EPOCH_ID_BYTES, HEADER_BYTES);

@@ -58,10 +58,13 @@ export type CryptoErrorCode =
 
 export class CryptoError extends Error {
   readonly code: CryptoErrorCode;
-  constructor(code: CryptoErrorCode, message: string) {
+  /** On `unknown-epoch` from `open`: the epoch the part is sealed with. */
+  readonly epochId: string | undefined;
+  constructor(code: CryptoErrorCode, message: string, epochId?: string) {
     super(message);
     this.name = "CryptoError";
     this.code = code;
+    this.epochId = epochId;
   }
 }
 

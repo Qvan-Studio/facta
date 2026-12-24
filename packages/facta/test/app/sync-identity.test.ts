@@ -10,6 +10,8 @@ import { describe, expect, it } from "vitest";
 import { createNobleCrypto } from "../../src/adapters/crypto-noble/index.ts";
 import { createMemoryStore } from "../../src/adapters/memory/index.ts";
 import { createSqliteStore } from "../../src/adapters/sqlite/index.ts";
+import { buildOp } from "../../src/app/build-op.ts";
+import { commitOps } from "../../src/app/commit.ts";
 import { draftSyncIdentity, repairBootstrapOps, type SyncIdentityDeps } from "../../src/app/sync-identity.ts";
 import { parseOpParts } from "../../src/core/op/schemas.ts";
 import type { KeyEpochStructure } from "../../src/core/op/types.ts";
@@ -75,6 +77,17 @@ describe("the first-device sync identity", () => {
     expect(draft.confirmPositions.every((n) => Number.isInteger(n) && n >= 1 && n <= 24)).toBe(true);
     expect(await readFile(join(home, "keys", "device.json"), "utf8")).toBe(before);
     expect((await deps.store.ops.groupOps()).length).toBe(0);
+  });
+
+  it("stamps the bootstrap ops before the ops already written, so a relay takes those afterwards", async () => {
+    const world = await setUp();
+    const early = buildOp(world.deps, { type: "group-setting/v1", key: "history", value: "keep" }, null);
+    await commitOps(world.store, [early]);
+    await draftSyncIdentity(world.deps, { deviceName: "test laptop" }).commit();
+    const hlcs = (world.crypto.pendingBootstrap()?.ops ?? []).map((op) => op.header.hlc);
+    expect(hlcs).toHaveLength(2);
+    expect(hlcs[0]! < hlcs[1]!).toBe(true);
+    expect(hlcs[1]! < early.hlc).toBe(true);
   });
 
   it("draws positions from the clock's random bytes, skipping biased and repeated ones", async () => {
