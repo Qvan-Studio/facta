@@ -83,6 +83,14 @@ describe("facta recovery rotate", () => {
     await syncAll(a, b);
   });
 
+  it("wraps the older epochs to the new phrase itself, with no other device to do it", async () => {
+    const { a } = await group();
+
+    const { phrase } = await rotate(a);
+
+    expect(await textsOn(await restore(phrase))).toEqual(["before the rotation"]);
+  });
+
   it("restores after two rotations, and keeps the genesis key the group's root", async () => {
     const { a, b } = await group();
     const genesis = a.crypto.group()!.recovery.signPublicKey;
