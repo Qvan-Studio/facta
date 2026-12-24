@@ -1,4 +1,5 @@
-import { CryptoError, type Crypto, type Store } from "../core/ports/index.ts";
+import { CryptoError, type Crypto, type GroupKeys, type Store } from "../core/ports/index.ts";
+import type { TrustState } from "../core/trust.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
 import { currentEpoch, keyEpochViews, type KeyEpochView } from "../core/trust/epochs.ts";
 import type { Op } from "../core/op/types.ts";
@@ -42,12 +43,28 @@ async function unwrapMine(deps: KeyEpochDeps, ops: readonly Op[], authorized: re
   return unwrapped;
 }
 
-export async function absorbKeyEpochs(deps: KeyEpochDeps): Promise<{ unwrapped: number }> {
-  const { store, crypto } = deps;
+export interface KeyEpochReplay {
+  readonly group: GroupKeys;
+  readonly ops: readonly Op[];
+  readonly trust: TrustState;
+  /** The accepted KeyEpochs. */
+  readonly views: readonly KeyEpochView[];
+}
+
+/** The stored group ops replayed, or null without a group. */
+export async function replayKeyEpochs({ store, crypto }: KeyEpochDeps): Promise<KeyEpochReplay | null> {
   const group = crypto.group();
-  if (group === null) return { unwrapped: 0 };
+  if (group === null) return null;
   const ops = await store.ops.groupOps();
-  const authorized = keyEpochViews(ops, reduceGroup(ops, group.recovery.signPublicKey).trust);
+  const { trust } = reduceGroup(ops, group.recovery.signPublicKey);
+  return { group, ops, trust, views: keyEpochViews(ops, trust) };
+}
+
+export async function absorbKeyEpochs(deps: KeyEpochDeps): Promise<{ unwrapped: number }> {
+  const { crypto } = deps;
+  const replayed = await replayKeyEpochs(deps);
+  if (replayed === null) return { unwrapped: 0 };
+  const { ops, views: authorized } = replayed;
   const unwrapped = await unwrapMine(deps, ops, authorized);
 
   const held = new Set(crypto.epochIds());

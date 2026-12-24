@@ -159,13 +159,17 @@ export async function runPairing(a: Side, j: Side, run: Run = {}) {
 
 const appDeps = (r: Replica) => ({ clock: r.clock, device: { deviceId: r.deviceId, syncGroupId: r.syncGroupId() } });
 
-/** What a re-key (#37) does: a new epoch, wrapped to `recipients`, then taken up. */
+/** What a re-key does: a new epoch, wrapped to `recipients` and the recovery key, then taken up. */
 export async function rotate(from: Replica, recipients: readonly Replica[]): Promise<string> {
   const epochId = await from.crypto.createEpoch();
-  const wrappedKeys = recipients.map((to) => ({
-    recipient: to.deviceId,
-    wrapped: from.crypto.wrapKey(epochId, to.crypto.device().kemPublicKey),
-  }));
+  const recovery = from.crypto.group()!.recovery;
+  const wrappedKeys = [
+    ...recipients.map((to) => ({
+      recipient: to.deviceId,
+      wrapped: from.crypto.wrapKey(epochId, to.crypto.device().kemPublicKey),
+    })),
+    { recipient: recovery.signPublicKey, wrapped: from.crypto.wrapKey(epochId, recovery.kemPublicKey) },
+  ];
   await commitOps(from.store, [buildOp(appDeps(from), { type: "key-epoch/v1", epochId, wrappedKeys }, null)]);
   await absorbKeyEpochs({ store: from.store, crypto: from.crypto, localDeviceId: from.deviceId, log: () => undefined });
   return epochId;

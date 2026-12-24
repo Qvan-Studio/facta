@@ -142,6 +142,7 @@ function httpTransportFor(url: string, syncGroupId: string, { crypto, clock, dev
 function syncServiceFor(paths: FactaPaths, url: string, deps: SyncIdentityDeps): SyncService {
   const { crypto, store, clock, device } = deps;
   const syncGroupId = (): string => crypto.group()?.syncGroupId ?? device.syncGroupId;
+  const pendingJoin = async () => (await loadConfig(paths)).sync.pendingJoin;
   const service = createSyncService({
     store,
     transport: httpTransportFor(url, syncGroupId(), deps),
@@ -153,8 +154,8 @@ function syncServiceFor(paths: FactaPaths, url: string, deps: SyncIdentityDeps):
     // The daemon embeds what was pulled here when it next starts, and there is no log to write.
     afterCommit: () => undefined,
     log: () => undefined,
+    joinPending: async () => (await pendingJoin()) !== undefined,
   });
-  const pendingJoin = async () => (await loadConfig(paths)).sync.pendingJoin;
   const checked = checkingJoin(service, {
     store,
     crypto,

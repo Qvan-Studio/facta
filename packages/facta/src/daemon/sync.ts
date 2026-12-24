@@ -103,6 +103,7 @@ function serviceFor(deps: DaemonSyncDeps, state: State): SyncService {
       localDeviceId: device.deviceId,
       currentSyncGroupId: () => crypto.group()?.syncGroupId ?? device.syncGroupId,
       afterCommit: () => state.afterCommit(),
+      joinPending: () => state.settings.sync.pendingJoin !== undefined,
       log: (event) => logEvent(deps.log, event),
     });
     const checked = checkingJoin(sync, {

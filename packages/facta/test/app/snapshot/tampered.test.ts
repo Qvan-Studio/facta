@@ -174,6 +174,10 @@ describe("a snapshot taken after a rotation of the recovery key", () => {
     await write(a, "Written after the rotation");
     await a.sync.syncOnce();
     const c = await joined(a, () => world.replica());
+    // The rotation made A re-key. As pairing does, and `joined` does not, hand over every epoch.
+    for (const epochId of a.crypto.epochIds()) {
+      await c.crypto.unwrapKey(epochId, a.crypto.wrapKey(epochId, c.crypto.device().kemPublicKey));
+    }
     await produce(a);
     const spy = serving(c.transport, [await latestBlob(a)]);
 

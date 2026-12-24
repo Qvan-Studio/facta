@@ -40,6 +40,20 @@ describe("key-epoch intake", () => {
     expect(await held(b)).toEqual([[id, "unknown-epoch"]]);
   });
 
+  it("leaves a current epoch that only trusted devices hold alone, and re-keys once one is removed", async () => {
+    const { a, b } = await world.pair();
+    const before = a.crypto.currentEpochId();
+    await a.sync.syncOnce();
+    expect(a.crypto.currentEpochId()).toBe(before);
+
+    a.clock.setWallMs(START + 1_000);
+    const deps = { clock: a.clock, device: { deviceId: a.deviceId, syncGroupId: a.syncGroupId() } };
+    await commitOps(a.store, [buildOp(deps, { type: "device-remove/v1", key: b.deviceId }, null)]);
+    await a.sync.syncOnce();
+
+    expect(a.crypto.currentEpochId()).not.toBe(before);
+  });
+
   it("logs a wrap that does not open and carries on", async () => {
     const { a, b } = await world.pair();
     const epochId = "0194f7c2-0000-7000-8000-0000000000e9";
