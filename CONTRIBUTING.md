@@ -35,6 +35,29 @@ bun run test                    # vitest, under Node
 bun run depcruise               # dependency-boundary check
 ```
 
+The sync end-to-end test runs the real relay and two real daemons, on macOS and Linux:
+
+```bash
+bun run build && bun run test:e2e:sync
+```
+
+Its processes see only a temporary directory: `HOME`, `FACTA_HOME`, `CLAUDE_CONFIG_DIR` and
+`CODEX_HOME` are inside it, `PATH` holds nothing but decoys of the service managers' programs, and
+no service is installed. It does not touch your own Facta or agents. The first run downloads the
+embedding model (about 111 MB) and keeps it under `node_modules/.cache/facta-e2e`.
+`FACTA_E2E_ARTIFACTS=<dir>` keeps the logs. To run it in a container instead, on what is committed:
+
+```bash
+docker run -d --init --name facta-sync-e2e node:26-bookworm sleep infinity
+docker exec facta-sync-e2e npm install --global bun@1.4.5
+docker exec facta-sync-e2e mkdir /src
+git archive HEAD | docker exec -i facta-sync-e2e tar -x -C /src
+docker exec -w /src facta-sync-e2e sh -c "bun install --frozen-lockfile && bun run build && bun run test:e2e:sync"
+docker rm -f -v facta-sync-e2e
+```
+
+The check with two real machines is in [docs/runbook.md](docs/runbook.md).
+
 Relative imports use the `.ts` extension (`import { x } from "./hlc.ts"`).
 
 ## License

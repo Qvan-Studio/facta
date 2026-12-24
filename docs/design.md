@@ -1496,7 +1496,8 @@ None at the moment.
 - **CI/CD.** GitHub Actions on GitHub-hosted runners only. The repository is public, and fork pull
   requests must never reach self-hosted runners. Releases on tag: npm publish through npm trusted
   publishing (OIDC, with provenance, so no one-time password is needed) and the relay image to
-  GHCR. CI runs gitleaks, type checks, tests and the dependency-boundary check.
+  GHCR. CI runs gitleaks, type checks, tests, the dependency-boundary check and a sync end-to-end
+  test: one real relay and two real daemons. [The runbook](runbook.md) has the check on two machines.
 - **Repository hygiene.** Pull requests only, squash merges, required CI, secret scanning, push
   protection, and private vulnerability reporting.
 
