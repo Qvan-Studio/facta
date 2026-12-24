@@ -37,13 +37,13 @@ export async function putBody(context: RelayContext, name: BlobName, bytes: Uint
   const sha256 = bodySha256(bytes);
   if (sha256 !== hashOf(header, name.part)) throw new RelayError("hash-mismatch", "The body does not match its header");
   if (alreadyStored(db, name)) return { stored: false };
-  assertWithinQuota(context, name.group, bytes.length);
+  assertWithinQuota(context, name.group, { bytes: bytes.length });
   const temp = await blobs.writeTemp(bytes);
   try {
     // Checked again: another upload or a delete may have run while the file was written.
     return transaction(db, () => {
       if (alreadyStored(db, name)) return { stored: false };
-      assertWithinQuota(context, name.group, bytes.length);
+      assertWithinQuota(context, name.group, { bytes: bytes.length });
       blobs.publish(temp, name);
       insertBodyRow(db, name, { state: "present", sha256, size: bytes.length });
       addBytesUsed(db, name.group, bytes.length);

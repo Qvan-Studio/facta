@@ -110,3 +110,49 @@ describe("trust over HTTP", () => {
     expect((await query(relay, g, c)).status).toBe(401);
   });
 });
+
+describe("headers written under another device's id", () => {
+  const b = testKey("deviceB");
+  const far = hlcAt(2 ** 45);
+
+  /** A group trusting the device from `createGroup` (A) and b. */
+  async function twoDevices() {
+    const relay = await startTestRelay();
+    const g = await createGroup(relay);
+    const add = makeHeader({ group: g.id, n: 3, author: g.device, trustType: "device-add", subject: b.publicKey });
+    expect((await push(relay, g, g.device, [add])).status).toBe(200);
+    return { relay, g };
+  }
+
+  it.each([
+    ["a key-epoch", "key-epoch", false],
+    ["a device-add of the other device", "device-add", true],
+    ["a device-remove", "device-remove", true],
+  ] as const)("refuses %s signed by a trusted device, so the author is not blocked", async (_name, trustType, hasSubject) => {
+    const { relay, g } = await twoDevices();
+    const subject = hasSubject ? { subject: g.device.publicKey } : {};
+    const forged = makeHeader({ group: g.id, n: 4, author: g.device, signer: b, hlc: far, trustType, ...subject });
+    const reply = await push(relay, g, b, [forged]);
+    expect([reply.status, errorCode(reply)]).toEqual([403, "forbidden"]);
+    const remove = makeHeader({ group: g.id, n: 5, author: g.device, trustType: "device-remove", subject: b.publicKey });
+    expect((await push(relay, g, g.device, [remove])).status).toBe(200);
+  });
+
+  it("refuses a device-add introducing an author that is already trusted but has pushed nothing", async () => {
+    const { relay, g } = await twoDevices();
+    const c = testKey("deviceC");
+    const add = makeHeader({ group: g.id, n: 4, author: g.device, trustType: "device-add", subject: c.publicKey });
+    expect((await push(relay, g, g.device, [add])).status).toBe(200);
+    const forged = makeHeader({ group: g.id, n: 5, author: c, signer: b, hlc: far, trustType: "device-add", subject: c.publicKey });
+    expect((await push(relay, g, b, [forged])).status).toBe(403);
+  });
+
+  it("accepts an old device's device-add for its replacement (device reset)", async () => {
+    const { relay, g } = await twoDevices();
+    const next = testKey("deviceC");
+    const add = makeHeader({ group: g.id, n: 4, author: next, signer: g.device, trustType: "device-add", subject: next.publicKey });
+    expect((await push(relay, g, g.device, [add])).status).toBe(200);
+    expect((await push(relay, g, g.device, [add])).json()).toEqual({ accepted: [], duplicate: [add.opId] });
+    expect((await query(relay, g, next)).status).toBe(200);
+  });
+});
