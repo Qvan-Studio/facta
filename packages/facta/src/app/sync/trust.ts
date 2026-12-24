@@ -1,5 +1,5 @@
 import { trustFieldsFor, type OpHeader } from "../../core/op/header.ts";
-import { isGroupOp, type Op, type Structure } from "../../core/op/types.ts";
+import { isGroupOp, opSigner, type Op, type Structure } from "../../core/op/types.ts";
 import { reduceGroup } from "../../core/reduce/reduce-group.ts";
 
 /* Who may sign. Signatures prove a key, not its authority: that comes from the applied group ops. */
@@ -12,34 +12,46 @@ export interface Admission {
   isKnown(key: string): boolean;
   /** Call for every op that will be applied. */
   accept(op: Op): void;
-  /** The current recovery key may write under another device's id. */
+  /** The genesis key may write under another device's id. */
   readonly recoveryKey: string;
+  /** Subject of a RecoveryRotate whose signer is known. Grows only, like the known signers. */
+  isRotatedIn(key: string): boolean;
+}
+
+function admittedKeys(ops: readonly Op[], recoveryKey: string) {
+  const known = new Set(reduceGroup(ops, recoveryKey).trust.knownSigners);
+  const rotatedIn = ops.flatMap((op) =>
+    op.structure.type === "recovery-rotate/v1" && known.has(opSigner(op)) ? [op.structure.signPublicKey] : [],
+  );
+  return { known, rotatedIn: new Set(rotatedIn) };
 }
 
 export function createAdmission(groupOps: readonly Op[], recoveryKey: string): Admission {
   const ops = [...groupOps];
-  let known: ReadonlySet<string> | undefined;
-  const signers = (): ReadonlySet<string> => (known ??= new Set(reduceGroup(ops, recoveryKey).trust.knownSigners));
+  let cache: { readonly known: ReadonlySet<string>; readonly rotatedIn: ReadonlySet<string> } | undefined;
+  const signers = () => (cache ??= admittedKeys(ops, recoveryKey));
   return {
     recoveryKey,
-    isKnown: (key) => signers().has(key),
+    isKnown: (key) => signers().known.has(key),
+    isRotatedIn: (key) => signers().rotatedIn.has(key),
     accept(op) {
       if (!isGroupOp(op)) return;
       ops.push(op);
-      known = undefined;
+      cache = undefined;
     },
   };
 }
 
 /**
  * The relay's rule for who may write under a device id, checked again because the relay is not
- * trusted: a signer other than the author is the recovery key, or signs the device-add that
- * introduces that author.
+ * trusted: a signer other than the author is the genesis key, or signs the device-add that
+ * introduces that author, or is a rotated-in recovery key signing a device-remove.
  */
-export function mayWriteAs(header: OpHeader, recoveryKey: string): boolean {
+export function mayWriteAs(header: OpHeader, admission: Pick<Admission, "recoveryKey" | "isRotatedIn">): boolean {
   const { deviceId, signerKey } = header;
-  if (signerKey === undefined || signerKey === deviceId || signerKey === recoveryKey) return true;
-  return header.trustType === "device-add" && header.subjectKey === deviceId;
+  if (signerKey === undefined || signerKey === deviceId || signerKey === admission.recoveryKey) return true;
+  if (header.trustType === "device-add" && header.subjectKey === deviceId) return true;
+  return header.trustType === "device-remove" && admission.isRotatedIn(signerKey);
 }
 
 /** The plaintext trust fields must say what the sealed structure says (docs/design.md). */

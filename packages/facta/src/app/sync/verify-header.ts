@@ -26,6 +26,9 @@ const reject = (header: OpHeader, why: "bad-signature" | "wrong-group" | "trust-
   verified: false,
 });
 
+/** The reject for a signer that may not write under the header's device id. */
+export const forbidden = (header: OpHeader): Outcome => reject(header, "trust-fields");
+
 /** Another header under an opId that is already held or taken: the first one stays. */
 function collides(screening: Screening, header: OpHeader, known: boolean): boolean {
   const seen = screening.seen.get(header.opId);
@@ -42,8 +45,10 @@ export async function screen(deps: SyncDeps, screening: Screening, header: OpHea
   if ((await deps.store.ops.header(header.opId)) !== null) return { kind: "skip", header, verified: false };
   if (!deps.crypto.verifyHeader(header)) return reject(header, "bad-signature");
   const { admission } = screening.run;
-  if (!mayWriteAs(header, admission.recoveryKey)) return reject(header, "trust-fields");
   const known = admission.isKnown(signerOf(header));
+  // Asked of known signers only: the RecoveryRotate that admits one may still be on its way, and a
+  // reject is final.
+  if (known && !mayWriteAs(header, admission)) return forbidden(header);
   if (screening.seen.get(header.opId)?.signature === header.signature) return { kind: "skip", header, verified: known };
   if (collides(screening, header, known)) return reject(header, "conflict");
   screening.seen.set(header.opId, { signature: header.signature, known });

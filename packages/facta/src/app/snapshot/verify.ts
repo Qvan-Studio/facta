@@ -78,17 +78,28 @@ async function checkDigests({ manifest, headers }: SnapshotBlob): Promise<Check>
   return same ? null : "frontier";
 }
 
+/** `mayWriteAs` of app/sync/trust.ts, over the blob's own headers. */
+function writerRule(headers: readonly OpHeader[], known: ReadonlySet<string>, recoveryKey: string) {
+  const rotatedIn = new Set(
+    headers.flatMap(({ trustType, subjectKey, signerKey, deviceId }) =>
+      trustType === "recovery-rotate" && known.has(signerKey ?? deviceId) ? [subjectKey] : [],
+    ),
+  );
+  return ({ deviceId, signerKey, trustType, subjectKey }: OpHeader): boolean => {
+    if (signerKey === undefined || signerKey === deviceId || signerKey === recoveryKey) return true;
+    if (trustType === "device-add" && subjectKey === deviceId) return true;
+    return trustType === "device-remove" && rotatedIn.has(signerKey);
+  };
+}
+
 /** Signed, by a key the trust replay knows and that may write under the header's device id. */
 async function checkSignatures({ headers }: SnapshotBlob, trust: TrustState, ctx: VerifyContext): Promise<Check> {
   const known = new Set(trust.knownSigners);
+  const mayWrite = writerRule(headers, known, ctx.recoveryKey);
   for (const [index, header] of headers.entries()) {
     await breathe(index);
     const signer = header.signerKey ?? header.deviceId;
-    const mayWrite =
-      signer === header.deviceId ||
-      signer === ctx.recoveryKey ||
-      (header.trustType === "device-add" && header.subjectKey === header.deviceId);
-    if (!mayWrite || !known.has(signer) || !ctx.crypto.verifyHeader(header)) return "header-signature";
+    if (!mayWrite(header) || !known.has(signer) || !ctx.crypto.verifyHeader(header)) return "header-signature";
   }
   return null;
 }
