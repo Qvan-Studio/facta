@@ -812,9 +812,19 @@ commit as pulled ones, which `app/sync` passes in: `app/snapshot` never imports 
   failure of this device (the key file, the file system) ends the cycle like a transport error:
   the headers already done are kept, and the rest, held ops included, stay as they were.
 - **A refused push still pulls.** When a sync cycle's push is refused in a way that leaves reading
-  unharmed (`over-quota`, `payload-too-large`, `out-of-order`, `hash-mismatch`, `conflict`), the
-  cycle pulls and then reports the push error. `offline`, `unauthorized`, `rate-limited` and
+  unharmed (`over-quota`, `payload-too-large`, `out-of-order`, `forbidden`, `hash-mismatch`,
+  `conflict`), the cycle pulls and then reports the push error. `offline`, `unauthorized`, `rate-limited` and
   other failures end the cycle.
+- **Trust ops the relay will never take.** A `forbidden` answer that names an op leaves that op
+  behind for good in two cases: another key signed it (a lost rotation, a dead reset), or it is a
+  trust op that this device's own replay ignores too (made after its own removal, which it had not
+  seen). The op is removed from the log, recorded as rejected, and the rest is sent. The second
+  condition means a relay cannot make an authorized removal disappear by refusing it.
+- **Re-wraps in a full group.** The relay keeps no reserve for a `KeyEpoch` that only wraps an
+  older epoch again. When a request is refused as `over-quota`, such re-wraps ahead of any
+  `DeviceRemove` in it are removed from the log and made again later, so they hold nothing back.
+  Trust ops whose headers the relay has but whose bodies it refused do not hold back the removals
+  behind them either.
 - **Forgetting in a full group.** After an `over-quota` refusal, push still sends the `Forget`,
   `Trim` and `Expire` ops behind the refused upload, so their deletes can free space. The quota is
   what the cycle reports, whatever the relay refuses next, so the pull still runs. Headers go in
@@ -1069,7 +1079,8 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   group's list: remove it there with `facta device remove`. A registered one is refused, also one whose
   registration was cut short after the relay had the group. The grant must fit one 64 KiB slot,
   which holds roughly 28 epochs: a group with more cannot pair yet.
-- **Epoch intake.** After each pulled page, a device unwraps the epoch keys addressed to it. The
+- **Epoch intake.** After each pulled page, a device unwraps the epoch keys addressed to it, or to
+  an id it had before a reset (the KEM key stayed). The
   current epoch is the one introduced last (by the first authorized `KeyEpoch` naming it) among
   those it holds, so wrapping an old epoch again changes nothing. It does not move away from an
   epoch no stored op names yet.
@@ -1077,9 +1088,18 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   emits a new `KeyEpoch` when a key without a say can open the current epoch: a removed device, or
   a recovery key that was rotated away. So two changes made at the same time still end in an epoch
   none of them can read. It does not run on an untrusted device, while a join is unchecked or a
-  group is not registered yet, in a dry run, or after an incomplete pull. It waits while the
-  `DeviceAdd` of such a key is still waiting for its body. When this device's
-  clock would not allow a write, it is skipped and logged.
+  group is not registered yet, in a dry run, or after an incomplete pull. It does not wait for a
+  `DeviceAdd` that is still held: anyone can make a header that looks like one.
+- **Repair.** In the same step the device wraps every epoch it holds to each other trusted device,
+  and to the current recovery key, that has no wrap of it. Only a wrap counts. A later `DeviceAdd`
+  does not show that the device was given the key, and an epoch made while a device was joining,
+  restoring or resetting was never wrapped to it. So pairing is followed by one wrap per epoch.
+  The repair waits while the device has unsent ops, because a wrap has no quota reserve.
+- **Epochs dated ahead.** While an accepted `KeyEpoch` is dated beyond the drift cap, this device's
+  clock would stamp a new epoch before it, and the old one would stay current. So it makes none:
+  the re-key and the repair are skipped and logged, and `remove`, `reset` and `rotate` refuse.
+  A `KeyEpoch` of a device that the command removes does not count. The re-key is skipped and
+  logged too when this device's own clock would not allow a write.
 - **Trusted-device list.** Built by replaying `DeviceAdd` and `DeviceRemove` ops, each signed by
   the recovery signing key or an already-trusted device. The list is replayed by the signer named
   in `signerKey`, which may differ from the author `deviceId` on device-trust ops. Their plaintext
@@ -1090,6 +1110,13 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   ops a removed device signed stay applied and state stays a function of the op set. What stops a
   removed device is the relay, which accepts pushes only from currently trusted keys, and the
   next key epoch, which is not wrapped to it. Clients do not tighten this rule.
+
+  **The limit of that.** State is a function of the op set, so a client cannot tell a late
+  `DeviceAdd` from a backdated one. A removed device, or someone with a rotated-out phrase, can
+  sign a `DeviceAdd` for a new key dated before the removal or rotation. The relay refuses it. A
+  dishonest relay that passes it on gets that key trusted on the other devices, and they then wrap
+  to it every epoch they hold, older ones included, and every later one. So with such a relay,
+  removing a device and rotating the phrase do not keep out someone who kept the old key.
 - **Recovery (every device lost).** `facta recovery restore [--relay <url>] [--group <id>]`, on an
   initialized device, asks for the phrase in a terminal, without an echo. There is no flag or
   variable that carries it. The phrase does not encode the sync group id, so the relay answers a
@@ -1108,23 +1135,36 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
      default), and sync.
 
   A device that was removed comes back this way, and so does one whose reset was left unfinished.
+  A `DeviceAdd` that never reached the relay is built again on the next run, with a new stamp:
+  another device restored since shares its author, the recovery key.
 - **Revoking a device (`facta device remove`).** Emits `DeviceRemove` and a `KeyEpoch` whose new
   key is wrapped to the remaining devices and the recovery key. Both are one transaction, pushed
   in one request, the removal first, and stamped ahead of the ops still unsent. The daemon does it
   when one runs (`sync.removeDevice`), else the command does, holding the daemon's lock. A device
-  cannot remove itself. The removed device keeps whatever it already decrypted and cannot read
-  anything written with a later epoch. A device that has not pulled since still seals with the old
+  cannot remove itself. The `DeviceRemove` is sealed with the epoch from before, so a device that
+  joins meanwhile can open it. The removed device keeps whatever it already decrypted and, from an
+  honest relay, gets nothing written with a later epoch (see the limit under Trusted-device list). A device that has not pulled since still seals with the old
   epoch until it pulls, because a push goes before the pull. The relay does not serve the removed
   device, so only a dishonest relay could pass those ops on to it. It never held the phrase.
 - **Rotating the recovery phrase (`facta recovery rotate`).** For a phrase that may have been seen.
-  It shows a new phrase and asks for three of its words, then commits in one transaction a
-  `RecoveryRotate` (signed by this device), a `DeviceRemove` of the genesis recovery key signed by
-  the **new** recovery key, a new epoch, and a wrap of every older epoch this device holds to the
-  new key. The first two are sealed with the epoch from before, so the other devices open them at
-  once. The genesis key stays the root of the trust replay: the removal takes no device off the
-  list, and is what lets a restore with the new phrase find where the log starts. The old phrase no
-  longer adds devices or finds the group. Whoever has it and a copy of the relay's data can still
-  read what was written before. The pull has to succeed first, or nothing is changed.
+  It shows a new phrase and asks for three of its words. The pull has to succeed first. Then, in
+  two steps, because the relay switches the recovery key at the `RecoveryRotate` header while wraps
+  are bodies that follow:
+  1. Wrap every epoch this device holds to the new key, and push. If the relay does not have all of
+     it, nothing is rotated and the old phrase stays the only one.
+  2. Commit and push a `RecoveryRotate` (signed by this device), a `DeviceRemove` of the genesis
+     recovery key signed by the **new** recovery key, and a new epoch. The first two are sealed with
+     the epoch from before, so the other devices open them at once. If the group is full and the
+     relay has none of it, the three are taken back.
+
+  The genesis key stays the root of the trust replay: its removal takes no device off the list, and
+  is what lets a restore with the new phrase find where the log starts. The command says the new
+  phrase is in force only when the relay has the `RecoveryRotate`. Then the old phrase no longer
+  adds devices or finds the group, but see the limit under Trusted-device list. Whoever has it and
+  a copy of the relay's data can still read what was written before. A rotation needs room in the
+  group: in one that is nearly full, the wraps of step 1 can fit while step 2 does not, and the
+  re-key that the unused key then calls for may not fit either, which holds up later ops until
+  there is room.
 - **Resetting a device (`facta device reset`).** For a device that the drift cap stopped from
   writing (`--force` otherwise). It gets a new signing key, so a new id; its memories, KEM key and
   epoch keys stay. Everything the old id wrote is pushed first, or nothing is changed. Then the key
@@ -1133,7 +1173,9 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   The `DeviceAdd` is sent by itself in a request signed by the old key; only when the relay has it
   is the old seed dropped. Until then ordinary sync is refused, and running the command again goes
   on from where it stopped. If another device removed this one meanwhile, `facta recovery restore`
-  is the way back. A device in no group just gets a new id, after a question.
+  is the way back. So it is in a full group, where the relay has no room for the new `DeviceAdd`:
+  it keeps none for one that a device signs, and it does for one that the recovery key signs. A
+  device in no group just gets a new id, after a question.
 
   ![Reset and restore](architecture/2026-12-24-device-management/device-management.svg)
 

@@ -166,6 +166,7 @@ mode. If `join` ended early after you said yes, or was killed, sync may stay pau
 the other device may already have added this one: run `facta pair` and `facta join` again, or
 follow what the command and `facta status` say to give up. A group with more than
 about 28 key epochs cannot pair yet; every removal and every rotation adds one or more.
+The sync after a pairing also sends the new device's copy of each key.
 
 Both exit 0 when paired, 1 when aborted or refused and 2 on wrong usage. `join` exits 3 when it
 got the group's keys but could not read the group's log to check that this device was added: run
@@ -176,8 +177,9 @@ question is answered by one line (`y` or `n`) on stdin.
 ### Removing a device
 
 `facta device remove` takes a name or the start of an id, asks, and makes a new key for the
-devices that stay. The removed device cannot read anything written from then on; what it already
-pulled stays readable on it. A device that has not synced since may still write with the old key
+devices that stay. The relay gives the removed device nothing written from then on; what it already
+pulled stays readable on it. This relies on the relay being honest: one that is not can let a
+removed device add itself back. A device that has not synced since may still write with the old key
 until it does. It exits 1 when the relay does not know yet: run `facta sync`, and until then the
 removed device can still sync. A device cannot remove itself. The removed one is told at its next
 sync and stops syncing on its own; its memories stay on it.
@@ -191,8 +193,9 @@ sync and stops syncing on its own; its memories stay on it.
   whether to remove the old devices. `--group` picks one when the phrase opens several. A removed
   device comes back the same way.
 - **The phrase may have been seen.** `facta recovery rotate` shows a new one and asks for three of
-  its words. The old one no longer adds devices. Whoever has it and a copy of the relay's data can
-  still read what was written before.
+  its words. Once it is in force the relay takes no new device from the old one. Whoever has the
+  old one and a copy of the relay's data can still read what was written before, and with the help
+  of a dishonest relay what is written later too.
 - **Writes are blocked because the clock was wrong.** `facta device reset` gives the device a new
   id; its memories stay. `--force` does it when the clock is fine.
 
@@ -202,10 +205,12 @@ exit 0 when done, 1 when they failed or refused and 2 on wrong usage.
 
 If one of them is killed or loses the network:
 
-- `reset`: run it again. Sync is refused until it has finished.
+- `reset`: run it again. Sync is refused until it has finished. If it says the group's storage is
+  full, run `facta recovery restore`, or free space from another device first.
 - `restore`: run it again. If it says the device is already in the group, run `facta sync`.
-- `rotate`: if it did not say that the new phrase is in force, keep both phrases and run
-  `facta sync`; then `rotate` again if you want to be sure which one counts.
+- `rotate`: if it said that nothing was rotated, the old phrase is the one that counts. If it did
+  not say which, or said the relay does not know yet, keep both phrases and run `facta sync`; then
+  `rotate` again if you want to be sure.
 - `remove`: run `facta sync`, or remove it again if `facta device list` still shows it.
 
 `init --relay` needs sync keys, which `init` makes in a terminal. It saves the URL and registers
