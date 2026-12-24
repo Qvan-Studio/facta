@@ -1,9 +1,12 @@
 import { request as httpRequest } from "node:http";
-import { ErrorResponseSchema, verifyRequestSignature } from "@qvan-studio/facta-protocol";
+import { ErrorResponseSchema } from "@qvan-studio/facta-protocol";
 import { goldenSeed, loadGolden, type GoldenKeyName } from "@qvan-studio/facta-protocol/testing";
 import { describe, expect, it } from "vitest";
+import { authenticate } from "../src/http/auth.ts";
+import { createRateLimiter } from "../src/http/rate-limit.ts";
+import { openRelayDatabase } from "../src/storage/schema.ts";
 import { groupId, keyFromSeed, opId, signRequest, testKey } from "./helpers/signer.ts";
-import { createGroup, errorCode, startTestRelay, type Reply, type TestRelay } from "./helpers/test-relay.ts";
+import { createGroup, errorCode, startTestRelay, tempDir, type Reply, type TestRelay } from "./helpers/test-relay.ts";
 
 interface GoldenRequest {
   name: string;
@@ -131,24 +134,26 @@ describe("request auth", () => {
     expect(reply.status).toBe(404);
   });
 
-  it("replays the golden request vectors: a valid signature passes verification at the relay's clock", async () => {
-    for (const vector of golden) {
-      const key = keyFromSeed(goldenSeed(vector.signer));
-      const headers = {
-        "facta-device": key.publicKey,
-        "facta-timestamp": String(vector.timestamp),
-        "facta-nonce": vector.nonce,
-        "facta-signature": vector.signature,
-      };
-      const body = Buffer.from(vector.bodyHex, "hex");
-      const input = { method: vector.method, path: vector.path, body, headers, nowMs: vector.timestamp };
-      expect(verifyRequestSignature(input).ok, vector.name).toBe(true);
-      const relay = await startTestRelay();
-      relay.advance(vector.timestamp - relay.now());
-      const reply = await relay.raw({ method: vector.method, path: vector.path, headers, body });
-      // Past authentication the vector's body or group means nothing here: 400 or 401 for the unknown
-      // group, 404 for the made-up route. Only an unrouted 404 or an auth-stage status is possible.
-      expect([400, 401, 404], vector.name).toContain(reply.status);
+  it("authenticates every golden request vector as its signer, at the vector's time", async () => {
+    const db = openRelayDatabase(await tempDir(), () => 0);
+    try {
+      for (const vector of golden) {
+        const key = keyFromSeed(goldenSeed(vector.signer));
+        const headers = {
+          "facta-device": key.publicKey,
+          "facta-timestamp": String(vector.timestamp),
+          "facta-nonce": vector.nonce,
+          "facta-signature": vector.signature,
+        };
+        const body = Buffer.from(vector.bodyHex, "hex");
+        const request = { method: vector.method, path: vector.path, headers, body, params: {} };
+        const deps = { db, now: () => vector.timestamp, maxGroupBytes: 1 };
+        const options = { group: false, signer: "any" as const, maxBody: body.length };
+        const result = authenticate(deps, createRateLimiter(600, deps.now), request, options);
+        expect(result, vector.name).toEqual({ signer: key.publicKey });
+      }
+    } finally {
+      db.close();
     }
   });
 });
