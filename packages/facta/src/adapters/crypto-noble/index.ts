@@ -74,7 +74,7 @@ function identityOps(ring: KeyRing, now: () => number): Identity {
 
 export function createNobleCrypto(opts: NobleCryptoOptions): Crypto {
   const now = opts.now ?? Date.now;
-  const ring = createKeyRing(opts.factaHome, now);
+  const ring = createKeyRing(opts.factaHome);
   const epochs = epochOps(ring, now);
   return {
     ...identityOps(ring, now),

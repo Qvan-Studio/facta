@@ -1,7 +1,7 @@
 import { chmod, mkdir, readdir, readFile, rename, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { b64uEncode } from "@qvan-studio/facta-protocol";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { KeyFileError } from "../../../src/adapters/crypto-noble/errors.ts";
 import { createNobleCrypto } from "../../../src/adapters/crypto-noble/index.ts";
 import { xwingKeygen } from "../../../src/adapters/crypto-noble/primitives.ts";
@@ -26,13 +26,13 @@ const mode = async (path: string): Promise<number> => (await stat(path)).mode & 
 
 describe("the key file", () => {
   const makeDir = useTempDirs();
+  afterEach(() => vi.restoreAllMocks());
   const fresh = async (extra: object = {}): Promise<string> => {
     const home = await homeDir(makeDir);
     await writeKeys(home, SEED, extra);
     return home;
   };
-  const open = (factaHome: string, now?: () => number) =>
-    createNobleCrypto(now === undefined ? { factaHome } : { factaHome, now });
+  const open = (factaHome: string) => createNobleCrypto({ factaHome });
 
   it("keeps the device key and group id of a file #20 created, and adds the KEM key", async () => {
     const home = await homeDir(makeDir);
@@ -147,10 +147,8 @@ describe("the key file", () => {
     expect(await readdir(join(home, "keys"))).toEqual(["device.json"]);
   });
 
-  it("re-reads a file another process changed, looking at most once a second", async () => {
-    const home = await fresh();
-    let time = 0;
-    const crypto = open(home, () => time);
+  /** Another process writes a sync group into the file; returns what was written. */
+  const joinElsewhere = async (home: string) => {
     const changed = await readKeys(home);
     const syncGroupId = b64uEncode(new Uint8Array(16).fill(0x08));
     const recovery = {
@@ -158,9 +156,30 @@ describe("the key file", () => {
       kemPublicKey: b64uEncode(new Uint8Array(1216).fill(2)),
     };
     await writeFile(keyFilePath(home), JSON.stringify({ ...changed, group: { syncGroupId, recovery } }));
-    time = 999;
+    return { syncGroupId, recovery };
+  };
+
+  it("re-reads a file another process changed, looking at most once a second", async () => {
+    const home = await fresh();
+    let tick = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => tick);
+    const crypto = open(home);
+    const written = await joinElsewhere(home);
+    tick = 999;
     expect(crypto.group()).toBeNull(); // not looked at again yet
-    time = 1000;
-    expect(crypto.group()).toEqual({ syncGroupId, recovery });
+    tick = 1000;
+    expect(crypto.group()).toEqual(written);
+  });
+
+  it("keeps looking when the system clock steps back", async () => {
+    const home = await fresh();
+    let tick = 0;
+    let wall = 10_000_000;
+    vi.spyOn(performance, "now").mockImplementation(() => tick);
+    const crypto = createNobleCrypto({ factaHome: home, now: () => wall });
+    const written = await joinElsewhere(home);
+    wall -= 3_600_000;
+    tick = 1000;
+    expect(crypto.group()).toEqual(written);
   });
 });

@@ -5,7 +5,8 @@ import { randomBytes, SEED_BYTES, xwingKeygen } from "./primitives.ts";
 
 /*
  * The keys in memory. The file is looked at again at most once a second, so the daemon follows a
- * CLI command that changed them.
+ * CLI command that changed them. The second is counted on the monotonic clock: a system clock that
+ * steps back must not stop the looking.
  */
 
 const RECHECK_MS = 1000;
@@ -31,12 +32,12 @@ function load(factaHome: string): LoadedKeys {
   return found.state.kem === null ? updateKeyFile(factaHome, withKemKey) : found;
 }
 
-export function createKeyRing(factaHome: string, now: () => number): KeyRing {
+export function createKeyRing(factaHome: string): KeyRing {
   let loaded = load(factaHome);
-  let checkedAt = now();
+  let checkedAt = performance.now();
   return {
     state() {
-      const time = now();
+      const time = performance.now();
       if (time - checkedAt >= RECHECK_MS) {
         checkedAt = time;
         if (keyFileStamp(factaHome) !== loaded.stamp) loaded = load(factaHome);
