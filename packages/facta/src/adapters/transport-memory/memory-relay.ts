@@ -104,59 +104,61 @@ function getSnapshot(group: Group, id: string): Uint8Array {
   return Uint8Array.from(found.bytes);
 }
 
+interface State {
+  readonly groups: Map<string, Group>;
+  readonly failures: Map<keyof Transport, Error>;
+}
+
+function createGroup({ groups }: State, { genesis, headers }: CreateGroupRequest): "created" | "exists" {
+  if (groups.has(genesis.syncGroupId)) return "exists";
+  const group: Group = { headers: new Map(), newest: new Map(), bodies: new Map(), gone: new Set(), snapshots: [] };
+  addHeaders(group, headers);
+  groups.set(genesis.syncGroupId, group);
+  return "created";
+}
+
+function transportOf(state: State, syncGroupId: string): Transport {
+  const call = async <T>(method: keyof Transport, run: () => T): Promise<T> => {
+    const failure = state.failures.get(method);
+    state.failures.delete(method);
+    if (failure !== undefined) throw failure;
+    return run();
+  };
+  const inGroup = <T>(method: keyof Transport, run: (group: Group) => T): Promise<T> =>
+    call(method, () => {
+      const group = state.groups.get(syncGroupId);
+      if (group === undefined) throw fail("unauthorized");
+      return run(group);
+    });
+  return {
+    createGroup: (request) => call("createGroup", () => createGroup(state, request)),
+    pushHeaders: (headers) => inGroup("pushHeaders", (g) => addHeaders(g, headers)),
+    pullHeaders: (since, limit) => inGroup("pullHeaders", (g) => page(g, since, limit)),
+    putBody: (opId, part, bytes) => inGroup("putBody", (g) => putBody(g, opId, part, bytes)),
+    getBody: (opId, part) => inGroup("getBody", (g) => getBody(g, opId, part)),
+    deleteBodies: (opIds) => inGroup("deleteBodies", (g) => deleteBodies(g, opIds)),
+    putSnapshot: (id, bytes) => inGroup("putSnapshot", (g) => putSnapshot(g, id, bytes)),
+    latestSnapshots: () => inGroup("latestSnapshots", (g) => g.snapshots.map((s) => structuredClone(s.listing))),
+    getSnapshot: (id) => inGroup("getSnapshot", (g) => getSnapshot(g, id)),
+  };
+}
+
 export function createMemoryRelay(): MemoryRelay {
-  const groups = new Map<string, Group>();
-  const failures = new Map<keyof Transport, Error>();
-
-  function createGroup({ genesis, headers }: CreateGroupRequest): "created" | "exists" {
-    if (groups.has(genesis.syncGroupId)) return "exists";
-    const group: Group = { headers: new Map(), newest: new Map(), bodies: new Map(), gone: new Set(), snapshots: [] };
-    addHeaders(group, headers);
-    groups.set(genesis.syncGroupId, group);
-    return "created";
-  }
-
-  function transportFor({ syncGroupId }: { syncGroupId: string }): Transport {
-    const call = async <T>(method: keyof Transport, run: () => T): Promise<T> => {
-      const failure = failures.get(method);
-      failures.delete(method);
-      if (failure !== undefined) throw failure;
-      return run();
-    };
-    const inGroup = <T>(method: keyof Transport, run: (group: Group) => T): Promise<T> =>
-      call(method, () => {
-        const group = groups.get(syncGroupId);
-        if (group === undefined) throw fail("unauthorized");
-        return run(group);
-      });
-    return {
-      createGroup: (request) => call("createGroup", () => createGroup(request)),
-      pushHeaders: (headers) => inGroup("pushHeaders", (g) => addHeaders(g, headers)),
-      pullHeaders: (since, limit) => inGroup("pullHeaders", (g) => page(g, since, limit)),
-      putBody: (opId, part, bytes) => inGroup("putBody", (g) => putBody(g, opId, part, bytes)),
-      getBody: (opId, part) => inGroup("getBody", (g) => getBody(g, opId, part)),
-      deleteBodies: (opIds) => inGroup("deleteBodies", (g) => deleteBodies(g, opIds)),
-      putSnapshot: (id, bytes) => inGroup("putSnapshot", (g) => putSnapshot(g, id, bytes)),
-      latestSnapshots: () => inGroup("latestSnapshots", (g) => g.snapshots.map((s) => structuredClone(s.listing))),
-      getSnapshot: (id) => inGroup("getSnapshot", (g) => getSnapshot(g, id)),
-    };
-  }
-
+  const state: State = { groups: new Map(), failures: new Map() };
   const eachWith = (opId: string, run: (group: Group, header: OpHeader) => void): void => {
-    for (const group of groups.values()) {
+    for (const group of state.groups.values()) {
       const header = group.headers.get(opId);
       if (header !== undefined) run(group, header);
     }
   };
-
   return {
-    transportFor,
+    transportFor: ({ syncGroupId }) => transportOf(state, syncGroupId),
     tamperHeader: (opId, patch) => eachWith(opId, (g, header) => g.headers.set(opId, { ...header, ...patch })),
     tamperBody: (opId, part) =>
       eachWith(opId, (g) => {
         const bytes = g.bodies.get(`${opId}:${part}`);
         if (bytes !== undefined) g.bodies.set(`${opId}:${part}`, bytes.map((b, i) => (i === 0 ? b ^ 1 : b)));
       }),
-    failNext: (method, error) => void failures.set(method, error),
+    failNext: (method, error) => void state.failures.set(method, error),
   };
 }
