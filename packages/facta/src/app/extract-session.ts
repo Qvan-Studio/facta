@@ -1,0 +1,141 @@
+import { z } from "zod";
+import { finalizeCandidates, type FactToRemember } from "../core/extraction/candidates.ts";
+import { sliceEntries } from "../core/extraction/slice.ts";
+import { ExtractorError } from "../core/ports/index.ts";
+import type { CandidateFact, ExtractionJob, ExtractionQueue, ExtractionSkipReason, Extractor } from "../core/ports/index.ts";
+import { redactSecrets } from "../core/redact.ts";
+import { sessionEligibility } from "../core/session-eligibility.ts";
+import { filterTranscript, type TranscriptEntry } from "../core/transcript-filter.ts";
+import type { MemoryService } from "./memory-service.ts";
+
+/*
+ * One extraction job, from a claimed row to saved memories. Privacy rules live here: only
+ * filtered and redacted entries reach the extractor, and nothing is logged but counts, codes and
+ * the job id. Nothing is saved until every slice was answered, so a retry never saves twice.
+ */
+
+export type TranscriptReadCode = "transcript_missing" | "transcript_outside_root" | "transcript_too_large";
+
+export class TranscriptReadError extends Error {
+  readonly code: TranscriptReadCode;
+
+  constructor(code: TranscriptReadCode) {
+    super(code);
+    this.name = "TranscriptReadError";
+    this.code = code;
+  }
+}
+
+export interface ExtractSessionDeps {
+  readonly queue: ExtractionQueue;
+  readonly extractor: Extractor;
+  /** Throws TranscriptReadError. */
+  readonly readTranscriptLines: (path: string) => Promise<readonly string[]>;
+  readonly memory: Pick<MemoryService, "remember">;
+  readonly now: () => number;
+  readonly log: (event: string, fields: Record<string, string | number>) => void;
+}
+
+export const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000] as const;
+
+export type ExtractionOutcome = "idle" | "done" | "retry" | "failed";
+
+const AGENT = "claude-code";
+const EntrypointSchema = z.looseObject({ entrypoint: z.string() });
+
+/** The first record that names how the session was started. */
+function firstEntrypoint(lines: readonly string[]): string | undefined {
+  for (const line of lines) {
+    try {
+      const record = EntrypointSchema.safeParse(JSON.parse(line));
+      if (record.success) return record.data.entrypoint;
+    } catch {
+      // A broken line says nothing about the session.
+    }
+  }
+  return undefined;
+}
+
+type Loaded =
+  | { readonly skip: NonNullable<ExtractionSkipReason> }
+  | { readonly skip: null; readonly fresh: readonly TranscriptEntry[]; readonly total: number };
+
+/** The entries not yet extracted, or why there are none. */
+async function loadEntries(deps: ExtractSessionDeps, job: ExtractionJob): Promise<Loaded> {
+  const lines = await deps.readTranscriptLines(job.transcriptPath);
+  const eligibility = sessionEligibility({
+    gitTopLevel: job.repoRoot === "" ? null : job.repoRoot,
+    entrypoint: firstEntrypoint(lines),
+  });
+  if (!eligibility.eligible) return { skip: eligibility.reason };
+  const { entries, dropped } = filterTranscript(lines);
+  if (entries.length === 0 && dropped.non_interactive > 0) return { skip: "non_interactive" };
+  const fresh = entries.slice(job.entriesDone);
+  return fresh.length === 0 ? { skip: "no_new_entries" } : { skip: null, fresh, total: entries.length };
+}
+
+async function extractAll(
+  deps: ExtractSessionDeps,
+  job: ExtractionJob,
+  fresh: readonly TranscriptEntry[],
+  signal: AbortSignal,
+): Promise<readonly CandidateFact[]> {
+  // Redacted before slicing: a cut through a secret could leave a part no pattern matches.
+  const redacted = fresh.map((entry) => ({ ...entry, text: redactSecrets(entry.text).text }));
+  const { slices, skipped } = sliceEntries(redacted);
+  deps.log("extracting", { jobId: job.id, slices: slices.length, skippedEntries: skipped });
+  const answers: CandidateFact[] = [];
+  for (const entries of slices) {
+    signal.throwIfAborted();
+    const slice = { sessionId: job.sessionId, repoScope: job.repoScope, entries };
+    answers.push(...(await deps.extractor.extract(slice, signal)));
+  }
+  return answers;
+}
+
+async function saveFacts(deps: ExtractSessionDeps, job: ExtractionJob, facts: readonly FactToRemember[]): Promise<void> {
+  const call = { agent: AGENT, sessionId: job.sessionId };
+  for (const fact of facts) {
+    await deps.memory.remember(call, { ...fact, tags: [...fact.tags], source: "extracted" });
+  }
+}
+
+async function runJob(deps: ExtractSessionDeps, job: ExtractionJob, signal: AbortSignal): Promise<"done"> {
+  const loaded = await loadEntries(deps, job);
+  if (loaded.skip !== null) {
+    await deps.queue.complete(job.id, { entriesDone: job.entriesDone, factsSaved: 0, skipReason: loaded.skip, now: deps.now() });
+    deps.log("job_skipped", { jobId: job.id, reason: loaded.skip });
+    return "done";
+  }
+  const facts = finalizeCandidates(await extractAll(deps, job, loaded.fresh, signal), job.repoScope);
+  await saveFacts(deps, job, facts);
+  await deps.queue.complete(job.id, { entriesDone: loaded.total, factsSaved: facts.length, skipReason: null, now: deps.now() });
+  deps.log("job_done", { jobId: job.id, factsSaved: facts.length });
+  return "done";
+}
+
+function errorCode(error: unknown): string {
+  return error instanceof ExtractorError || error instanceof TranscriptReadError ? error.code : "internal_error";
+}
+
+async function failJob(deps: ExtractSessionDeps, job: ExtractionJob, error: unknown): Promise<"retry" | "failed"> {
+  const code = errorCode(error);
+  const delay = error instanceof ExtractorError && error.retryable ? RETRY_DELAYS_MS[job.attempts - 1] : undefined;
+  const now = deps.now();
+  await deps.queue.fail(job.id, { code, retryAt: delay === undefined ? null : now + delay, now });
+  deps.log("job_failed", { jobId: job.id, code, attempts: job.attempts });
+  return delay === undefined ? "failed" : "retry";
+}
+
+/** Runs the oldest due job. A job stopped by `signal` stays running, so the next start requeues it. */
+export async function runNextExtractionJob(deps: ExtractSessionDeps, signal: AbortSignal): Promise<ExtractionOutcome> {
+  if (signal.aborted) return "idle";
+  const job = await deps.queue.claimNext(deps.now());
+  if (job === null) return "idle";
+  try {
+    return await runJob(deps, job, signal);
+  } catch (error) {
+    if (signal.aborted) return "idle";
+    return failJob(deps, job, error);
+  }
+}
