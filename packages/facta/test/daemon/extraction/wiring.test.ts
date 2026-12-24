@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFakeEmbedder } from "../../../src/adapters/embedder-fake/fake-embedder.ts";
+import { openSqliteExtractionQueue } from "../../../src/adapters/sqlite/extraction-queue.ts";
 import type { TranscriptJob } from "../../../src/daemon/extraction-handoff.ts";
 import type { LogFields, Logger } from "../../../src/daemon/log.ts";
 import { wireDaemon, type DaemonRuntime } from "../../../src/daemon/wire.ts";
 import { FactaConfigSchema } from "../../../src/home/config.ts";
-import { factaPaths } from "../../../src/home/paths.ts";
+import { factaPaths, type FactaPaths } from "../../../src/home/paths.ts";
 import { ensurePrivateDir } from "../../../src/home/secure-fs.ts";
 import { factsAnswer, ollamaReply, openAiReply, useFakeLlm } from "../../support/fake-llm-server.ts";
 
@@ -34,9 +35,14 @@ describe("wireDaemon with extraction", () => {
     return dir;
   }
 
-  async function wire(extraction: Record<string, unknown> | undefined, env: NodeJS.ProcessEnv = {}) {
+  async function home(): Promise<FactaPaths> {
     const paths = factaPaths({ FACTA_HOME: await tempDir() });
     await ensurePrivateDir(paths.home);
+    return paths;
+  }
+
+  async function wire(extraction: Record<string, unknown> | undefined, env: NodeJS.ProcessEnv = {}, at?: FactaPaths) {
+    const paths = at ?? (await home());
     const transcripts = await tempDir();
     const config = FactaConfigSchema.parse(
       extraction === undefined ? {} : { extraction: { transcriptRoots: [transcripts], ...extraction } },
@@ -64,6 +70,26 @@ describe("wireDaemon with extraction", () => {
     const off = await wire({ enabled: false });
     expect(await off.runtime.handoff.submit(off.job)).toBe("skipped");
     expect(off.runtime.extractionStatus).toBeUndefined();
+  });
+
+  it("deletes old finished jobs at start even while extraction is off, and keeps the rest", async () => {
+    const paths = await home();
+    const queue = await openSqliteExtractionQueue({ path: paths.db });
+    const add = (sessionId: string, id: string) =>
+      queue.enqueue({
+        id, sessionId, transcriptPath: "/work/t.jsonl", repoScope: "global", repoRoot: "/work", notBefore: 0, now: 0,
+      });
+    const finish = async (sessionId: string, id: string, finishedAt: number): Promise<void> => {
+      await add(sessionId, id);
+      await queue.claimNext(finishedAt);
+      await queue.complete(id, { entriesDone: 0, factsSaved: 0, skipReason: null, now: finishedAt });
+    };
+    await finish("old", "0190a000-0000-7000-8000-000000000001", Date.now() - 31 * 86_400_000);
+    await finish("recent", "0190a000-0000-7000-8000-000000000002", Date.now() - 86_400_000);
+    await add("waiting", "0190a000-0000-7000-8000-000000000003");
+    await wire(undefined, {}, paths);
+    expect(await queue.counts(0)).toMatchObject({ done: 1, queued: 1 });
+    await queue.close();
   });
 
   it("extracts a handed-off session with the local model and reports it", async () => {

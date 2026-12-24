@@ -30,7 +30,7 @@ import { createViewerRuntime, type ViewerRuntime } from "../viewer/runtime.ts";
 import { disabledHandoff, type TranscriptHandoff } from "./extraction-handoff.ts";
 import { createQueueHandoff } from "./extraction/queue-handoff.ts";
 import { createTranscriptReader } from "./extraction/transcript-reader.ts";
-import { startExtractionWorker } from "./extraction/worker.ts";
+import { HOUSEKEEPING_RETENTION_MS, startExtractionWorker } from "./extraction/worker.ts";
 import type { Logger } from "./log.ts";
 
 /*
@@ -193,6 +193,20 @@ async function wireExtraction({ opts, config, services, clock }: ExtractionParts
   };
 }
 
+/** With extraction off there is no worker, so old job records are deleted here, once per start. */
+async function deleteOldJobs(path: string, now: number, log: Logger): Promise<void> {
+  try {
+    const queue = await openSqliteExtractionQueue({ path });
+    try {
+      await queue.deleteFinishedBefore(now - HOUSEKEEPING_RETENTION_MS);
+    } finally {
+      await queue.close();
+    }
+  } catch (error) {
+    log.warn("extraction: old job records not deleted", { errName: error instanceof Error ? error.name : "unknown" });
+  }
+}
+
 export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
   const { paths, overrides = {} } = opts;
   const device = await loadOrCreateDeviceIdentity(paths);
@@ -212,6 +226,7 @@ export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
   const { extraction: config } = opts.config;
   const extraction =
     config !== undefined && extractionEnabled(opts.config) ? await wireExtraction({ opts, config, services, clock }) : null;
+  if (extraction === null) await deleteOldJobs(paths.db, clock.wallMs(), opts.log);
   return {
     services,
     deps,
