@@ -1,7 +1,8 @@
 import { cp, mkdir, readdir, readFile, readlink, stat, symlink, writeFile } from "node:fs/promises";
 import { constants, existsSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { ExecResult } from "../../../src/cli/exec.ts";
 import {
   installVersion,
   isComplete,
@@ -34,7 +35,7 @@ describe("installVersion", () => {
     const home = await makeDir();
     const layout = installLayout(home);
     const install = { factaHome: home, nodePath: process.execPath, installedAt: "2026-01-02T03:04:05.000Z" };
-    const options: InstallVersionOptions = { source, layout, install, launcher: renderLauncher({ platform: process.platform, ...install }) };
+    const options: InstallVersionOptions = { source, layout, install, launcher: renderLauncher({ platform: process.platform, ownNode: false, ...install }), node: null };
     return { tree, home, layout, options, versionDir: layout.versionDir("0.1.0") };
   }
 
@@ -254,6 +255,75 @@ describe("installVersion", () => {
     };
     await installVersion(options, { rename });
     expect(await readdir(join(home, "versions"))).toEqual(["0.1.0"]);
+  });
+});
+
+describe("installVersion with Facta's own Node", () => {
+  const makeDir = useTempDirs();
+  const binary = join("bin", posix ? "node" : "node.exe");
+
+  async function fixture() {
+    const tree = await makeDir();
+    await writeTree(tree, { ...factaPkg({ dependencies: { a: "1" } }), ...pkg("node_modules/a") });
+    const source = await findPackageSource(join(tree, ENTRY));
+    const home = await makeDir();
+    const layout = installLayout(home);
+    const install = { factaHome: home, nodePath: join(layout.current, binary), installedAt: "2026-01-02T03:04:05.000Z" };
+    const from = join(tree, "fake-node");
+    await writeFile(from, "made-up binary", { mode: 0o600 });
+    const launcher = renderLauncher({ platform: process.platform, ownNode: true, ...install });
+    const options: InstallVersionOptions = { source, layout, install, launcher, node: { from, version: "24.12.0" } };
+    return { home, options, versionDir: layout.versionDir("0.1.0") };
+  }
+
+  const answering =
+    (result: ExecResult): InstallDeps["exec"] =>
+    () =>
+      Promise.resolve(result);
+
+  it("copies it, makes it executable and starts it before the version counts", async () => {
+    const { options, versionDir } = await fixture();
+    const started: unknown[] = [];
+    const exec: InstallDeps["exec"] = async (program, args, opts) => {
+      const dir = join(program, "..", "..");
+      started.push({
+        binary: program.endsWith(binary),
+        content: await readFile(program, "utf8"),
+        args,
+        opts,
+        complete: existsSync(join(dir, ".complete")),
+        published: existsSync(versionDir),
+      });
+      return { code: 0, stdout: "24.12.0\n", stderr: "" };
+    };
+    await installVersion(options, { exec });
+    expect(started).toEqual([
+      { binary: true, content: "made-up binary", args: ["-p", "process.versions.node"], opts: { timeoutMs: 10_000 }, complete: false, published: false },
+    ]);
+    expect(await readFile(join(versionDir, binary), "utf8")).toBe("made-up binary");
+    if (posix) expect((await stat(join(versionDir, binary))).mode & 0o777).toBe(0o755);
+    expect(await isComplete(versionDir)).toBe(true);
+  });
+
+  it.each([
+    ["reports another version", { code: 0, stdout: "22.0.0\n", stderr: "" }, "it reported Node 22.0.0, not 24.12.0"],
+    ["does not load", { code: 134, stdout: "", stderr: "dyld: Library not loaded: libnode\n  more\n" }, "dyld: Library not loaded: libnode"],
+    ["exits without a word", { code: 3, stdout: "", stderr: "" }, "it exited with code 3"],
+    ["is killed", { code: null, stdout: "", stderr: "" }, "it did not finish"],
+  ])("leaves nothing behind when the copy %s", async (_name, result, reason) => {
+    const { home, options } = await fixture();
+    await expect(installVersion(options, { exec: answering(result) })).rejects.toThrow(
+      `Facta's copy of Node did not start: ${reason}. Run init again with --system-node to use your own Node.`,
+    );
+    expect(await readdir(join(home, "versions"))).toEqual([]);
+  });
+
+  it("copies and starts nothing without a Node to copy", async () => {
+    const { options, versionDir } = await fixture();
+    const exec = vi.fn<InstallDeps["exec"]>();
+    await installVersion({ ...options, node: null }, { exec });
+    expect(existsSync(join(versionDir, binary))).toBe(false);
+    expect(exec).not.toHaveBeenCalled();
   });
 });
 

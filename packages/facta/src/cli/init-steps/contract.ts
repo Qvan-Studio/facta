@@ -28,6 +28,8 @@ export interface InitContext {
   readonly nodeVersion: string;
   /** The Node that launchers and agent settings run. */
   readonly nodePath: string;
+  /** The Node binary to copy into a new version as Facta's own, or null. */
+  readonly nodeCopyFrom: string | null;
   /** The script that is running `init` (argv[1]). */
   readonly entryPath: string;
   /** The entry of the installed copy, through `current`. */

@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,8 @@ import { DAEMON_PROBE_MS } from "../../src/cli/daemon-probe.ts";
 import { DaemonRefusedError } from "../../src/cli/init-steps/index.ts";
 import { createInitContext } from "../../src/cli/wire.ts";
 import { installLayout } from "../../src/cli/install/layout.ts";
+import { isSelfContained, stableNodePath } from "../../src/cli/install/node-path.ts";
+import { nodeIn } from "../../src/home/install-paths.ts";
 import { writeDaemonInfo } from "../../src/home/daemon-info.ts";
 import { ensureToken } from "../../src/home/token.ts";
 import { encodeFrame } from "../../src/ipc/framing.ts";
@@ -91,6 +93,18 @@ describe("createInitContext", () => {
     expect(ctx.factaEntry).toBe(installLayout(ctx.paths.home).entry);
     expect(await ctx.model.check()).toBe("missing");
     expect(await ctx.daemon.version()).toBeNull();
+  });
+
+  // Which branch runs depends on how the Node running the tests was built.
+  it("copies the running Node when it can be copied, and keeps it with --system-node", async () => {
+    const ctx = await context(await emptyHome());
+    const running = await stableNodePath(process.execPath, realpath);
+    const copied = isSelfContained({ ...process.config.variables });
+    expect(ctx.nodeCopyFrom).toBe(copied ? await realpath(process.execPath) : null);
+    expect(ctx.nodePath).toBe(copied ? nodeIn(installLayout(ctx.paths.home).current) : running);
+
+    const system = await createInitContext({ print: () => undefined, progress: null }, { systemNode: true });
+    expect(system).toMatchObject({ nodeCopyFrom: null, nodePath: running });
   });
 
   it("reads a running daemon's version and shuts it down", async () => {

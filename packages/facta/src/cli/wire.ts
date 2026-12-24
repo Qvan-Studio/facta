@@ -1,4 +1,3 @@
-import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { checkModelFiles, ensureModel } from "../adapters/embedder-onnx/model-files.ts";
 import { readDaemonInfo } from "../home/daemon-info.ts";
@@ -9,7 +8,7 @@ import { openDaemon, within } from "./daemon-probe.ts";
 import { exec } from "./exec.ts";
 import { DaemonRefusedError, type InitContext } from "./init-steps/contract.ts";
 import { installLayout } from "./install/layout.ts";
-import { stableNodePath } from "./install/node-path.ts";
+import { chooseNode } from "./install/node-path.ts";
 
 /*
  * The CLI's composition root: the only CLI file that reaches an adapter. `commands/init.ts` imports
@@ -44,8 +43,20 @@ function daemonAccess(paths: FactaPaths): InitContext["daemon"] {
   };
 }
 
-export async function createInitContext(output: Pick<InitContext, "print" | "progress">): Promise<InitContext> {
+export async function createInitContext(
+  output: Pick<InitContext, "print" | "progress">,
+  { systemNode = false }: { readonly systemNode?: boolean } = {},
+): Promise<InitContext> {
   const paths = factaPaths();
+  const layout = installLayout(paths.home);
+  const node = await chooseNode({
+    layout,
+    version: FACTA_VERSION,
+    execPath: process.execPath,
+    variables: { ...process.config.variables },
+    systemNode,
+    platform: process.platform,
+  });
   return {
     paths,
     env: process.env,
@@ -53,9 +64,10 @@ export async function createInitContext(output: Pick<InitContext, "print" | "pro
     platform: process.platform,
     arch: process.arch,
     nodeVersion: process.versions.node,
-    nodePath: await stableNodePath(process.execPath, realpath),
+    nodePath: node.nodePath,
+    nodeCopyFrom: node.copyFrom,
     entryPath: process.argv[1] ?? "",
-    factaEntry: installLayout(paths.home).entry,
+    factaEntry: layout.entry,
     version: FACTA_VERSION,
     exec,
     model: {

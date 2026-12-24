@@ -4,7 +4,7 @@ import { INIT_STEPS, StepFailure, type InitContext, type InitStep, type StepPlan
 import { unsupportedPlatformMessage } from "../init-steps/preflight.ts";
 
 /*
- * `facta init [--yes] [--no-service]`: flags, the platform check, then every step's plan, one
+ * `facta init [--yes] [--no-service] [--system-node]`: flags, the platform check, then every step's plan, one
  * confirmation and the applies. Exit 0 done, 1 failed, 2 usage or not confirmed.
  */
 
@@ -16,7 +16,15 @@ export interface InitIo {
   readonly out: (line: string) => void;
   readonly err: (line: string) => void;
   readonly confirm: (question: string) => Promise<boolean>;
-  readonly createContext: (output: Pick<InitContext, "print" | "progress">) => Promise<InitContext>;
+  readonly createContext: (
+    output: Pick<InitContext, "print" | "progress">,
+    options: { readonly systemNode: boolean },
+  ) => Promise<InitContext>;
+}
+
+interface Flags {
+  readonly yes: boolean;
+  readonly systemNode: boolean;
 }
 
 /** A step with its plan, or with why its agent cannot be set up. */
@@ -30,12 +38,13 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 const line = (mark: keyof typeof MARKS, name: string, detail: string): string =>
   `${MARKS[mark]} ${name.padEnd(NAME_WIDTH)}${detail}`;
 
-function parseFlags(args: readonly string[]): { yes: boolean } | { error: string } {
+function parseFlags(args: readonly string[]): Flags | { error: string } {
   try {
     // --no-service is all there is until #27 adds the service.
-    const options = { yes: { type: "boolean" }, "no-service": { type: "boolean" } } as const;
+    const boolean = { type: "boolean" } as const;
+    const options = { yes: boolean, "no-service": boolean, "system-node": boolean };
     const { values } = parseArgs({ args: [...args], options, allowPositionals: false, strict: true });
-    return { yes: values.yes === true };
+    return { yes: values.yes === true, systemNode: values["system-node"] === true };
   } catch (error) {
     return { error: messageOf(error) };
   }
@@ -92,12 +101,12 @@ async function runStep(item: Planned, ctx: InitContext, out: InitIo["out"]): Pro
   return true;
 }
 
-async function runSteps(yes: boolean, io: InitIo): Promise<number> {
+async function runSteps({ yes, systemNode }: Flags, io: InitIo): Promise<number> {
   // An empty text only erases the line.
   const progress = process.stdout.isTTY
     ? (text: string) => void process.stdout.write(`\r\u001b[K${text === "" ? "" : `  ${text}`}`)
     : null;
-  const ctx = await io.createContext({ print: (text) => io.out(`  ${text}`), progress });
+  const ctx = await io.createContext({ print: (text) => io.out(`  ${text}`), progress }, { systemNode });
   const planned = await planAll(ctx);
   if (!yes && !(await confirmed(planned, io))) {
     io.err("Nothing was changed.");
@@ -126,7 +135,7 @@ export async function runInit(args: readonly string[], io: InitIo): Promise<numb
     return 2;
   }
   try {
-    return await runSteps(flags.yes, io);
+    return await runSteps(flags, io);
   } catch (error) {
     io.err(`facta init: ${messageOf(error)}`); // no stack: the messages are written for the user
     return 1;
@@ -158,6 +167,6 @@ export function run(args: readonly string[]): Promise<number> {
     out: (text) => void process.stdout.write(`${text}\n`),
     err: (text) => void process.stderr.write(`${text}\n`),
     confirm: (question) => ask(question, process.stdin, process.stdout),
-    createContext: async (output) => (await import("../wire.ts")).createInitContext(output),
+    createContext: async (output, options) => (await import("../wire.ts")).createInitContext(output, options),
   });
 }

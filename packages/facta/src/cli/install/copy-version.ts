@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { chmod, cp, lstat, mkdir, readlink, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, cp, lstat, mkdir, readlink, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { COMPLETE_FILE, INSTALL_JSON_FILE } from "../../home/install-paths.ts";
+import { COMPLETE_FILE, INSTALL_JSON_FILE, nodeIn } from "../../home/install-paths.ts";
 import { writeFileAtomic } from "../../home/secure-fs.ts";
 import type { InstallJson } from "../../home/installed-home.ts";
+import { exec, type Exec, type ExecResult } from "../exec.ts";
 import type { InstallLayout } from "./layout.ts";
 import type { Launcher } from "./launchers.ts";
 import type { PackageSource } from "./package-source.ts";
@@ -22,6 +23,8 @@ export interface InstallVersionOptions {
   /** install.json without the fields the source already knows. */
   readonly install: Pick<InstallJson, "factaHome" | "nodePath" | "installedAt">;
   readonly launcher: Launcher;
+  /** The Node binary to copy into the version, and the version it must report; null for none. */
+  readonly node: { readonly from: string; readonly version: string } | null;
 }
 
 export interface InstallDeps {
@@ -29,6 +32,7 @@ export interface InstallDeps {
   readonly arch: string;
   readonly copy: typeof cp;
   readonly rename: typeof rename;
+  readonly exec: Exec;
   readonly sleep: (ms: number) => Promise<void>;
 }
 
@@ -37,6 +41,7 @@ const REAL_DEPS: InstallDeps = {
   arch: process.arch,
   copy: cp,
   rename,
+  exec,
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
 };
 
@@ -44,6 +49,7 @@ const REAL_DEPS: InstallDeps = {
 const BUSY_CODES: ReadonlySet<string> = new Set(["EPERM", "EBUSY", "EACCES"]);
 const RENAME_ATTEMPTS = 6;
 const RENAME_WAIT_MS = 100;
+const NODE_CHECK_TIMEOUT_MS = 10_000;
 
 /** True when `dir` holds a finished version. */
 export async function isComplete(dir: string): Promise<boolean> {
@@ -95,8 +101,28 @@ export async function writeLauncher(dir: string, { name, content }: Launcher): P
   await chmod(path, 0o755); // the umask applies to a new file's mode
 }
 
+function whyNotStarted({ code, stdout, stderr }: ExecResult, version: string): string {
+  if (code === 0) return `it reported Node ${stdout.trim()}, not ${version}`;
+  const said = stderr.trim().split("\n")[0];
+  if (said) return said;
+  return code === null ? "it did not finish" : `it exited with code ${code}`;
+}
+
+/** Copies Node beside the launcher and starts it once: a build that cannot run alone must not be published. */
+async function copyNode(dir: string, { from, version }: NonNullable<InstallVersionOptions["node"]>, deps: InstallDeps): Promise<void> {
+  const path = nodeIn(dir, deps.platform);
+  await mkdir(dirname(path), { recursive: true });
+  await copyFile(from, path, constants.COPYFILE_FICLONE);
+  await chmod(path, 0o755);
+  const result = await deps.exec(path, ["-p", "process.versions.node"], { timeoutMs: NODE_CHECK_TIMEOUT_MS });
+  if (result.code === 0 && result.stdout.trim() === version) return;
+  throw new Error(
+    `Facta's copy of Node did not start: ${whyNotStarted(result, version)}. Run init again with --system-node to use your own Node.`,
+  );
+}
+
 async function fillVersion(dir: string, options: InstallVersionOptions, deps: InstallDeps): Promise<void> {
-  const { source, install, launcher } = options;
+  const { source, install, launcher, node } = options;
   const needed = new Set(source.packages.map((dir) => join(source.baseDir, dir)));
   for (const relative of source.directories) {
     const from = join(source.baseDir, relative);
@@ -107,6 +133,7 @@ async function fillVersion(dir: string, options: InstallVersionOptions, deps: In
       filter: packageFilter(from, needed, deps),
     });
   }
+  if (node !== null) await copyNode(dir, node, deps);
   const info: InstallJson = { version: source.version, ...install, sourceKind: source.sourceKind };
   await writeFile(join(dir, INSTALL_JSON_FILE), `${JSON.stringify(info, null, 2)}\n`);
   await writeLauncher(dir, launcher);

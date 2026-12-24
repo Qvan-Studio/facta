@@ -30,6 +30,8 @@ export interface FakeWorld {
     daemonError: Error | null;
     shutdowns: number;
     shutdownError: Error | null;
+    /** What starting Facta's copy of Node answers. */
+    nodeCheck: ExecResult;
   };
 }
 
@@ -46,6 +48,7 @@ const failed = (stderr: string): ExecResult => ({ code: 1, stdout: "", stderr })
 function fakeExec(userHome: string, calls: string[][], fake: FakeWorld["fake"]): Exec {
   const stateFile = join(userHome, ".claude.json");
   return async (_program, args) => {
+    if (args[0] === "-p") return fake.nodeCheck; // not a `claude` call
     calls.push([...args]);
     if (args[0] === "--version") return fake.claudeVersion;
     const state = JSON.parse(await readFile(stateFile, "utf8").catch(() => "{}")) as { mcpServers?: Record<string, unknown> };
@@ -108,6 +111,7 @@ async function makeWorld(options: WorldOptions = {}): Promise<FakeWorld> {
     daemonError: null,
     shutdowns: 0,
     shutdownError: null,
+    nodeCheck: ok(`${process.versions.node}\n`),
   };
   const ctx: InitContext = {
     paths,
@@ -117,6 +121,7 @@ async function makeWorld(options: WorldOptions = {}): Promise<FakeWorld> {
     arch: process.arch,
     nodeVersion: process.versions.node,
     nodePath: process.execPath,
+    nodeCopyFrom: null,
     entryPath: join(root, "pkg", ENTRY),
     factaEntry: installLayout(paths.home).entry,
     version: FACTA_VERSION,

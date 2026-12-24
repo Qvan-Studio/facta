@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { isComplete, readInstallJson } from "../../../src/cli/install/copy-version.ts";
 import { readCurrent, switchCurrent } from "../../../src/cli/install/current-link.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
+import { nodeIn } from "../../../src/home/install-paths.ts";
 import { factaPaths } from "../../../src/home/paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { runStep, snapshot, step, useWorlds, type FakeWorld } from "./context.ts";
@@ -30,6 +31,18 @@ describe("the version, launchers and current steps", () => {
     const before = await snapshot(world.root);
     for (const name of ["version", "launchers", "current"]) expect((await step(name).plan(world.ctx)).state).toBe("present");
     expect(await snapshot(world.root)).toEqual(before);
+  });
+
+  it("writes and keeps a Windows launcher that runs its own Node", async () => {
+    const world = await makeWorld();
+    const layout = installLayout(world.ctx.paths.home);
+    const from = join(world.root, "node-binary");
+    await writeFile(from, "made-up binary");
+    const ctx = { ...world.ctx, platform: "win32" as const, nodePath: nodeIn(layout.current, "win32"), nodeCopyFrom: from };
+    for (const name of ["home", "version"]) await runStep(name, ctx);
+    const launcher = await readFile(join(layout.versionDir(FACTA_VERSION), "bin", "facta.cmd"), "utf8");
+    expect(launcher).toContain('"%~dp0node.exe" ');
+    expect((await step("launchers").plan(ctx)).state).toBe("present");
   });
 
   it("launchers follows a moved Node", async () => {
