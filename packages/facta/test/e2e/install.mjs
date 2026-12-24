@@ -9,6 +9,7 @@ import { childEnv, findOnPath, nodeOptionsRequire } from "./env.mjs";
 import { assertFreshUserHome, assertServiceAllowed, assertUsableHome, findTarballs } from "./preflight.mjs";
 import { run } from "./run.mjs";
 import { assertSystemdRunsDaemon, checkRunning, checkUpgrade, definitionState, guardService, installedVersion } from "./service-checks.mjs";
+import { assertNoDecoyRan, plantDecoys, upgradeFromInstalledCopy } from "./windows-decoys.mjs";
 
 /*
  * The install end-to-end test (.github/workflows/e2e.yml, issue #26 "E2E job"):
@@ -17,7 +18,8 @@ import { assertSystemdRunsDaemon, checkRunning, checkUpgrade, definitionState, g
  *
  * It installs the packed package with npx into a temporary home, with network; checks what `init`
  * did; runs `init` again; then runs agents-share-memory.mjs with the network blocked. The home
- * keeps its logs: delete it afterwards.
+ * keeps its logs: delete it afterwards. On Windows the home, where those commands start, also holds
+ * decoy programs that must never run (windows-decoys.mjs).
  *
  * `--service --newer <dir with a newer facta .tgz>` (GitHub Actions only, issue #27) goes on to
  * register the real user service and to upgrade. With `--user-home`, where the home is a dedicated
@@ -99,6 +101,7 @@ async function installAndShare(home, env, tarballs) {
     const before = snapshot(home, installed);
     await step("facta init again", () => init(home, env, tarballs));
     assert.deepEqual(snapshot(home, installed), before, "the second init changed something");
+    if (process.platform === "win32") await step("facta upgrade from the installed copy", () => upgradeFromInstalledCopy(home, env));
     checkProtocolFromTarball(home);
     await step("share a memory with the network blocked", () => shareMemory(home, env));
   } finally {
@@ -127,14 +130,18 @@ async function uninstallService(home, env) {
 
 /** The whole run in a temporary home; with `--service`, the real service after it. */
 async function runAll(home, env, tarballs, { service, newer }) {
+  const windows = process.platform === "win32";
+  if (windows) await step("plant decoy programs where the commands start", () => plantDecoys(home, env));
   await installAndShare(home, env, tarballs);
-  if (!service) return;
-  try {
-    await installService(home, env, tarballs);
-    await upgrade(home, env, tarballs, newer);
-  } finally {
-    await uninstallService(home, env);
+  if (service) {
+    try {
+      await installService(home, env, tarballs);
+      await upgrade(home, env, tarballs, newer);
+    } finally {
+      await uninstallService(home, env);
+    }
   }
+  if (windows) assertNoDecoyRan(home);
 }
 
 /** One phase of the `--user-home` run. The workflow removes the service afterwards, also on failure. */
