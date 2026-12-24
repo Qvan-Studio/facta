@@ -787,13 +787,21 @@ commit as pulled ones, which `app/sync` passes in: `app/snapshot` never imports 
   removed it is on the relay (`facta push` and every sync cycle send it), so peers get 410 and
   apply the op without it instead of waiting. A header the relay has a different version of is
   marked `conflict`, never retried, and leaves the outbox.
+- **Trust ops in a push.** A push first reads the `KeyEpoch` ops of the log and takes up their
+  keys, so that it seals with the newest epoch this device holds. A `DeviceRemove` and the
+  `KeyEpoch` behind it go in one request, so the relay never has one without the other to hand
+  out, and a full group accepts both out of the relay's reserve. After a refusal over quota, trust
+  ops are still sent, with what is queued before them, as far as the relay takes it. A trust op's
+  content is empty: a puller does not ask for it, and the op is complete even when the relay
+  refuses that part over quota.
 - **Pull** checks each header (sync group, not stored yet, signature, signer in `knownSigners`,
   and the relay's rule for who may write under a device id) before fetching anything, then the
   body hashes, decryption, the op schema and the trust fields. A header is applied, held or
   rejected, and the frontier moves in the same transaction. A header is verified only when a
   trusted signer that may write under its `deviceId` signed it, and, past the drift cap, only when
   that signer is the device itself or the recovery key (a `device-add` under another device's id
-  is allowed from any signer). An unverified header more than 5 minutes ahead does not move the
+  is allowed from any signer, and a `device-remove` also from a recovery key that a rotation
+  brought in). An unverified header more than 5 minutes ahead does not move the
   frontier, or one forged header could hide all of a device's later ops. A header from an unknown
   key never takes the place of a known signer's header with the same `opId`. If the relay fails
   part way through a page, the part already done is kept. Screening yields to the event loop
@@ -848,6 +856,10 @@ settings. A key file that could not be read when the daemon started is tried aga
   failure or a settings change does not shorten it, and only a pull or full cycle that succeeds
   clears it. A 429 met by `pull --dry-run` is kept too. Local writes do not cut the wait short; a
   command does run at once.
+- **A removed device** gets a 401 from the relay, or finds the removal in its own log. Sync then
+  says that the device was removed, and the loop is parked: no timer and no wait after a write,
+  until a sync command succeeds or the settings change. A 401 that a wrong clock explains is an
+  ordinary failure. Local memory keeps working.
 - **Manual mode**, or no relay, sets no timer.
 - **Status** lists what waits and why: pending pushes, held and rejected ops with device names and
   clock offsets, forks, versions a `Forget` removed that its author had not seen, and the indexing
@@ -994,7 +1006,8 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
      and signed with its device key: group id, recovery public keys and every epoch key it holds,
      wrapped to J.
   9. J checks the signature, takes up the group, pulls, and checks that the named `DeviceAdd` adds
-     it and that the trust replay accepts its signer. A pull that fails for a passing reason is
+     it, that the trust replay accepted that op, and that J is trusted now. The signer may have
+     been removed since. A pull that fails for a passing reason is
      tried again a few times. Until the check passes, sync is in manual mode and `config.json`
      holds `sync.pendingJoin` (the `DeviceAdd` to look for and the mode to go back to), so a join
      that failed there or was killed is not forgotten: `facta status` says how to go on. Until
@@ -1043,13 +1056,19 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   `facta join` again, and how to give up instead: in `config.json`, set `sync.mode` to the value of
   `sync.pendingJoin.resume`, remove `sync.pendingJoin`, and put `relay` back. A killed `join`
   leaves the same state, and `facta status` says the same. A device A already added stays in the
-  group's list, because removing one is not built yet. A registered one is refused, also one whose
+  group's list: remove it there with `facta device remove`. A registered one is refused, also one whose
   registration was cut short after the relay had the group. The grant must fit one 64 KiB slot,
   which holds roughly 28 epochs: a group with more cannot pair yet.
 - **Epoch intake.** After each pulled page, a device unwraps the epoch keys addressed to it. The
   current epoch is the one introduced last (by the first authorized `KeyEpoch` naming it) among
   those it holds, so wrapping an old epoch again changes nothing. It does not move away from an
   epoch no stored op names yet.
+- **Automatic re-key.** At the end of a pull that reached the end of the log, a trusted device
+  emits a new `KeyEpoch` when a key without a say can open the current epoch: a removed device, or
+  a recovery key that was rotated away. So two changes made at the same time still end in an epoch
+  none of them can read. It does not run on an untrusted device, while a join is unchecked or a
+  group is not registered yet, in a dry run, or after an incomplete pull. When this device's
+  clock would not allow a write, it is skipped and logged.
 - **Trusted-device list.** Built by replaying `DeviceAdd` and `DeviceRemove` ops, each signed by
   the recovery signing key or an already-trusted device. The list is replayed by the signer named
   in `signerKey`, which may differ from the author `deviceId` on device-trust ops. Their plaintext
@@ -1059,16 +1078,20 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   `RecoveryRotate` names whose signer is already known. A `DeviceRemove` does not shrink it, so
   ops a removed device signed stay applied and state stays a function of the op set. What stops a
   removed device is the relay, which accepts pushes only from currently trusted keys, and the
-  next key epoch, which is not wrapped to it. Tightening this on clients is left to the device
-  commands (`facta device remove`).
+  next key epoch, which is not wrapped to it. Clients do not tighten this rule.
 - **Recovery (every device lost).** Entering the phrase on a new device derives the recovery
   keys. The phrase does not encode the sync group id, so the relay answers a recovery-key-signed
   lookup with the sync group ids registered for that key. The keys unwrap every epoch key (including epochs created after revocations, since each epoch
   is also wrapped to the recovery key) and sign a `DeviceAdd` for the new device that replicas and
   the relay accept.
 - **Revoking a device (`facta device remove`).** Emits `DeviceRemove` and a `KeyEpoch` whose new
-  key is wrapped to the remaining devices and the recovery key. The removed device keeps whatever
-  it already decrypted and cannot read anything new. It never held the phrase. If the phrase
+  key is wrapped to the remaining devices and the recovery key. Both are one transaction, pushed
+  in one request, the removal first, and stamped ahead of the ops still unsent. The daemon does it
+  when one runs (`sync.removeDevice`), else the command does, holding the daemon's lock. A device
+  cannot remove itself. The removed device keeps whatever it already decrypted and cannot read
+  anything written with a later epoch. A device that has not pulled since still seals with the old
+  epoch until it pulls, because a push goes before the pull. The relay does not serve the removed
+  device, so only a dishonest relay could pass those ops on to it. It never held the phrase. If the phrase
   itself may be exposed, `facta recovery rotate` issues a new phrase (signed by the old recovery
   key or a trusted device), new recovery keys (a `RecoveryRotate` op) and a new epoch.
 

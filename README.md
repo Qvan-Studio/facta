@@ -7,8 +7,8 @@ without anyone else being able to read it.
 > MCP tools, the Claude Code hooks, `facta init`, `facta status`, the user service,
 > `facta upgrade`, `facta viewer` and opt-in transcript extraction. So do the
 > [self-hosted relay](packages/relay/README.md), the sync client (`facta init --relay`, `push`,
-> `pull`, `sync`) and pairing a second device (`facta pair`, `facta join`); removing a device is not
-> built yet. Nothing is published to npm yet, so to try it you build and pack it
+> `pull`, `sync`), pairing a second device (`facta pair`, `facta join`) and removing one
+> (`facta device remove`). Nothing is published to npm yet, so to try it you build and pack it
 > yourself ([the install test](.github/workflows/e2e.yml) shows how). Anything, including the
 > formats, may change before the first release.
 

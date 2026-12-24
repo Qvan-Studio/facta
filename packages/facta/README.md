@@ -134,6 +134,7 @@ facta pull --dry-run                           # what a pull would bring; applie
 facta pair                                     # on a device of the group
 facta join <code> --relay <url>                # on the new device; facta pair prints this line
 facta device list                              # name, short id, when and by whom it was added
+facta device remove <name|id-prefix> [--yes]   # take a device out of the group
 ```
 
 A snapshot only saves work: the push goes first, when it cannot be downloaded or applied the sync
@@ -161,7 +162,7 @@ If `join` could not check the group's log, automatic sync stays paused, nothing 
 mode. If `join` ended early after you said yes, or was killed, sync may stay paused too, because
 the other device may already have added this one: run `facta pair` and `facta join` again, or
 follow what the command and `facta status` say to give up. A group with more than
-about 28 key epochs cannot pair yet.
+about 28 key epochs cannot pair yet; every removal and every rotation adds one or more.
 
 Both exit 0 when paired, 1 when aborted or refused and 2 on wrong usage. `join` exits 3 when it
 got the group's keys but could not read the group's log to check that this device was added: run
@@ -169,7 +170,14 @@ got the group's keys but could not read the group's log to check that this devic
 terminal, `pair` prints `FACTA_PAIR_CODE=<code>`, both print `FACTA_SAS=<6 digits>`, and each
 question is answered by one line (`y` or `n`) on stdin.
 
-Removing a device is not built yet.
+### Removing a device
+
+`facta device remove` takes a name or the start of an id, asks, and makes a new key for the
+devices that stay. The removed device cannot read anything written from then on; what it already
+pulled stays readable on it. A device that has not synced since may still write with the old key
+until it does. It exits 1 when the relay does not know yet: run `facta sync`, and until then the
+removed device can still sync. A device cannot remove itself. The removed one is told at its next
+sync and stops syncing on its own; its memories stay on it.
 
 `init --relay` needs sync keys, which `init` makes in a terminal. It saves the URL and registers
 this device's sync group, without asking for the recovery phrase. If the registration fails, run it
