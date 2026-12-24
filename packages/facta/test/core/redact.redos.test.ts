@@ -41,6 +41,14 @@ const ADVERSARIAL: readonly (readonly [string, string])[] = [
   ["a value far behind many spaces", ("password:" + " ".repeat(16) + "\n" + " ".repeat(32) + "\n").repeat(2000)],
   ["a key and a long indented run", ("pwd:\n" + " ".repeat(5000)).repeat(20)],
   ["repeated blank lines before a long token with words after it", ("pwd:\n\n" + "a".repeat(600) + " b\n").repeat(200)],
+  ["repeated keys in one long unbroken value", "pwd=".repeat(30_000)],
+  ["repeated quoted keys inside quoted values", 'password:"token":"'.repeat(7000)],
+  ["a key followed by a long run of emphasis", "password:" + "*".repeat(1e5)],
+  ["repeated bold keys", "**password:** ".repeat(8000)],
+  ["repeated emphasis around a separator", "password**:** ".repeat(8000)],
+  ["repeated keys alone on their lines", "password:\n".repeat(12_000)],
+  ["a later-line key candidate with a long name", ("pwd:\n" + "secret".repeat(100) + "\n").repeat(200)],
+  ["a later-line key candidate with a long indent below", ("pwd:\n token:\n" + " ".repeat(5000) + "\n").repeat(20)],
   ["a long quoted value with no end", "password" + "=" + '"' + "a".repeat(1e5)],
 ];
 
@@ -55,7 +63,7 @@ describe("redactSecrets: adversarial input stays linear", () => {
 });
 
 describe("endsInSecretKey: adversarial input stays linear", () => {
-  it.each(["pwd".repeat(4e4), "password:" + " ".repeat(1e5) + "x", "token: ".repeat(2e4)])("case %#", (input) => {
+  it.each(["pwd".repeat(4e4), "password:" + " ".repeat(1e5) + "x", "token: ".repeat(2e4), "password**".repeat(12_000)])("case %#", (input) => {
     const start = performance.now();
     endsInSecretKey(input);
     expect(performance.now() - start).toBeLessThan(LIMIT_MS);

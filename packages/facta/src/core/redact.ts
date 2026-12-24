@@ -1,6 +1,8 @@
+import { redactAssignments } from "./redact-assignment.ts";
 import { marker, SECRET_PATTERNS, type SecretKind } from "./redact-patterns.ts";
 
-export { endsInSecretKey, REDACTION_PREFIX, type SecretKind } from "./redact-patterns.ts";
+export { endsInSecretKey } from "./redact-assignment.ts";
+export { REDACTION_PREFIX, type SecretKind } from "./redact-patterns.ts";
 
 export interface Redaction {
   readonly kind: SecretKind;
@@ -90,8 +92,11 @@ export function redactSecrets(text: string): RedactResult {
     });
   }
 
+  const assignments = redactAssignments(current);
+  if (assignments.count > 0) bump("assignment", assignments.count);
+
   const redactions = [...counts.entries()]
     .map(([kind, count]) => ({ kind, count }))
     .sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
-  return { text: current, redactions };
+  return { text: assignments.text, redactions };
 }

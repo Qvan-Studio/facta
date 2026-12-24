@@ -146,6 +146,58 @@ describe("redactSecrets: what stands around an assignment", () => {
   });
 });
 
+describe("redactSecrets: a value that looks like a key", () => {
+  const hidden = mark("assignment");
+  // Made up, and built by concatenation so no scanner reads them as credentials.
+  const PADDED = ["MySecret", "Password="].join("");
+  const BASE64 = ["bWFkZS11cC", "pwd", "dmFsdWU="].join("");
+  const DASHED = ["my", "secret", "phrase:"].join("-");
+
+  it.each([
+    ["ends in =", `password: ${PADDED}`, `password: ${hidden}`],
+    ["is padded base64 holding a secret word", `password: ${BASE64}`, `password: ${hidden}`],
+    ["ends in = after an = separator", `password=${PADDED}`, `password=${hidden}`],
+    ["ends in : with words after it", `password: ${DASHED} use it`, `password: ${hidden} use it`],
+    ["ends in = with a word after it, hiding both", `password: ${PADDED} extra-word`, `password: ${hidden} ${hidden}`],
+    ["is a key with a value on the same line, hiding both", `password: token: ${PHRASE}`, `password: ${hidden} ${hidden}`],
+    ["is followed by a spaced separator", `password: token : ${PHRASE}`, `password: ${hidden} : ${hidden}`],
+    ["is a quoted key on the same line", `secret: "password": "${PHRASE}"`, `secret: "${hidden}": "${hidden}"`],
+    ["is alone on a later line", `password:\n${PADDED}`, `password:\n${hidden}`],
+    ["is on a later line before a short word", `password:\n${DASHED} use it`, `password:\n${hidden} use it`],
+    ["is on a later line above an unindented one", `password:\ntoken:\n${PHRASE}`, `password:\n${hidden}\n${hidden}`],
+    ["is on a later line before a quote that is not its own", `password:\n"token: ab" it says`, `password:\n"${hidden}" it says`],
+    ["shares its line with the separator", `password\n: ${PADDED} extra-word`, `password\n: ${hidden} ${hidden}`],
+    ["ends in = on a later line, with words after it", `password:\n${BASE64} and-more`, `password:\n${hidden} ${hidden}`],
+    ["is above a line indented no further", `secrets:\n  token:\n  ${PHRASE}`, `secrets:\n  ${hidden}\n  ${hidden}`],
+    ["is quoted and does not close its quote after the name", `password:\n"token : abcd efgh"`, `password:\n"${hidden}"`],
+    ["follows a bold key", `**Password:** ${PHRASE}`, `**Password:** ${hidden}`],
+    ["follows a bold key with the colon outside", `**Password**: ${PHRASE}`, `**Password**: ${hidden}`],
+  ])("redacts a candidate that %s", (_name, input, expected) => {
+    expect(redactSecrets(input).text).toBe(expected);
+    expect(redactSecrets(expected)).toEqual({ text: expected, redactions: [] });
+  });
+
+  it.each([
+    `secrets:\n  password:\n    ${PHRASE}`,
+    `secrets:\n  password: ${mark("assignment")}`,
+    `secrets:\n  password: \${DB_PASSWORD}`,
+  ])("keeps a key on a later line that has its own value: %s", (input) => {
+    expect(redactSecrets(input).text).toContain("password:");
+    expect(redactSecrets(input).text).not.toContain(PHRASE);
+  });
+
+  it.each([`secrets:\npassword = ${PHRASE}`, `secrets:\n"password": "${PHRASE}"`, `secrets:\npassword="${PHRASE}"`])(
+    "reads a later line as a key with its own value: %s",
+    (input) => {
+      expect(redactSecrets(input).text).toBe(input.replace(PHRASE, hidden));
+    },
+  );
+
+  it("counts overlapping values once", () => {
+    expect(redactSecrets(`password: token=${PHRASE}`).redactions).toEqual([{ kind: "assignment", count: 1 }]);
+  });
+});
+
 describe("redactSecrets: counting and ordering", () => {
   it("counts two secrets of the same kind", () => {
     const result = redactSecrets(`${githubToken()} and ${githubToken()}`);
@@ -215,6 +267,7 @@ describe("redactSecrets: idempotence", () => {
       fc.constantFrom(...fakeSecretBuilders.map((build) => build())),
       fc.constantFrom("password=", "token: ", "Bearer ", "Basic ", "://", ":", "@", '"', "'", "eyJ", "sk-", "[REDACTED:"),
       fc.constantFrom("\n", "\n\n", "    ", "config:", "secrets:", "password:\n\n"),
+      fc.constantFrom("password:", "\n  token:", "**Password:**", "**", "=", "pwd"),
     );
     await fc.assert(
       fc.property(fc.array(fragment, { maxLength: 12 }), (parts) => {

@@ -20,7 +20,8 @@ export const toOneLine = (text: string): string =>
 export const redactForSending = (raw: string): string => redactSecrets(toOneLine(redactSecrets(raw).text)).text;
 
 const EMPHASIS_AT_START = /^[\s*`]*/;
-const ANY_SECRET_KEY = "password: ";
+// On the line before, as the entry before it was: a key with its own value keeps its name.
+const ANY_SECRET_KEY = "password:\n";
 
 /** `text` redacted as the value of a secret-named key that stands just before it. */
 function redactAsValue(text: string): string {
@@ -36,11 +37,8 @@ function redactAsValue(text: string): string {
  */
 export function redactEntries<T extends { readonly text: string }>(entries: readonly T[]): readonly T[] {
   const sent = entries.map((entry) => ({ ...entry, text: redactForSending(entry.text) }));
-  // In order, on the redacted result: an entry can be both a value and the next key.
-  return sent.reduce<T[]>((done, entry) => {
-    const previous = done.at(-1);
-    const follows = previous !== undefined && endsInSecretKey(previous.text);
-    done.push(follows ? { ...entry, text: redactAsValue(entry.text) } : entry);
-    return done;
-  }, []);
+  // Asked of the text before this step: an entry can be both a value and the next key.
+  return sent.map((entry, i) =>
+    endsInSecretKey(sent[i - 1]?.text ?? "") ? { ...entry, text: redactAsValue(entry.text) } : entry,
+  );
 }

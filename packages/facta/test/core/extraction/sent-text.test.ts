@@ -35,15 +35,17 @@ describe("redactEntries", () => {
     ["a key and a colon", "I need the staging password:", PHRASE, "[REDACTED:assignment]"],
     ["a key, an equals sign and a line break", "set DB_PASSWORD=\n", `${PHRASE} ok`, "[REDACTED:assignment] ok"],
     ["a key in bold", "**API token:**", PHRASE, "[REDACTED:assignment]"],
+    ["a key in bold with the colon outside", "**Password**:", PHRASE, "[REDACTED:assignment]"],
     ["a value in backticks", "the password:", `\`${PHRASE}\``, "`[REDACTED:assignment]`"],
     ["a quoted pass phrase", "password:", `"${PHRASE} and more"`, '"[REDACTED:assignment]"'],
     ["a value that repeats the key", "password:", `password: ${PHRASE}`, "password: [REDACTED:assignment]"],
+    ["a value that ends in =", "password:", ["MySecret", "Password="].join(""), "[REDACTED:assignment]"],
   ])("redacts the start of the entry after one ending in %s", (_name, first, second, expected) => {
     expect(texts(first, second)[1]).toBe(expected);
   });
 
-  it("carries a key across an entry that only repeats one", () => {
-    expect(texts("password:", "token:", PHRASE)).toEqual(["password:", "token:", "[REDACTED:assignment]"]);
+  it("hides both an entry that only repeats a key and the one after it", () => {
+    expect(texts("password:", "token:", PHRASE)).toEqual(["password:", "[REDACTED:assignment]", "[REDACTED:assignment]"]);
   });
 
   it.each(["Which password did you mean?", "The token: it expired.", "Choose a name:"])(
