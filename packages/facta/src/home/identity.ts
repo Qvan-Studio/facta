@@ -1,5 +1,6 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { open, readFile, rm, stat } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { FactaPaths } from "./paths.ts";
@@ -19,6 +20,7 @@ export interface DeviceIdentity {
 const LOCK_STALE_MS = 30_000;
 const LOCK_POLL_MS = 20;
 const LOCK_WAIT_MS = 15_000;
+const LOCK_TOKEN_BYTES = 16;
 const SEED_BYTES = 32;
 const GROUP_BYTES = 16;
 const CORRUPT = "keys/device.json is corrupt";
@@ -80,23 +82,60 @@ function newKeyFile(): string {
   return `${JSON.stringify(file, null, 2)}\n`;
 }
 
-/** Takes keys/device.lock (flag `wx`); a lock older than 30 s is stale and removed. */
-async function acquireLock(lockPath: string): Promise<void> {
+const lockSeen = async (path: string): Promise<{ token: string; mtimeMs: number }> => ({
+  mtimeMs: (await stat(path)).mtimeMs,
+  token: await readFile(path, "utf8"),
+});
+
+/**
+ * Removes a lock left by a crash. It is moved aside first and compared with the one seen as stale:
+ * another waiter may have broken that one already and taken its own, which is then put back.
+ */
+async function breakStaleLock(lockPath: string): Promise<void> {
+  const stale = await lockSeen(lockPath);
+  if (Date.now() - stale.mtimeMs <= LOCK_STALE_MS) return;
+  const aside = `${lockPath}.stale-${randomBytes(6).toString("hex")}`;
+  await rename(lockPath, aside);
+  try {
+    const moved = await lockSeen(aside);
+    if (moved.token !== stale.token || moved.mtimeMs !== stale.mtimeMs) {
+      await writeFile(lockPath, moved.token, { flag: "wx", mode: 0o600 }); // fails rather than replace a newer one
+    }
+  } finally {
+    await rm(aside, { force: true });
+  }
+}
+
+/**
+ * Takes keys/device.lock (flag `wx`) and returns the token written into it; a lock older than 30 s
+ * is stale. adapters/crypto-noble/key-file.ts has the same protocol: change both together.
+ */
+async function acquireLock(lockPath: string): Promise<string> {
+  const token = randomBytes(LOCK_TOKEN_BYTES).toString("hex");
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
     try {
-      await (await open(lockPath, "wx", 0o600)).close();
-      return;
+      await writeFile(lockPath, token, { flag: "wx", mode: 0o600 });
+      return token;
     } catch (error) {
       if (errorCode(error) !== "EEXIST") throw error;
     }
     try {
-      if (Date.now() - (await stat(lockPath)).mtimeMs > LOCK_STALE_MS) await rm(lockPath, { force: true });
+      await breakStaleLock(lockPath);
     } catch {
-      // The holder released it between our open and stat; try again.
+      // The lock was released or replaced while we looked at it; try again.
     }
     if (Date.now() > deadline) throw new Error("Timed out waiting for keys/device.lock");
     await sleep(LOCK_POLL_MS);
+  }
+}
+
+/** Removes the lock only while it is still ours: one held past 30 s may have been taken over. */
+async function releaseLock(lockPath: string, token: string): Promise<void> {
+  try {
+    if ((await readFile(lockPath, "utf8")) === token) await rm(lockPath, { force: true });
+  } catch (error) {
+    if (errorCode(error) !== "ENOENT") throw error;
   }
 }
 
@@ -106,7 +145,7 @@ export async function loadOrCreateDeviceIdentity(paths: FactaPaths): Promise<Dev
   const existing = await readExisting(paths);
   if (existing !== null) return existing;
   const lockPath = join(paths.keysDir, "device.lock");
-  await acquireLock(lockPath);
+  const token = await acquireLock(lockPath);
   try {
     const raced = await readExisting(paths);
     if (raced !== null) return raced;
@@ -115,6 +154,6 @@ export async function loadOrCreateDeviceIdentity(paths: FactaPaths): Promise<Dev
     if (created === null) throw new Error(CORRUPT);
     return created;
   } finally {
-    await rm(lockPath, { force: true });
+    await releaseLock(lockPath, token);
   }
 }

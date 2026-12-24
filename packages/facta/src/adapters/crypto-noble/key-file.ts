@@ -19,7 +19,8 @@ import { parseKeyDocument, type KeyDocument, type KeyState } from "./key-schema.
 /*
  * The only adapter file that touches the file system. Everything is synchronous: the port's reads
  * are, and writes are rare. The lock and write protocol is #20's (home/identity.ts and
- * home/secure-fs.ts, which an adapter may not import), so both writers share keys/device.lock.
+ * home/secure-fs.ts, which an adapter may not import), so both writers share keys/device.lock: it
+ * holds its owner's random token, and a change to the protocol must be made in both.
  *
  * Windows: mode checks are skipped. `stat.mode` carries no permissions there and the file lives in
  * the user's profile directory; OS keychain and DACL protection are out of scope for v1.
@@ -30,6 +31,7 @@ const GROUP_OTHER_BITS = 0o077;
 const LOCK_STALE_MS = 30_000;
 const LOCK_POLL_MS = 20;
 const LOCK_WAIT_MS = 15_000;
+const LOCK_TOKEN_BYTES = 16;
 const TEMP_PREFIX = "device.json.tmp-";
 
 export interface LoadedKeys {
@@ -86,23 +88,57 @@ export function readKeyFile(factaHome: string): LoadedKeys {
 
 const sleep = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/** `wx` creates it or fails; a lock older than 30 s was left by a crash. */
-function acquireLock(lock: string): void {
+const lockSeen = (path: string): { token: string; mtimeMs: number } => ({
+  mtimeMs: lstatSync(path).mtimeMs,
+  token: readFileSync(path, "utf8"),
+});
+
+/**
+ * Removes a lock left by a crash. It is moved aside first and compared with the one seen as stale:
+ * another waiter may have broken that one already and taken its own, which is then put back.
+ */
+function breakStaleLock(lock: string): void {
+  const stale = lockSeen(lock);
+  if (Date.now() - stale.mtimeMs <= LOCK_STALE_MS) return;
+  const aside = `${lock}.stale-${randomBytes(6).toString("hex")}`;
+  renameSync(lock, aside);
+  try {
+    const moved = lockSeen(aside);
+    if (moved.token !== stale.token || moved.mtimeMs !== stale.mtimeMs) {
+      writeFileSync(lock, moved.token, { flag: "wx", mode: 0o600 }); // fails rather than replace a newer one
+    }
+  } finally {
+    rmSync(aside, { force: true });
+  }
+}
+
+/** `wx` creates it or fails. Returns the token that says the lock is ours. */
+function acquireLock(lock: string): string {
+  const token = randomBytes(LOCK_TOKEN_BYTES).toString("hex");
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
     try {
-      closeSync(openSync(lock, "wx", 0o600));
-      return;
+      writeFileSync(lock, token, { flag: "wx", mode: 0o600 });
+      return token;
     } catch (error) {
       if (errorCode(error) !== "EEXIST") throw error;
     }
     try {
-      if (Date.now() - lstatSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { force: true });
+      breakStaleLock(lock);
     } catch {
-      // The holder released it between our open and stat; try again.
+      // The lock was released or replaced while we looked at it; try again.
     }
     if (Date.now() > deadline) throw new Error("Timed out waiting for keys/device.lock");
     sleep(LOCK_POLL_MS);
+  }
+}
+
+/** Removes the lock only while it is still ours: one held past 30 s may have been taken over. */
+function releaseLock(lock: string, token: string): void {
+  try {
+    if (readFileSync(lock, "utf8") === token) rmSync(lock, { force: true });
+  } catch (error) {
+    if (errorCode(error) !== "ENOENT") throw error;
   }
 }
 
@@ -152,7 +188,7 @@ export function updateKeyFile(factaHome: string, change: (current: LoadedKeys) =
   const { dir, file, lock } = pathsIn(factaHome);
   statFile(file); // a missing file is `missing`, and no directory or lock is created
   makeDirPrivate(dir);
-  acquireLock(lock);
+  const token = acquireLock(lock);
   try {
     const current = readKeyFile(factaHome);
     const next = change(current);
@@ -162,6 +198,6 @@ export function updateKeyFile(factaHome: string, change: (current: LoadedKeys) =
     replaceFile(dir, file, text);
     return readKeyFile(factaHome);
   } finally {
-    rmSync(lock, { force: true });
+    releaseLock(lock, token);
   }
 }
