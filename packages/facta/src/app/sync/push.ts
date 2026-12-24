@@ -237,6 +237,33 @@ async function pushBatchOrRemovals(deps: SyncDeps): Promise<Batch> {
   }
 }
 
+/** The entry of `opId`, or undefined once it is complete. Throws when it was recorded as refused. */
+async function waitingEntry(deps: SyncDeps, opId: string): Promise<OutboxEntry | undefined> {
+  const { store, localDeviceId } = deps;
+  const all = await store.sync.outbox(localDeviceId, Math.max(1, await store.sync.outboxCount(localDeviceId)));
+  const entry = all.find((e) => e.opId === opId && e.state !== "conflict");
+  if (entry !== undefined) return entry;
+  const refused = (await store.sync.rejected(await store.sync.rejectedCount())).some((e) => e.opId === opId);
+  if (refused) throw new TransportError("conflict", "the relay refused this op before", undefined, undefined, opId);
+  return undefined;
+}
+
+/**
+ * That one outbox entry of `deps.localDeviceId`, header then bodies, and resolved once the relay has
+ * it (accepted or duplicate). Every refusal is thrown and nothing is recorded: the caller decides.
+ */
+export async function pushOnly(deps: SyncDeps, opId: string): Promise<void> {
+  const entry = await waitingEntry(deps, opId);
+  if (entry === undefined) return;
+  const sealed = await sealAll(deps, [entry]);
+  const [one] = sealed;
+  if (one?.state === "sealed") {
+    await deps.transport.pushHeaders([one.envelope.header]);
+    await deps.store.transact((tx) => tx.sync.setPushState([opId], "headers-pushed"));
+  }
+  if ((await upload(deps, sealed)).lost) throw new TransportError("not-found", "the relay no longer has the header");
+}
+
 export async function push(deps: SyncDeps): Promise<PushSummary> {
   // The relay knows nothing of a group until registerGroup has finished.
   if (deps.crypto.group() === null || deps.crypto.pendingBootstrap() !== null) {

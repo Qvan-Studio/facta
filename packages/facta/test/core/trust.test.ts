@@ -1,8 +1,9 @@
 import { loadGolden } from "@qvan-studio/facta-protocol/testing";
 import * as fc from "fast-check";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { OpHeader } from "../../src/core/op/header.ts";
 import type { Op } from "../../src/core/op/types.ts";
-import { buildTrustedDevices } from "../../src/core/trust.ts";
+import { buildTrustedDevices, trustFromHeaders } from "../../src/core/trust.ts";
 import { deviceAdd, deviceRemove, keyEpoch, recoveryRotate, remember, resetOpBuilders } from "../support/ops.ts";
 import { testDeviceId } from "../support/ops.ts";
 
@@ -195,6 +196,11 @@ function opFromGoldenHeader(h: GoldenTrustHeader): Op {
 
 describe("golden trust.json (shared with the relay's replay in packages/protocol)", () => {
   const vectors = loadGolden("trust") as GoldenTrustVector[];
+
+  it.each(vectors)("reaches the same state from the headers alone: $name", ({ root, headers, expected }) => {
+    // Only the fields a replay reads; the hashes and signatures of a header say nothing about trust.
+    expect(trustFromHeaders(headers as unknown as readonly OpHeader[], root.recoveryKey)).toEqual(expected);
+  });
 
   it("loads the vectors", () => {
     expect(vectors.length).toBeGreaterThan(0);
