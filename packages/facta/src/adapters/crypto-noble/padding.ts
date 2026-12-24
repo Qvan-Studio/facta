@@ -1,14 +1,20 @@
+import { MAX_SNAPSHOT_BYTES } from "@qvan-studio/facta-protocol";
 import { CryptoError } from "../../core/ports/crypto.ts";
 
 /* 4-byte big-endian length, the plaintext, then zeros up to a multiple of 256 bytes. */
 
 export const MAX_PART_PLAINTEXT_BYTES = 262_144;
+/**
+ * A snapshot's heads section is one part with a reference per head, so it is bounded by the
+ * snapshot instead: the blob carries it in base64url, 3 bytes in every 4 characters.
+ */
+export const MAX_HEADS_PLAINTEXT_BYTES = (MAX_SNAPSHOT_BYTES / 4) * 3;
 export const BLOCK_BYTES = 256;
 const LENGTH_BYTES = 4;
 
-export function pad(plaintext: Uint8Array): Uint8Array {
-  if (plaintext.length > MAX_PART_PLAINTEXT_BYTES) {
-    throw new CryptoError("too-large", `a part holds at most ${MAX_PART_PLAINTEXT_BYTES} bytes`);
+export function pad(plaintext: Uint8Array, maxBytes = MAX_PART_PLAINTEXT_BYTES): Uint8Array {
+  if (plaintext.length > maxBytes) {
+    throw new CryptoError("too-large", `this part holds at most ${maxBytes} bytes`);
   }
   const size = Math.ceil((LENGTH_BYTES + plaintext.length) / BLOCK_BYTES) * BLOCK_BYTES;
   const padded = new Uint8Array(size);

@@ -5,6 +5,7 @@ import {
   LatestSnapshotsResponseSchema,
   MAX_DELETE_OP_IDS,
   PushHeadersResponseSchema,
+  SnapshotManifestSchema,
 } from "@qvan-studio/facta-protocol";
 import { TransportError, type BodyPart, type Transport } from "../../core/ports/index.ts";
 import { relayError, type Reply } from "./errors.ts";
@@ -24,6 +25,8 @@ export interface HttpTransportOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+/** A snapshot is up to 64 MiB each way. */
+const SNAPSHOT_TIMEOUT_MS = 300_000;
 const MAX_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_SNAPSHOT_BYTES = 128 * 1024 * 1024;
@@ -119,13 +122,20 @@ function blobOps(client: Client, base: string): Omit<Transport, keyof Ops> {
       if (reply.status === 410) return { kind: "gone" };
       throw client.fail(reply);
     },
-    putSnapshot: (id, bytes) => client.ok({ method: "PUT", path: snapshotPath(id), body: bytes }),
+    putSnapshot: (id, bytes) =>
+      client.ok({ method: "PUT", path: snapshotPath(id), body: bytes, timeoutMs: SNAPSHOT_TIMEOUT_MS }),
     async latestSnapshots() {
       const path = `${base}/snapshots/latest`;
-      return (await client.json(LatestSnapshotsResponseSchema, { method: "GET", path })).snapshots;
+      const { snapshots } = await client.json(LatestSnapshotsResponseSchema, { method: "GET", path });
+      // One entry that is not a manifest must not hide the other.
+      return snapshots.flatMap((listing) => {
+        const manifest = SnapshotManifestSchema.safeParse(listing.manifest);
+        return manifest.success ? [{ ...listing, manifest: manifest.data }] : [];
+      });
     },
     async getSnapshot(id) {
-      const reply = await client.send({ method: "GET", path: snapshotPath(id), maxBytes: MAX_SNAPSHOT_BYTES });
+      const input = { method: "GET", path: snapshotPath(id), timeoutMs: SNAPSHOT_TIMEOUT_MS } as const;
+      const reply = await client.send({ ...input, maxBytes: MAX_SNAPSHOT_BYTES });
       if (reply.status !== 200) throw client.fail(reply);
       return reply.bytes;
     },

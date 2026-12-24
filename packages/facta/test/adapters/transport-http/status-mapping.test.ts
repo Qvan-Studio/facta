@@ -140,3 +140,25 @@ describe("the relay URL", () => {
     "not a url",
   ])("refuses %s", (baseUrl) => expect(() => transportWith(never, { baseUrl })).toThrow(/relay URL/));
 });
+
+describe("HTTP snapshot listing", () => {
+  const id = (n: number) => `0194f7c2-0000-7000-8000-00000000000${n}`;
+  const manifest = {
+    v: 1,
+    snapshotId: id(1),
+    syncGroupId: world.syncGroupId,
+    producerDeviceId: world.device.publicKey,
+    createdHlc: "00mb0lr40-0000",
+    frontier: {},
+    headerCount: 1,
+    merkleRoot: "A".repeat(43),
+    heads: { sha256: "A".repeat(43), size: 5 },
+  };
+  const listing = (n: number, m: object) => ({ id: id(n), manifest: m, signature: "A".repeat(86), size: 10 });
+
+  it("leaves out an entry whose manifest is not a snapshot manifest, and keeps the other", async () => {
+    const snapshots = [listing(2, { v: 1 }), listing(1, manifest)];
+    const listed = await transportWith(replying(200, { snapshots })).latestSnapshots();
+    expect(listed.map((s) => s.id)).toEqual([id(1)]);
+  });
+});

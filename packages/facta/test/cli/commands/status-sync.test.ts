@@ -33,8 +33,19 @@ const SYNC: SyncStatus = {
   ],
   droppedVersions: [{ versionId: "version-id-0", forgetOpId: "forget-op", forgottenBy: "laptop", at: "2026-01-01T07:00:00.000Z" }],
   indexingBacklog: 2,
-  totals: { held: 2, rejected: 1, forks: 2, droppedVersions: 1 },
   retention: { lastPruneAt: null, pruneWaitsForPull: false, queuedRelayDeletes: 0, contentGone: [], lostStructures: [], totals: { contentGone: 0, lostStructures: 0 } },
+  ignoredAfterResync: [
+    { opId: "ignored-op-00", type: "revise/v1", excerpt: "Use\u001b[2J bun", forgottenBy: "lap\u001btop", at: "2026-01-01T06:00:00.000Z", seen: false },
+  ],
+  snapshot: {
+    lastSeenId: "snapshot-id-0",
+    lastProducedAt: null,
+    lastBootstrapAt: "2026-01-01T05:00:00.000Z",
+    lastRejection: "merkle-root",
+    lastRejectedAt: "2026-01-01T04:00:00.000Z",
+    lastProduceError: "too-large",
+  },
+  totals: { held: 2, rejected: 1, forks: 2, droppedVersions: 1, ignoredAfterResync: 1 },
 };
 
 const REPORT: StatusReport = {
@@ -79,21 +90,26 @@ describe("facta status, the sync section", () => {
         winner-i kept, demoted- demoted
       dropped      1
         version-: forgotten by laptop on 2026-01-01 07:00
+      ignored after resync 1
+        revise/v1  "Use [2J bun": its chain was forgotten by lap top on 2026-01-01 06:00 (new)
+      snapshot     seen snapshot; produced never; applied 2026-01-01 05:00
+      warning      the last snapshot was not applied on 2026-01-01 04:00 (merkle-root); synced from the op log instead
+      warning      this device could not make a snapshot (too-large); sync is not affected
       last prune   never
       indexing     2 to embed"
     `);
   });
 
   it("says how many entries each capped list leaves out", () => {
-    const shown = syncSection({ ...REPORT, sync: { ...SYNC, totals: { held: 512, rejected: 511, forks: 510, droppedVersions: 509 } } });
-    expect(shown).toMatch(/held ops +512\n.*\n.*\n  and 510 more\nrejected +511\n.*\n  and 510 more\nforks +510\n.*\n.*\n  and 508 more\ndropped +509\n.*\n  and 508 more\n/);
+    const shown = syncSection({ ...REPORT, sync: { ...SYNC, totals: { held: 512, rejected: 511, forks: 510, droppedVersions: 509, ignoredAfterResync: 508 } } });
+    expect(shown).toMatch(/held ops +512\n.*\n.*\n  and 510 more\nrejected +511\n.*\n  and 510 more\nforks +510\n.*\n.*\n  and 508 more\ndropped +509\n.*\n  and 508 more\nignored after resync 508\n.*\n  and 507 more\n/);
   });
 
   it("is one line when there is no relay", () => {
     const off: SyncStatus = {
       ...SYNC, mode: "off", relayUrl: null, state: "off", lastPushAt: null, nextAttemptAt: null, lastError: null,
-      outbound: { count: 0, items: [] }, inbound: { awaitingBody: 0 }, held: [], rejected: [], forks: [], droppedVersions: [], indexingBacklog: 0,
-      totals: { held: 0, rejected: 0, forks: 0, droppedVersions: 0 },
+      outbound: { count: 0, items: [] }, inbound: { awaitingBody: 0 }, held: [], rejected: [], forks: [], droppedVersions: [], ignoredAfterResync: [], indexingBacklog: 0,
+      totals: { held: 0, rejected: 0, forks: 0, droppedVersions: 0, ignoredAfterResync: 0 },
     };
     expect(syncSection({ ...REPORT, sync: off })).toBe("sync         off; run facta init --relay <url>\nlast prune   never");
   });

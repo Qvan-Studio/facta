@@ -1,0 +1,60 @@
+[
+  {
+    "count": 1,
+    "leaves": [
+      "{\"opId\":\"made-up-0\"}"
+    ],
+    "rootHex": "3dad295b93e097d84c4b82b196bb2fa4a7fda90e2524ff559bf995d2e318a109"
+  },
+  {
+    "count": 2,
+    "leaves": [
+      "{\"opId\":\"made-up-0\"}",
+      "{\"opId\":\"made-up-1\"}"
+    ],
+    "rootHex": "382d3b58ab093155241ac953dbd49386261c093e0061686de2d5ab49151a771f"
+  },
+  {
+    "count": 3,
+    "leaves": [
+      "{\"opId\":\"made-up-0\"}",
+      "{\"opId\":\"made-up-1\"}",
+      "{\"opId\":\"made-up-2\"}"
+    ],
+    "rootHex": "c0ef128fc577e90106ef525d52cdd9ee4db6012595747e71bfcb2e97cefd9d85"
+  },
+  {
+    "count": 4,
+    "leaves": [
+      "{\"opId\":\"made-up-0\"}",
+      "{\"opId\":\"made-up-1\"}",
+      "{\"opId\":\"made-up-2\"}",
+      "{\"opId\":\"made-up-3\"}"
+    ],
+    "rootHex": "9c56b170b75d18505b015f45ea65ead2b84a1213a74a9f6ac07ed7012d7bf5c7"
+  },
+  {
+    "count": 5,
+    "leaves": [
+      "{\"opId\":\"made-up-0\"}",
+      "{\"opId\":\"made-up-1\"}",
+      "{\"opId\":\"made-up-2\"}",
+      "{\"opId\":\"made-up-3\"}",
+      "{\"opId\":\"made-up-4\"}"
+    ],
+    "rootHex": "492b2f5e7eeec65d4783c21fa93afca7e94ff9e7c3b3d51c4252973a1c5de848"
+  },
+  {
+    "count": 7,
+    "leaves": [
+      "{\"opId\":\"made-up-0\"}",
+      "{\"opId\":\"made-up-1\"}",
+      "{\"opId\":\"made-up-2\"}",
+      "{\"opId\":\"made-up-3\"}",
+      "{\"opId\":\"made-up-4\"}",
+      "{\"opId\":\"made-up-5\"}",
+      "{\"opId\":\"made-up-6\"}"
+    ],
+    "rootHex": "5f7ab43ac8a4c5e5a7042c5d0d5b009d8c1a637b7bdcb59f67698568aa5c973b"
+  }
+]

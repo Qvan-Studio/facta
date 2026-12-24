@@ -77,6 +77,7 @@ describe("migrations", () => {
         "sync_content_gone",
         "sync_envelope",
         "sync_frontier",
+        "sync_ignored",
         "sync_kv",
         "sync_pending",
         "sync_push_state",
@@ -92,6 +93,7 @@ describe("migrations", () => {
       { version: 2, name: "extraction-jobs", applied_at: NOW },
       { version: 3, name: "sync", applied_at: NOW },
       { version: 4, name: "retention", applied_at: NOW },
+      { version: 5, name: "sync-ignored", applied_at: NOW },
     ]);
   });
 

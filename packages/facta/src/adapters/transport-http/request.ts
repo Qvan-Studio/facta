@@ -18,6 +18,8 @@ export interface RequestInput {
   readonly method: "GET" | "POST" | "PUT";
   readonly path: string;
   readonly body?: Uint8Array;
+  /** For a request that moves more than the usual timeout allows. */
+  readonly timeoutMs?: number;
   /** A larger answer is refused without being buffered. */
   readonly maxBytes: number;
 }
@@ -54,7 +56,7 @@ export async function signedRequest(options: RequestOptions, input: RequestInput
       ...(input.body === undefined ? {} : { body: input.body as Uint8Array<ArrayBuffer> }),
       // A redirect would send a signed request somewhere it was not signed for.
       redirect: "error",
-      signal: AbortSignal.timeout(options.timeoutMs),
+      signal: AbortSignal.timeout(input.timeoutMs ?? options.timeoutMs),
     });
     const bytes = await readCapped(response, input.maxBytes);
     return { status: response.status, headers: response.headers, bytes };

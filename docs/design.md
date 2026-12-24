@@ -171,7 +171,8 @@ never holds keys.
 - **Domain core.** Pure functions and types. Outside itself it imports only `zod` and protocol types.
 - **Boundaries are enforced.** A dependency-cruiser check in CI fails the build when:
   - the core imports anything outside the core except `zod` and type-only protocol imports;
-  - application services import anything but the core, each other and `zod`;
+  - application services import anything but the core, each other and `zod` (`app/snapshot` may
+    also import the protocol package, for the snapshot wire format);
   - anything but a composition root (daemon, CLI and eval wiring) imports an adapter;
   - the core, application services, daemon or clients import the eval wiring, which skips dedup
     and redaction and is for the eval and the bench only;
@@ -187,8 +188,8 @@ never holds keys.
 
   | Port | Operations |
   |---|---|
-  | `Store` | `transact(fn(tx))`: the only way to write ops and memories. `tx.ops.append(op)` and `tx.memories.replaceComponent(reduceComponent(...))` commit together or not at all. One port covers memories, ops and usage because they share one database. |
-  | `Store.memories` (reads) | `get(id)`; `heads(filter)` (browse and list, with paging); `scopeCounts()` (viewer); `nearestInScope(scope, vector, k)` (dedup on remember); `hybridSearch(query) → StoreCandidate[]`; `nearest(vector, scopes, k)` (per-prompt recall); `contextCandidates(scopes, limit)` (session start; orders by pinned, then use count, then last active, before the limit, in one query because usage lives in the same database); `chain(id)` (history) |
+  | `Store` | `transact(fn(tx))`: the only way to write ops and memories. `tx.ops.append(op)` and `tx.memories.replaceComponent(reduceComponent(...))` commit together or not at all. `tx.ops.restoreBody(op)` stores the content of an op that was applied without it, never of one whose body was dropped. One port covers memories, ops and usage because they share one database. |
+  | `Store.memories` (reads) | `get(id)`; `heads(filter)` (browse and list, with paging); `scopeCounts()` (viewer); `nearestInScope(scope, vector, k)` (dedup on remember); `hybridSearch(query) → StoreCandidate[]`; `nearest(vector, scopes, k)` (per-prompt recall); `unfetchedHeads()` (live heads whose content never arrived); `contextCandidates(scopes, limit)` (session start; orders by pinned, then use count, then last active, before the limit, in one query because usage lives in the same database); `chain(id)` (history) |
   | `Store.ops` | Reads: `since(frontier)`; `frontier()`; `header(id)`. Inside `transact`: `tx.ops.append(op)`, `tx.ops.component(op)` (every op of the op's component), `tx.ops.dropBody(opId)` (for Forget, Trim and Expire). |
   | `Store.sync` | What sync must remember: envelopes, push states, held and rejected ops, the pull frontier. Reads here, writes on `tx.sync` inside `transact`. |
   | `Store.usage` | Keyed by component root id, so a remote `Revise` or `Supersede` keeps usage. `markSurfaced(ids, at)` (hook display); `recordUsage(ids, at)` (explicit recall); `usage(ids) → {useCount, lastUsedAt, lastSurfacedAt}`. Device-local. Written outside `transact`, best effort. |
@@ -601,7 +602,8 @@ that sync. Prune works from synced signals instead.
   pull that finished within the last 24 hours, and nothing while a pull runs: a later page can
   revive an expired memory or replace the history setting, and dropped content never comes back. A
   pull clears the mark in the transaction that applies a page, and sets it again, with the time,
-  when it reaches the last one. The age is what stops a device that is offline, or whose pulls fail
+  when it reaches the last one. What a snapshot brings clears the mark in the same way, and only the
+  pull that follows it can set it. The age is what stops a device that is offline, or whose pulls fail
   before the first page, from cleaning on an old log; a time ahead of the clock counts as too old,
   so a clock that was set back waits for the next pull. Delete requests that only an `Expire`
   justifies wait by the same rule. Every transaction that emits, trims or drops asks again, and a
@@ -649,7 +651,8 @@ and "forget means forget".
   there is no copy there to keep, and without the delete readers would wait for it for good.
 - **A head without content** is returned by no recall, context or head listing, so the `heads`
   count and digest of `facta status` leave it out. History and blame still show the version and
-  its author.
+  its author. A replica that bootstrapped from a snapshot counts the same heads once its backfill
+  is done.
 
 ## Sync
 
@@ -684,7 +687,10 @@ and "forget means forget".
       `contentHash` in a header signed by a trusted device.
 
     A new device cannot prove the snapshot omits nothing. That rests on the producer's signature.
-    Omitted ops still arrive with the tail.
+    Omitted ops still arrive with the tail, because the tail pull starts at the frontier the device
+    had **before** the snapshot (empty for a new device), not at the snapshot's: a per-device
+    frontier would skip an op left out below it. Headers already stored are skipped without
+    fetching their bodies.
 - **Resync after a long gap.**
   - The relay keeps every structure part forever and every content part until a signed
     `deleteBodies` removes it (Forget, Trim, or an Expire left standing for 90 days). Nothing
@@ -694,6 +700,63 @@ and "forget means forget".
   - Ops it created offline and never pushed are kept, then re-applied after the snapshot under the
     normal apply rules. An op touching a chain forgotten during the gap is ignored and listed in
     `facta status`. Nothing is discarded silently.
+
+### Snapshots in the client
+
+`app/snapshot` makes, checks and applies them; `packages/protocol` holds the wire format and the
+Merkle tree (its README, "Snapshots"). Snapshot ops go through the same opening, hold rules and
+commit as pulled ones, which `app/sync` passes in: `app/snapshot` never imports `app/sync`.
+
+- **Produce**, after a successful `sync` cycle: when more than 10,000 applied ops or 30 days lie
+  beyond the last snapshot the device saw, and at most once a day plus up to 6 hours. The relay's
+  listing counts as seen, when a trusted device signed its manifest: the largest header count and
+  the newest creation time are remembered apart, so one group makes one snapshot per 30 idle days,
+  not one per device. It includes the applied ops the relay has, never held or unpushed ones, and
+  reduces the heads from exactly those: an unpushed local op must not change which content a
+  receiver is told to fetch. A 429 is tried again after its `retry-after`, a day later at most. A
+  snapshot that cannot be built (too large, a clock ahead, any other failure) never fails the
+  cycle: it is logged, `facta status` shows the code, and it is tried again a day later.
+- **Remembered times** are never trusted past now: a producer's future `createdHlc`, or times this
+  device stored while its clock ran ahead, must not switch a trigger off.
+- **Take one**, after the push and before the tail pull, when the device holds no op another device authored (trust ops
+  aside), when its last successful pull is more than 90 days old and a newer snapshot exists, or on
+  `facta sync --resync`. Every listed id is remembered once applied, produced or rejected, for as
+  long as the relay lists it, so none is downloaded twice; `--resync` asks for all of them again.
+  The id is the listed one: the blob served need not carry it. The listed one with more headers is
+  tried first, then the other.
+- **A snapshot only saves work.** It never holds local ops back, because the push goes first, and
+  a download that fails never stops the pull. What a resync or a long gap asked for, and a
+  half-applied one, is tried again on later cycles. A listed id is given up after 5 failed
+  downloads (of the blob or of its content) in a row without storing anything. A failed listing and
+  a download that fails as offline or rate limited never count. `facta status` shows `unavailable`
+  or `incomplete` with the date: a resync that did not take its snapshot does not look as if it
+  had.
+- **Verify** before applying anything. The listing alone rules out another group, a bad manifest
+  signature and a producer this replica knows was removed, without a download; everything else is
+  checked on the blob. If no listed snapshot passes, the ordinary pull brings every op, and `facta
+  status` shows why the last one was refused and when. The warning goes when a snapshot is applied,
+  or once a later pull has succeeded and the relay no longer lists the rejected one (asked at most
+  hourly). A warning about a listing that failed goes once one is answered, unless a resync is
+  still outstanding.
+- **Apply** fetches content for heads only, at most 300 a cycle, so requests remain for the tail
+  pull. Every op is stored at once; the heads beyond that are stored without content, and their ids
+  are remembered for the fetch below. An op a snapshot brought is stored like a pulled one, so prune
+  treats it the same and relay deletes it justifies are sent. A head whose content the producer
+  dropped for retention is not listed, and content the relay says is gone is recorded as after a
+  pull; content that was never asked for is not. It uses the content of an op already held in the
+  pending queue instead of asking or dropping it. What was fetched before a failure is committed,
+  so each attempt gets further, also when the relay's rate limit is below that. Versions that were
+  not heads are stored without content.
+- **Content never fetched.** A version stored without content can become a live head later (a tail
+  `Forget` dropping a `Supersede` link). After a pull, such heads are fetched, and so are those a
+  bootstrap left for later (expired ones included), at most 100 a cycle, and checked against the
+  signed header. Until one arrives its memory has no text here. One the relay no longer has (410) is remembered and not
+  asked for again, and recorded as content gone, without counting as an error. One this device has
+  forgotten, trimmed or expired away is never asked for. Nothing local is deleted.
+- **Resync** notes the unpushed ops before pushing, when a bootstrap is asked for, left over or due
+  after a long gap; after the pull, those the reducer
+  ignores because their chain was forgotten are listed by `facta status` under "ignored after
+  resync", with the text they held.
 
 ### The sync client
 
@@ -774,7 +837,8 @@ settings. A key file that could not be read when the daemon started is tried aga
   backlog. Each list is capped so the answer fits one socket frame (50 pending pushes, 500 of each
   other), and `totals` gives the real counts, so the CLI says how many entries are left out. Forks
   not seen yet are listed first. They count as seen once the reply has reached a person's
-  `facta status`, which then says so (`sync.forksSeen`; `--json` marks nothing). `sync.retention`
+  `facta status`, which then says so (`sync.forksSeen`, and `sync.ignoredSeen` for ops ignored after a resync; `--json` marks
+  nothing). `sync.retention`
   adds the last prune, the queued relay deletes, unexplained gone content and lost structures.
   Forks and dropped versions are reduced from the op log when asked, not stored.
 - **Comparing replicas:** `status --json` gives the frontier and `heads`, the count and SHA-256 of
@@ -921,7 +985,7 @@ base64url without padding.
 | Recovery phrase | 24 English BIP-39 words. Normalized before use: NFKD, lowercase, trimmed, single spaces |
 | Recovery signing key | Ed25519 from `HKDF-SHA256(BIP-39 seed, no salt, "facta/recovery/sign/v1", 32)` |
 | Recovery key-agreement key | X-Wing from `HKDF-SHA256(BIP-39 seed, no salt, "facta/recovery/kem/v1", 32)` |
-| Padding | 4-byte big-endian length, the plaintext, zeros to a multiple of 256 bytes. At most 262,144 bytes of plaintext per part |
+| Padding | 4-byte big-endian length, the plaintext, zeros to a multiple of 256 bytes. At most 262,144 bytes of plaintext per op part; a `snapshot-heads` part has its own limit, 48 MiB (three quarters of the 64 MiB snapshot limit) |
 | Sealed part | `0x01`, epoch id (16 bytes), nonce (24), XChaCha20-Poly1305 of the padded part with `<opId>:<part>` as additional data. `part` is `structure`, `content` or `snapshot-heads` |
 | Clear part | `0x00` and the padded part. Only for both parts of a `KeyEpoch`, which holds nothing but wrapped keys: a device reads them before it has the epoch key |
 | Wrapped epoch key | b64u of `0x01`, the X-Wing ciphertext (1120), nonce (24), XChaCha20-Poly1305 of the key. The AEAD key is `HKDF-SHA256(shared secret, no salt, "facta/wrap/v1", 32)`, the additional data `facta/wrap/v1:<epochId>` |

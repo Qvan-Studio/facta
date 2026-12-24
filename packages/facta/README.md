@@ -129,8 +129,14 @@ flags of [`@qvan-studio/facta-relay`](../relay/README.md).
 facta init --relay https://relay.example.com   # or http://127.0.0.1:8710 for a relay on this machine
 facta status                                   # what waits, and why
 facta push | facta pull | facta sync           # one cycle now
+facta sync --resync                            # take the best snapshot first
 facta pull --dry-run                           # what a pull would bring; applies nothing
 ```
+
+A snapshot only saves work: the push goes first, when it cannot be downloaded or applied the sync
+still pulls, and `facta status` shows a dated warning. `--resync` also looks again at rejected
+ones. A new device with a large history gets the text of its memories over several cycles. When
+this device cannot build the snapshot it is due to make, `facta status` says so and sync goes on.
 
 **A second device cannot join yet** (pairing is not built), so today only the device that made the
 sync keys uses a relay.

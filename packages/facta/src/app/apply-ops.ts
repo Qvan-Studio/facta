@@ -39,6 +39,16 @@ function reduceAndStore(tx: StoreTx, component: readonly Op[]): ComponentState {
 }
 
 /**
+ * Call inside `store.transact`. Gives an op that was applied without content the content it was
+ * never sent, and re-reduces its component. False when the store would not take it.
+ */
+export function restoreBodyInTx(tx: StoreTx, op: Op): boolean {
+  if (!tx.ops.restoreBody(op)) return false;
+  reduceAndStore(tx, tx.ops.component(op));
+  return true;
+}
+
+/**
  * Call inside `store.transact`. Handles one or many ops: appends all of them, then re-reduces
  * each affected component once. This is the one path for early, late and remote ops
  * (docs/design.md, "Write path"); nothing else writes memory rows. Group ops are appended only

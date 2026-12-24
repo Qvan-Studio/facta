@@ -107,20 +107,24 @@ function readHandlers({ services }: HandlerContext): ReadHandlers {
   };
 }
 
-type SyncMethod = "sync.push" | "sync.pull" | "sync.run" | "sync.register" | "sync.status" | "sync.forksSeen";
+type SyncMethod = "sync.push" | "sync.pull" | "sync.run" | "sync.register" | "sync.status" | "sync.forksSeen" | "sync.ignoredSeen";
 type SyncHandlers = Pick<MethodHandlers, SyncMethod>;
 
 function syncHandlers({ sync }: HandlerContext): SyncHandlers {
   return {
     "sync.push": () => sync.push(),
     "sync.pull": (p) => sync.pull(p.dryRun === true),
-    "sync.run": () => sync.run(),
+    "sync.run": (p) => sync.run(p.resync === true),
     async "sync.register"() {
       return { result: await sync.register() };
     },
     "sync.status": () => sync.status(),
     async "sync.forksSeen"(p) {
       await sync.forksSeen(p.ids);
+      return { ok: true };
+    },
+    async "sync.ignoredSeen"(p) {
+      await sync.ignoredSeen(p.ids);
       return { ok: true };
     },
   };

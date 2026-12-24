@@ -61,8 +61,22 @@ export const syncStatusSchema = z.strictObject({
   forks: z.array(z.strictObject({ componentId: z.string(), winnerId: z.string(), demotedId: z.string(), seen: z.boolean() })),
   droppedVersions: z.array(z.strictObject({ versionId: z.string(), forgetOpId: z.string(), forgottenBy: z.string(), at: time })),
   indexingBacklog: count,
+  /** Local ops a resync found ignored, because their chain was forgotten in the gap. */
+  ignoredAfterResync: z.array(
+    z.strictObject({ opId: z.string(), type: z.string(), excerpt: z.string(), forgottenBy: z.string(), at: time, seen: z.boolean() }),
+  ),
+  snapshot: z.strictObject({
+    lastSeenId: z.string().nullable(),
+    lastProducedAt: time.nullable(),
+    lastBootstrapAt: time.nullable(),
+    /** Why the last attempt took no snapshot, and when; null once one was taken or it is moot. */
+    lastRejection: z.string().nullable(),
+    lastRejectedAt: time.nullable(),
+    /** Why this device could not build the snapshot it was due to make, as a code. */
+    lastProduceError: z.string().nullable(),
+  }),
   /** How many there are: the lists above are capped. */
-  totals: z.strictObject({ held: count, rejected: count, forks: count, droppedVersions: count }),
+  totals: z.strictObject({ held: count, rejected: count, forks: count, droppedVersions: count, ignoredAfterResync: count }),
   retention: retentionSchema,
 });
 export type SyncStatus = z.infer<typeof syncStatusSchema>;

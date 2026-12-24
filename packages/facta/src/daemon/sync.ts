@@ -1,4 +1,5 @@
 import { markForksSeen } from "../app/seen-forks.ts";
+import { markIgnoredSeen } from "../app/snapshot/status.ts";
 import type { LogGate } from "../app/deps.ts";
 import { CAUGHT_UP_AT, CAUGHT_UP_GROUP, isCaughtUp } from "../app/retention.ts";
 import { createSyncService, type SyncLogEvent, type SyncService } from "../app/sync/index.ts";
@@ -26,11 +27,14 @@ export interface DaemonSync {
   notifyLocalWrite(): void;
   push(): Promise<SyncRun>;
   pull(dryRun: boolean): Promise<SyncPreview>;
-  run(): Promise<SyncRun>;
+  /** `resync`: take the best snapshot first. */
+  run(resync?: boolean): Promise<SyncRun>;
   register(): Promise<"registered" | "already-registered">;
   status(): Promise<StatusJson>;
   /** The forks of a status answer that has reached its reader. */
   forksSeen(demotedIds: readonly string[]): Promise<void>;
+  /** The same for its ops ignored after a resync. */
+  ignoredSeen(opIds: readonly string[]): Promise<void>;
   /** The gate a prune, scheduled or not, asks before it deletes or expires. */
   openLogGate(): Promise<LogGate>;
 }
@@ -197,7 +201,7 @@ export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
       return logGate(deps, state, loop);
     },
     push: () => runNow("push"),
-    run: () => runNow("sync"),
+    run: (resync) => runNow(resync === true ? "resync" : "sync"),
     pull: async (dryRun) => (dryRun ? preview() : runNow("pull")),
     async register() {
       await ready();
@@ -208,5 +212,6 @@ export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
       return status(deps, state, loop);
     },
     forksSeen: (demotedIds) => markForksSeen(deps.store, demotedIds),
+    ignoredSeen: (opIds) => markIgnoredSeen(deps.store, opIds),
   };
 }

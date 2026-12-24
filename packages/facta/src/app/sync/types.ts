@@ -10,11 +10,16 @@ import type {
   SyncHoldReason,
   Transport,
 } from "../../core/ports/index.ts";
+import type { SnapshotLogEvent } from "../snapshot/types.ts";
 
-/* What the sync service needs and returns. Nothing here may carry memory text into a log. */
+/*
+ * What the sync service needs and returns. Nothing here may carry memory text into a log.
+ * `gone` on an outcome: the relay said just now that the content was deleted. An envelope without
+ * content does not say that by itself: a snapshot brings no content for a version that is no head.
+ */
 
 export interface SyncLogEvent {
-  readonly event: "rejected" | "held" | "push-conflict" | "push-skipped" | "upload-gone";
+  readonly event: "rejected" | "held" | "push-conflict" | "push-skipped" | "upload-gone" | SnapshotLogEvent["event"];
   readonly opId?: OpId;
   readonly deviceId?: string;
   readonly why?: string; // a code: a reject reason, a hold kind
@@ -62,19 +67,21 @@ export interface SyncService {
   registerGroup(): Promise<"registered" | "already-registered">;
   push(): Promise<PushSummary>;
   pull(opts?: { readonly dryRun?: boolean }): Promise<PullSummary>;
-  syncOnce(): Promise<SyncSummary>;
+  /** `resync`: take the best snapshot first, whatever this replica holds. */
+  syncOnce(opts?: { readonly resync?: boolean }): Promise<SyncSummary>;
 }
 
 /** What became of one header. `reason`, `why`: codes only. */
 export type Outcome =
   | { readonly kind: "skip"; readonly header: OpHeader; readonly verified: boolean }
-  | { readonly kind: "apply"; readonly header: OpHeader; readonly op: Op; readonly envelope: Envelope }
+  | { readonly kind: "apply"; readonly header: OpHeader; readonly op: Op; readonly envelope: Envelope; readonly gone?: true }
   | {
       readonly kind: "hold";
       readonly header: OpHeader;
       readonly reason: SyncHoldReason;
       readonly op: Op | null;
       readonly envelope: Envelope | null;
+      readonly gone?: true;
     }
   | {
       readonly kind: "reject";
@@ -86,5 +93,5 @@ export type Outcome =
 
 /** What a header's bodies turned into, before the hold rules are applied. */
 export type Opened =
-  | { readonly kind: "opened"; readonly header: OpHeader; readonly op: Op; readonly envelope: Envelope }
+  | { readonly kind: "opened"; readonly header: OpHeader; readonly op: Op; readonly envelope: Envelope; readonly gone?: true }
   | Extract<Outcome, { kind: "hold" | "reject" }>;

@@ -1,6 +1,8 @@
 import type { HoldReason } from "../sync/hold.ts";
 import type { Frontier, Op } from "../op/types.ts";
 import type { OpHeader } from "../op/header.ts";
+import type { Envelope } from "./envelope.ts";
+import type { SnapshotStateReads, SnapshotStateWrites } from "./store-snapshot.ts";
 import type { BodyPart } from "./transport.ts";
 
 /*
@@ -8,13 +10,10 @@ import type { BodyPart } from "./transport.ts";
  * `Store.sync`; writes are synchronous on `tx.sync` inside `transact`.
  */
 
+export type { Envelope } from "./envelope.ts";
+
 export type PushState = "unsealed" | "sealed" | "headers-pushed" | "complete" | "conflict";
 
-export interface Envelope {
-  readonly header: OpHeader;
-  readonly structureCiphertext: Uint8Array; // kept forever
-  readonly contentCiphertext: Uint8Array | null; // dropped after push completes, or absent
-}
 
 export interface OutboxEntry {
   readonly opId: string;
@@ -59,7 +58,7 @@ export interface ContentGoneEntry {
   readonly seenAt: number; // local wall ms
 }
 
-export interface SyncStateReads {
+export interface SyncStateReads extends SnapshotStateReads {
   envelope(opId: string): Promise<Envelope | undefined>;
   /** Ops authored by `localDeviceId` still to be sent: push state neither `complete` nor
    *  `conflict`, order-key ascending. An op with no push-state row is `unsealed`. */
@@ -90,7 +89,7 @@ export interface SyncStateTxReads {
   getValue(key: string): string | undefined;
 }
 
-export interface SyncStateWrites {
+export interface SyncStateWrites extends SnapshotStateWrites {
   /** Stores no content for an op whose content was dropped. */
   saveEnvelope(opId: string, envelope: Envelope): void;
   setPushState(opIds: readonly string[], state: PushState): void;

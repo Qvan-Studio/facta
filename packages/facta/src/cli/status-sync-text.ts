@@ -95,12 +95,38 @@ function retentionRows({ retention }: SyncStatus, row: Row, time: TimeText): str
   ];
 }
 
+function resyncRows({ ignoredAfterResync, snapshot, totals }: SyncStatus, row: Row, time: TimeText): string[] {
+  const ignored = ignoredAfterResync.map(({ type, excerpt, forgottenBy, at, seen }) => {
+    const what = `${type}  "${excerpt}": its chain was forgotten by ${forgottenBy} on ${time(at)}`;
+    return `  ${printable(what)}${seen ? "" : " (new)"}`;
+  });
+  const listed = totals.ignoredAfterResync === 0 ? [] : [`ignored after resync ${totals.ignoredAfterResync}`];
+  return [...listed, ...ignored, ...andMore(totals.ignoredAfterResync, ignoredAfterResync.length), ...snapshotRows(snapshot, row, time)];
+}
+
+function snapshotRows(snapshot: SyncStatus["snapshot"], row: Row, time: TimeText): string[] {
+  const { lastSeenId, lastProducedAt, lastBootstrapAt, lastRejection, lastRejectedAt, lastProduceError } = snapshot;
+  const at = (value: string | null): string => (value === null ? "never" : time(value));
+  const known = lastSeenId !== null || lastProducedAt !== null || lastBootstrapAt !== null;
+  const seen = lastSeenId === null ? "none seen" : `seen ${short(lastSeenId)}`;
+  return [
+    ...(known ? [row("snapshot", `${seen}; produced ${at(lastProducedAt)}; applied ${at(lastBootstrapAt)}`)] : []),
+    ...(lastRejection === null
+      ? []
+      : [row("warning", `the last snapshot was not applied on ${at(lastRejectedAt)} (${printable(lastRejection)}); synced from the op log instead`)]),
+    ...(lastProduceError === null
+      ? []
+      : [row("warning", `this device could not make a snapshot (${printable(lastProduceError)}); sync is not affected`)]),
+  ];
+}
+
 export function syncRows({ sync, syncProblem }: StatusReport, row: Row, time: TimeText): string[] {
   if (sync === undefined) {
     return [row("sync", syncProblem === undefined ? "n/a" : `unavailable: ${printable(syncProblem)}`)];
   }
-  const waiting = sync.held.length + sync.rejected.length + sync.forks.length + sync.droppedVersions.length;
-  const lists = [...heldRows(sync, row, time), ...historyRows(sync, row, time)];
+  const waiting =
+    sync.held.length + sync.rejected.length + sync.forks.length + sync.droppedVersions.length + sync.ignoredAfterResync.length;
+  const lists = [...heldRows(sync, row, time), ...historyRows(sync, row, time), ...resyncRows(sync, row, time)];
   const retention = retentionRows(sync, row, time);
   if (sync.mode === "off") {
     return [row("sync", "off; run facta init --relay <url>"), ...(waiting > 0 ? lists : []), ...retention];

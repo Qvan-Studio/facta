@@ -79,9 +79,15 @@ function contextCandidates(db: SqliteDriver, scopes: readonly string[], limit: n
     .map(rowToRecord);
 }
 
+/** `body_dropped = 0` leaves out what was forgotten, trimmed or expired away. */
+const UNFETCHED_HEADS = `
+  SELECT m.id FROM memories m JOIN ops o ON o.op_id = m.id
+  WHERE m.status = 'live' AND m.text IS NULL AND m.head_id = m.id AND o.body_dropped = 0
+  ORDER BY m.id`;
+
 export function createMemoryReads(
   db: SqliteDriver,
-): Pick<MemoryReads, "get" | "heads" | "scopeCounts" | "chain" | "contextCandidates"> {
+): Pick<MemoryReads, "get" | "heads" | "scopeCounts" | "chain" | "unfetchedHeads" | "contextCandidates"> {
   return {
     get: async (id) => {
       const row = db.prepare(`SELECT ${MEMORY_COLUMNS} FROM memories WHERE id = ?`).get<MemoryRow>(id);
@@ -90,6 +96,7 @@ export function createMemoryReads(
     heads: async (filter, page) => heads(db, filter, page),
     scopeCounts: async () => scopeCounts(db),
     chain: async (id) => chain(db, id),
+    unfetchedHeads: async () => db.prepare(UNFETCHED_HEADS).all<{ id: string }>().map((row) => row.id),
     contextCandidates: async (scopes, limit) => contextCandidates(db, scopes, limit),
   };
 }

@@ -57,6 +57,9 @@ describe("dependency boundaries", () => {
     ["app-to-adapter", ["adapters-only-from-composition-roots", "app-imports-only-core"]],
     ["app-to-node-builtin", ["app-imports-only-core"]],
     ["app-to-npm-dist", ["app-imports-only-core"]],
+    // app/snapshot may also use the protocol package, and still no built-in; the rest of app may not.
+    ["app-snapshot-to-node-builtin", ["app-snapshot-imports"]],
+    ["app-to-protocol", ["app-imports-only-core"]],
     // The fixture is a daemon file, so the daemon-specific rule fires with rule 3.
     ["adapter-outside-root", ["adapters-only-from-composition-roots", "daemon-no-adapters-except-wire"]],
     ["sqlite-binding-outside-driver", ["sqlite-bindings-only-in-drivers"]],

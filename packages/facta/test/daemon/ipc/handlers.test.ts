@@ -52,10 +52,11 @@ function spySync(calls: string[] = []) {
   return {
     push: () => (calls.push("push"), Promise.resolve(run)),
     pull: (dryRun: boolean) => (calls.push(dryRun ? "preview" : "pull"), Promise.resolve(run)),
-    run: () => (calls.push("run"), Promise.resolve(run)),
+    run: (resync: boolean) => (calls.push(resync ? "resync" : "run"), Promise.resolve(run)),
     register: () => (calls.push("register"), Promise.resolve("registered" as const)),
     status: () => (calls.push("status"), Promise.reject(new Error("not used"))),
     forksSeen: (ids: readonly string[]) => (calls.push(`seen ${ids.length}`), Promise.resolve()),
+    ignoredSeen: (ids: readonly string[]) => (calls.push(`ignored ${ids.length}`), Promise.resolve()),
   };
 }
 
@@ -261,9 +262,11 @@ describe("error mapping over the socket", () => {
     await handlers["sync.pull"]({});
     await handlers["sync.pull"]({ dryRun: true });
     await handlers["sync.run"]({});
+    await handlers["sync.run"]({ resync: true });
     expect(await handlers["sync.register"]({})).toEqual({ result: "registered" });
     await expect(handlers["sync.status"]({})).rejects.toThrow();
     expect(await handlers["sync.forksSeen"]({ ids: ["0194f7c2-0000-7000-8000-00000000000a"] })).toEqual({ ok: true });
-    expect(called).toEqual(["push", "pull", "preview", "run", "register", "status", "seen 1"]);
+    expect(await handlers["sync.ignoredSeen"]({ ids: ["0194f7c2-0000-7000-8000-00000000000b"] })).toEqual({ ok: true });
+    expect(called).toEqual(["push", "pull", "preview", "run", "resync", "register", "status", "seen 1", "ignored 1"]);
   });
 });

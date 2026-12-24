@@ -80,6 +80,13 @@ describe("facta push, pull and sync", () => {
     expect(ran.out.at(-1)).toBe("would pull 2, held 0, rejected 0 (nothing was applied)");
   });
 
+  it("asks for a resync with sync --resync, and takes the flag nowhere else", async () => {
+    const ran = await invoke("sync", ["--resync"]);
+    expect([ran.code, ran.calls]).toEqual([0, [["sync.run", { resync: true }]]]);
+    expect((await invoke("push", ["--resync"])).code).toBe(2);
+    expect((await invoke("pull", ["--resync"])).code).toBe(2);
+  });
+
   it("takes --dry-run on pull only", async () => {
     expect((await invoke("push", ["--dry-run"])).code).toBe(2);
     expect((await invoke("sync", ["extra"])).code).toBe(2);

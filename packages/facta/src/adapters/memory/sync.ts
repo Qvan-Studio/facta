@@ -1,5 +1,6 @@
 import { compareOrderKey, sortByOrderKey } from "../../core/op/order.ts";
 import type { OutboxEntry, PushState, SyncStateReads, SyncStateTxReads, SyncStateWrites } from "../../core/ports/index.ts";
+import { createSnapshotReads, createSnapshotWrites } from "./snapshot.ts";
 import { attempt, type Tables } from "./tables.ts";
 
 /* The sync sub-port over `Tables`. Everything is cloned on the way in and out, bytes included. */
@@ -61,6 +62,7 @@ const pendingOf = (t: Tables) =>
 
 export function createSyncReads(read: () => Tables): SyncStateReads {
   return {
+    ...createSnapshotReads(read),
     envelope: (opId) => attempt(() => structuredClone(read().sync.envelopes.get(opId))),
     outbox: (localDeviceId, limit) => attempt(() => outboxOf(read(), localDeviceId).slice(0, limit)),
     outboxCount: (localDeviceId) => attempt(() => outboxOf(read(), localDeviceId).length),
@@ -81,11 +83,12 @@ export function createSyncReads(read: () => Tables): SyncStateReads {
 export function createSyncWrites(t: Tables): SyncStateWrites & SyncStateTxReads {
   const { sync } = t;
   return {
+    ...createSnapshotWrites(t),
     pending: () => pendingOf(t),
     getValue: (key) => sync.values.get(key),
     saveEnvelope: (opId, envelope) => {
-      // Nothing sealed may outlive the content of its op.
-      const dropped = t.ops.get(opId)?.contentDropped === true;
+      // Nothing sealed may outlive the content of its op. An op that never had any is not dropped.
+      const dropped = t.ops.get(opId)?.dropped === true;
       sync.envelopes.set(opId, structuredClone(dropped ? { ...envelope, contentCiphertext: null } : envelope));
     },
     setPushState: (opIds, state) => opIds.forEach((opId) => sync.pushStates.set(opId, state)),

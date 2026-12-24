@@ -204,6 +204,7 @@ export function opLogContract(makeStore: MakeStore): void {
         type: "revise/v1",
         refs: [v2.opId, r.opId],
         contentDropped: false,
+        bodyDropped: false,
       });
       expect(await store.ops.header(add.opId)).toMatchObject({
         deviceId: devB,
@@ -212,7 +213,10 @@ export function opLogContract(makeStore: MakeStore): void {
         refs: [],
         contentDropped: false,
       });
-      expect((await store.ops.header(noBody.opId))?.contentDropped).toBe(true);
+      // No content, but nothing was dropped: a snapshot may still bring it.
+      expect(await store.ops.header(noBody.opId)).toMatchObject({ contentDropped: true, bodyDropped: false });
+      await store.transact((tx) => tx.ops.dropBody(noBody.opId));
+      expect(await store.ops.header(noBody.opId)).toMatchObject({ contentDropped: true, bodyDropped: true });
       expect(await store.ops.header("0197a000-0000-7000-8000-000000000000")).toBeNull();
     });
 

@@ -142,6 +142,7 @@ describe("METHODS and the services agree", () => {
         "memory.remember",
         "memory.update",
         "sync.forksSeen",
+        "sync.ignoredSeen",
         "sync.pull",
         "sync.push",
         "sync.register",

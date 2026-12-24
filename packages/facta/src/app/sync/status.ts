@@ -6,12 +6,13 @@ import { headsDigestInput } from "../../core/sync/heads-digest.ts";
 import type { Heads, SyncStatus } from "../../core/sync/status-schema.ts";
 import { readRetention } from "../retention.ts";
 import { readSeenForks } from "../seen-forks.ts";
+import { readIgnoredAfterResync, readSnapshotStatus } from "../snapshot/status.ts";
 import { componentFacts } from "./components.ts";
 
 /*
- * The read model behind `facta status`. It writes nothing: the forks a user has seen are marked
- * once the answer has reached them (seen-forks.ts). The excerpts are memory text, for the user's
- * terminal only.
+ * The read model behind `facta status`. It writes nothing: what a user has seen (forks, and ops
+ * ignored after a resync) is marked once the answer has reached them. The excerpts are memory text,
+ * for the user's terminal only.
  */
 
 export { headsSchema, statusJsonSchema, syncStatusSchema } from "../../core/sync/status-schema.ts";
@@ -85,6 +86,19 @@ async function componentLists(deps: SyncStatusDeps, nameOf: NameOf) {
   return { forks: listed, droppedVersions, totals: { forks: forks.length, droppedVersions: dropped.length } };
 }
 
+async function ignoredList(deps: SyncStatusDeps, nameOf: NameOf) {
+  const { entries, total } = await readIgnoredAfterResync(deps.store, LIST_LIMIT);
+  const listed = entries.map(({ opId, opType, excerpt, forgottenBy, forgottenAt, seen }) => ({
+    opId,
+    type: opType,
+    excerpt,
+    forgottenBy: nameOf(forgottenBy),
+    at: hlcTime(forgottenAt),
+    seen,
+  }));
+  return { listed, total };
+}
+
 export async function readSyncStatus(deps: SyncStatusDeps): Promise<SyncStatus> {
   const { store, localDeviceId, relayUrl, mode, loop } = deps;
   const nameOf = await deviceNames(deps);
@@ -92,6 +106,7 @@ export async function readSyncStatus(deps: SyncStatusDeps): Promise<SyncStatus> 
   const outbox = await store.sync.outbox(localDeviceId, OUTBOUND_LIMIT);
   const nowMs = deps.clock.wallMs();
   const { forks, droppedVersions, totals } = await componentLists(deps, nameOf);
+  const ignored = await ignoredList(deps, nameOf);
   return {
     mode,
     relayUrl,
@@ -104,10 +119,17 @@ export async function readSyncStatus(deps: SyncStatusDeps): Promise<SyncStatus> 
     rejected: (await store.sync.rejected(LIST_LIMIT)).map((entry) => ({ ...entry })),
     forks,
     droppedVersions,
-    totals: { held: pending.length, rejected: await store.sync.rejectedCount(), ...totals },
+    totals: {
+      held: pending.length,
+      rejected: await store.sync.rejectedCount(),
+      ...totals,
+      ignoredAfterResync: ignored.total,
+    },
     indexingBacklog: await deps.indexingBacklog(),
     // With a relay but no group there is nothing caught up with, so the empty id never matches.
     retention: await readRetention(store, nowMs, relayUrl === null ? null : (deps.crypto.group()?.syncGroupId ?? "-")),
+    ignoredAfterResync: ignored.listed,
+    snapshot: await readSnapshotStatus(store),
   };
 }
 

@@ -95,6 +95,7 @@ describe("two daemons over a relay in this process", { timeout: 40_000 }, () => 
     expect((await b.client.call("sync.pull", {})).pulled).toBeGreaterThanOrEqual(1);
     expect(await recalled(b, "staging gate")).toContain(id);
     expect((await b.client.call("sync.run", {})).conflicts).toBe(0);
+    expect((await b.client.call("sync.run", { resync: true })).conflicts).toBe(0);
     expect((await status(a)).heads).toEqual((await status(b)).heads);
   });
 

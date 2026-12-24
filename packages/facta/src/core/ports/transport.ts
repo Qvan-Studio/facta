@@ -1,4 +1,4 @@
-import type { CreateGroupRequest, LatestSnapshotsResponse, OpHeader } from "@qvan-studio/facta-protocol";
+import type { CreateGroupRequest, LatestSnapshotsResponse, OpHeader, SnapshotManifest } from "@qvan-studio/facta-protocol";
 import type { Frontier } from "../op/types.ts";
 
 /*
@@ -22,7 +22,10 @@ export interface PushResult {
   readonly accepted: readonly string[];
   readonly duplicate: readonly string[];
 }
-export type SnapshotListing = LatestSnapshotsResponse["snapshots"][number];
+/** As listed: the manifest has the right shape, and nothing else about it is checked. */
+export type SnapshotListing = Omit<LatestSnapshotsResponse["snapshots"][number], "manifest"> & {
+  readonly manifest: SnapshotManifest;
+};
 
 export interface Transport {
   createGroup(request: CreateGroupRequest): Promise<"created" | "exists">;
