@@ -214,7 +214,9 @@ describe("the service step", () => {
       expect(await runStep("service", ctx)).toMatchObject({
         state: "skipped",
         detail: expect.stringContaining("cannot be reached from this session") as string,
-        manual: expect.not.stringContaining("when an agent needs it") as string,
+        manual:
+          "Run facta init --no-service again from a normal login session of this user: " +
+          "it removes a definition that is not loaded, and leaves a loaded service in place.",
       });
       expect(world.fake.service.calls).toEqual([]);
     });

@@ -10,7 +10,9 @@ const STILL_USED = "It keeps starting the daemon. There is no command to remove 
 
 const skipped = (detail: string): StepPlan => ({ state: "skipped", detail, manual: ON_DEMAND });
 const NOT_SET_UP = "not set up by this run";
-const RUN_AGAIN = "Run facta init --no-service from a desktop session to remove it.";
+const RUN_AGAIN =
+  "Run facta init --no-service again from a normal login session of this user: " +
+  "it removes a definition that is not loaded, and leaves a loaded service in place.";
 
 function blockedDetail(blocker: ServiceBlocker): string {
   if (blocker.kind === "unavailable") return "no user service manager; the daemon will start on demand";
