@@ -1194,6 +1194,10 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   syncing again does not help, only a larger `--max-group-bytes` does. The command cannot see how
   much room is left when nothing waits.
 
+  A rotation can be undone later. A removal of the rotating device that was made earlier, and
+  arrives after the rotation, makes the replay ignore its `RecoveryRotate`: the old phrase counts
+  again and the new one finds no group. So after removing a device, rotate from a device that stays.
+
   A device that is cut off after the `RecoveryRotate` header and never comes back leaves the others
   with a rotation they hold for its body. The relay takes only the new phrase from then on, and
   they do not have its key, so what they write is wrapped to no recovery key: no phrase recovers

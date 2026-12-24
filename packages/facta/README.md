@@ -187,7 +187,9 @@ sync and stops syncing on its own; its memories stay on it.
 ### Lost or stolen device
 
 - **A device is lost or stolen.** Run `facta device remove` on a device you still have. If the
-  recovery phrase may have been seen too, run `facta recovery rotate` as well.
+  recovery phrase may have been seen too, run `facta recovery rotate` as well, after the removal
+  and from a device that stays. A removal of the rotating device that was made earlier and arrives
+  later undoes its rotation, and the old phrase counts again.
 - **Every device is lost.** Install on a new one, run `facta init` without setting up sync, then
   `facta recovery restore --relay <url>`. It asks for the phrase, gets the memories back and asks
   whether to remove the old devices. `--group` picks one when the phrase opens several. A removed
