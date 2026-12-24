@@ -81,6 +81,8 @@ export interface SyncSetup {
   repair(): Promise<boolean>;
   /** Drafts a new identity; nothing is stored unless `use` commits it. */
   draft<T>(use: (draft: PhraseDraft) => Promise<T>): Promise<T>;
+  /** Whether the key file holds the recovery keys of this phrase; throws when it cannot be read. */
+  holds(phrase: string): Promise<boolean>;
 }
 
 /**

@@ -71,10 +71,23 @@ async function syncStatus(paths: FactaPaths): Promise<Awaited<ReturnType<SyncSet
   return stored.every((header) => header !== null) ? "ready" : "needs-repair";
 }
 
+/** Reads the file afresh: after a failed write, what the adapter holds in memory may be behind it. */
+async function holdsPhrase(paths: FactaPaths, phrase: string): Promise<boolean> {
+  const stored = peekKeys(paths.home)?.state.recovery?.signPublicKey;
+  if (stored === undefined) return false;
+  const session = createNobleCrypto({ factaHome: paths.home }).recovery.open(phrase);
+  try {
+    return session.publicKeys.signPublicKey === stored;
+  } finally {
+    session.dispose();
+  }
+}
+
 export function createSyncSetup(paths: FactaPaths, deviceName: string = hostname()): SyncSetup {
   const name = Array.from(deviceName).slice(0, MAX_DEVICE_NAME).join("") || "device";
   return {
     status: () => syncStatus(paths),
+    holds: (phrase) => holdsPhrase(paths, phrase),
     repair: () => withSyncDeps(paths, async (deps) => (await repairBootstrapOps(deps)) === "repaired"),
     draft: (use) =>
       withSyncDeps(paths, async (deps) => {

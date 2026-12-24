@@ -670,9 +670,10 @@ the instant a live lock is moved aside can take the lock too.
 **First-device bootstrap.** `facta init`, in a terminal, shows the phrase once, asks for three of
 its words (three attempts), and only then writes the recovery public keys, the first epoch and the
 bootstrap to the key file in one write, and appends the `DeviceAdd` and `KeyEpoch` ops to the
-store. After the confirmed phrase it clears the terminal and its scrollback (`ESC[2J ESC[3J
-ESC[H`); this is best effort, since a terminal may ignore it and a multiplexer or a session log may
-keep its own copy. If that append is lost, the next `init` or daemon start re-appends the ops from the key
+store. As soon as the phrase is confirmed, and before the write, it clears the terminal and its
+scrollback (`ESC[2J ESC[3J ESC[H`); this is best effort, since a terminal may ignore it and a
+multiplexer or a session log may keep its own copy. If the write or the append then fails, `init`
+reads the key file and says whether the phrase the user wrote down counts. If that append is lost, the next `init` or daemon start re-appends the ops from the key
 file. Without a terminal it creates no sync keys and says so. These two ops are the only ones
 sealed and signed before their first push, because the `DeviceAdd` needs the recovery key and the
 phrase is not kept.

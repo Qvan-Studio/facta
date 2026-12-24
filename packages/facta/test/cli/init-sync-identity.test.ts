@@ -1,84 +1,16 @@
 import { readFile, rm } from "node:fs/promises";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { createSqliteStore } from "../../src/adapters/sqlite/index.ts";
-import { runInit } from "../../src/cli/commands/init.ts";
-import type { InitContext } from "../../src/cli/init-steps/index.ts";
 import { formatWords, PromptClosedError, type Prompt } from "../../src/cli/prompts/recovery-phrase.ts";
 import { terminalPrompt } from "../../src/cli/prompts/terminal.ts";
-import { useWorlds, type FakeWorld } from "./init-steps/context.ts";
+import { useWorlds } from "./init-steps/context.ts";
+import { fakeUser, init, keys, storedTypes } from "./init-steps/phrase-user.ts";
 
 const NOT_CONFIRMED = "Recovery phrase not confirmed; sync keys were not created.";
 const NOTICE = 'Sync keys not created: run "facta init" in a terminal to set up sync.';
 const CLEAR = "\u001b[2J\u001b[3J\u001b[H"; // screen, scrollback, cursor home
 /** The step's line must hold whether the answer is yes or no. */
 const STEP_LINE = "→ recovery-phrase ask whether this is your first device, and create sync keys if it is";
-
-interface FakeUser {
-  readonly prompt: Prompt;
-  readonly questions: string[];
-  screen(): string;
-  /** The words as numbered on the screen. */
-  words(): Map<number, string>;
-}
-
-/** Answers like a person: reads each asked word off the screen. `wrong` spoils that many answers. */
-function fakeUser({ first = "", wrong = 0 } = {}): FakeUser {
-  let written = "";
-  let spoil = wrong;
-  const questions: string[] = [];
-  const words = (): Map<number, string> =>
-    new Map([...written.matchAll(/(\d+)\. ([a-z]+)/g)].map((m) => [Number(m[1]), m[2] as string]));
-  const prompt: Prompt = {
-    isInteractive: true,
-    write: (text) => void (written += text),
-    ask: async (question) => {
-      questions.push(question);
-      const position = /Word (\d+)/.exec(question)?.[1];
-      if (position === undefined) return first;
-      if (spoil > 0) {
-        spoil -= 1;
-        return "wrong";
-      }
-      return `  ${words().get(Number(position))?.toUpperCase()} `;
-    },
-  };
-  return { prompt, questions, screen: () => written, words };
-}
-
-interface Run {
-  readonly code: number;
-  readonly out: string;
-  readonly err: string;
-}
-
-async function init(world: FakeWorld, prompt?: Prompt): Promise<Run> {
-  const out: string[] = [];
-  const err: string[] = [];
-  const ctx: InitContext = prompt === undefined ? world.ctx : { ...world.ctx, prompt };
-  const code = await runInit(["--yes"], {
-    platform: process.platform,
-    arch: process.arch,
-    isTTY: prompt !== undefined,
-    out: (line) => out.push(line),
-    err: (line) => err.push(line),
-    confirm: () => Promise.resolve(true),
-    createContext: (output) => Promise.resolve({ ...ctx, ...output, print: (line) => out.push(line) }),
-  });
-  return { code, out: out.join("\n"), err: err.join("\n") };
-}
-
-const keys = async (world: FakeWorld): Promise<Record<string, any>> =>
-  JSON.parse(await readFile(world.ctx.paths.deviceKeys, "utf8")) as Record<string, any>;
-
-async function storedTypes(world: FakeWorld): Promise<string[]> {
-  const store = await createSqliteStore({ path: world.ctx.paths.db });
-  try {
-    return (await store.ops.groupOps()).map((op) => op.structure.type);
-  } finally {
-    await store.close();
-  }
-}
 
 const BOTH = ["device-add/v1", "key-epoch/v1"];
 
@@ -95,8 +27,8 @@ describe("facta init and the recovery phrase", () => {
     expect(user.questions.slice(1).map((q) => /^Word \d+: $/.test(q))).toEqual([true, true, true]);
     expect([...user.words().keys()]).toEqual(Array.from({ length: 24 }, (_, i) => i + 1));
     expect(user.screen()).toContain("They are shown once and");
-    expect(user.screen().endsWith(CLEAR)).toBe(true);
     expect(user.screen().split(CLEAR)).toHaveLength(2);
+    expect(user.screen().split(CLEAR)[1]).not.toMatch(/\d+\. [a-z]+/);
     const file = await keys(world);
     expect(file.group.recovery.signPublicKey).toEqual(expect.any(String));
     expect(file.bootstrap.ops).toHaveLength(2);
