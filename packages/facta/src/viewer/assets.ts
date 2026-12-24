@@ -32,6 +32,9 @@ const TYPES: Readonly<Record<string, string>> = {
   js: "text/javascript; charset=utf-8",
 };
 
+/** The names the page needs that `assets` lacks. */
+export const missingViewerAssets = (assets: ViewerAssets): string[] => VIEWER_ASSET_FILES.filter((name) => !assets.has(name));
+
 /** The files of `dir` that exist. A source checkout that was never built has none. */
 export async function loadViewerAssets(dir: string): Promise<ViewerAssets> {
   const loaded = await Promise.all(
