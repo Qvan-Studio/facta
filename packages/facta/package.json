@@ -19,6 +19,9 @@
       "default": "./dist/eval/wire.js"
     }
   },
+  "scripts": {
+    "bundle:hook": "bun build src/cli/hook-entry.ts --target=node --format=esm --minify --outfile=dist/hook-bundle.js && cp node_modules/zod/LICENSE dist/hook-bundle.LICENSE"
+  },
   "dependencies": {
     "@huggingface/transformers": "4.3.2",
     "@modelcontextprotocol/server": "2.5.0",

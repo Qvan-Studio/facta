@@ -258,6 +258,8 @@ however many agent tools are open.
     `--system-node` asks for the same. An installed version keeps the Node it was installed with.
   - The installed entry finds its home in the `install.json` of its own version when `FACTA_HOME`
     is not set: a hook run without a shell cannot set variables on Windows.
+  - To start fast, `facta hook` ships as one bundled file (`dist/hook-bundle.js`) and talks to the
+    daemon over a plain socket, without `node:http`.
   - On Windows the pipe is named after the user and a hash of the home's path, and nothing else: a
     service may see another `USERPROFILE` than the user's terminal.
   - `init` changes Claude Code's MCP servers only through `claude mcp`. To see what is registered
