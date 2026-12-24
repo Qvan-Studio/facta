@@ -54,8 +54,9 @@ const assignment = (firstKeyChar: string, ...values: readonly string[]): RegExp 
 const NARROW = assignment("[A-Za-z]", QUOTED, UNQUOTED);
 const WIDE = assignment("[A-Za-z_]", QUOTED, UNQUOTED, BACKTICKED, BOLD);
 
-// Sticky: each is tried at one position only.
-const SECRET_NAME = new RegExp(`${KEY_CHAR}{0,59}?${SECRET_WORD}${KEY_CHAR}{0,59}`, "y");
+// Sticky: each is tried at one position only. A name that starts with a digit is a value: no
+// rule takes it as a key, so nothing else would hide what is there.
+const SECRET_NAME = new RegExp(`(?![0-9])${KEY_CHAR}{0,59}?${SECRET_WORD}${KEY_CHAR}{0,59}`, "y");
 // `name:`, `name :` or `name =`. A bare `=` only before a quote: `abc= more` is as likely a padded
 // base64 value with words after it.
 const KEY_SEPARATOR = /(?:[^\S\r\n]{1,16}[:=]\*{0,2}|:\*{0,2}|=(?=["']))/y;

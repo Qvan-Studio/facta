@@ -30,6 +30,13 @@ describe("redactSecrets: a key that starts with an underscore", () => {
   });
 });
 
+describe("redactSecrets: a value below its key that only looks like a key", () => {
+  // No key starts with a digit, so nothing else would hide it.
+  it.each(["9secret:", "1_token:", "2password="])("redacts %j", (value) => {
+    expectRedacted(`password:\n${value} made-up`, `password:\n${hidden} made-up`);
+  });
+});
+
 describe("redactSecrets: a value in backticks or bold after its key", () => {
   it.each([
     ["password: `", "`"],
