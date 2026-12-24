@@ -10,9 +10,10 @@ import type { Op } from "../core/op/types.ts";
  */
 
 export interface KeyEpochEvent {
-  readonly event: "bad-epoch-key";
-  readonly opId: string;
-  readonly why: string; // a CryptoError code
+  readonly event: "bad-epoch-key" | "bad-device-key" | "rekeyed" | "rekey-skipped";
+  readonly opId?: string;
+  readonly deviceId?: string;
+  readonly why?: string; // a code: a CryptoError's, or why a re-key was skipped
 }
 
 export interface KeyEpochDeps {

@@ -1,10 +1,16 @@
 import { isAheadOfLocal, latestHlc } from "../core/hlc.ts";
 import { structureSchema } from "../core/op/schemas.ts";
-import type { DeviceAddStructure, Op, Structure } from "../core/op/types.ts";
-import { ClockAheadError, type Clock, type Store } from "../core/ports/index.ts";
+import type { DeviceAddStructure, KeyEpochStructure, Op, Structure } from "../core/op/types.ts";
+import { ClockAheadError, CryptoError, type Clock, type Crypto, type RecoveryPublicKeys, type Store } from "../core/ports/index.ts";
+import { reduceGroup } from "../core/reduce/reduce-group.ts";
+import { deviceDirectory, type DeviceEntry } from "../core/trust/directory.ts";
+import { currentRecovery, epochsWithoutWrap } from "../core/trust/recovery.ts";
+import type { TrustState } from "../core/trust.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
 import { buildOp } from "./build-op.ts";
+import { DeviceCommandError } from "./device-errors.ts";
 import { WritesBlockedError } from "./errors.ts";
+import type { KeyEpochEvent } from "./key-epochs.ts";
 
 /* A device-trust op of this device, for pairing (#36) and device management (#37). */
 
@@ -13,6 +19,14 @@ export interface TrustOpDeps {
   readonly clock: Clock;
   readonly deviceId: string;
   readonly syncGroupId: string;
+}
+
+/** A key epoch wraps to at most 64 keys, and one is the recovery key's. */
+const MAX_EPOCH_DEVICES = 63;
+
+export interface EpochOpDeps extends TrustOpDeps {
+  readonly crypto: Crypto;
+  readonly log: (event: KeyEpochEvent) => void;
 }
 
 /**
@@ -39,4 +53,57 @@ export async function commitDeviceAdd(deps: TrustOpDeps, structure: DeviceAddStr
   const op = await buildTrustOp(deps, structure);
   await deps.store.transact((tx) => applyOpsInTx(tx, [op]));
   return op.opId;
+}
+
+interface Replay {
+  readonly trust: TrustState;
+  readonly given: RecoveryPublicKeys;
+}
+
+function replay(crypto: Crypto, ops: readonly Op[]): Replay {
+  const group = crypto.group();
+  if (group === null) throw new CryptoError("no-group", "this device has no sync group yet");
+  return { trust: reduceGroup(ops, group.recovery.signPublicKey).trust, given: group.recovery };
+}
+
+/** Null for a device whose KEM key no one can wrap to: one bad entry must not block a revocation. */
+function wrapFor(deps: Pick<EpochOpDeps, "crypto" | "log">, epochId: string, device: DeviceEntry) {
+  try {
+    return { recipient: device.deviceId, wrapped: deps.crypto.wrapKey(epochId, device.kemPublicKey) };
+  } catch (error) {
+    if (!(error instanceof CryptoError) || error.code !== "malformed") throw error;
+    deps.log({ event: "bad-device-key", deviceId: device.deviceId });
+    return null;
+  }
+}
+
+/** Recipients: every trusted device of `ops`, plus the current recovery key. */
+export function keyEpochStructure(
+  deps: Pick<EpochOpDeps, "crypto" | "log">,
+  ops: readonly Op[],
+  epochId: string,
+): KeyEpochStructure {
+  const { trust, given } = replay(deps.crypto, ops);
+  const devices = deviceDirectory(ops, trust).filter((device) => device.status === "trusted");
+  if (devices.length > MAX_EPOCH_DEVICES) {
+    throw new DeviceCommandError("This group has more devices than one key epoch can hold (63).");
+  }
+  const recovery = currentRecovery(ops, trust, given);
+  const wrappedKeys = [
+    ...devices.flatMap((device) => wrapFor(deps, epochId, device) ?? []),
+    { recipient: recovery.signPublicKey, wrapped: deps.crypto.wrapKey(epochId, recovery.kemPublicKey) },
+  ];
+  return { type: "key-epoch/v1", epochId, wrappedKeys };
+}
+
+/** One KeyEpoch per accepted epoch this device holds that has no wrap to `recovery`: wrapped to that key alone. */
+export function recoveryWraps(crypto: Crypto, ops: readonly Op[], recovery: RecoveryPublicKeys): readonly KeyEpochStructure[] {
+  const { trust } = replay(crypto, ops);
+  const held = new Set(crypto.epochIds());
+  return epochsWithoutWrap(ops, trust, recovery.signPublicKey)
+    .filter((epochId) => held.has(epochId))
+    .map((epochId) => {
+      const wrapped = crypto.wrapKey(epochId, recovery.kemPublicKey);
+      return { type: "key-epoch/v1", epochId, wrappedKeys: [{ recipient: recovery.signPublicKey, wrapped }] };
+    });
 }

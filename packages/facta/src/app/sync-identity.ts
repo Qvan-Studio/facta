@@ -7,6 +7,7 @@ import { CryptoError, type Crypto, type RecoverySession, type SealedOp, type Sta
 import type { Store } from "../core/ports/index.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
 import { buildOp } from "./build-op.ts";
+import { stampingFrom } from "./stamp-clock.ts";
 
 /*
  * The first device's bootstrap (docs/design.md, "Devices and keys"): recovery keys from a new
@@ -111,15 +112,7 @@ const appendOps = (store: Store, ops: readonly Op[]): Promise<unknown> =>
 async function bootstrapClock({ store, clock }: SyncIdentityDeps): Promise<Clock> {
   const [oldest] = (await store.ops.since({}, 1)).ops;
   if (oldest === undefined) return clock;
-  const wallMs = decodeHlc(oldest.hlc).wallMs - 1;
-  let counter = 0;
-  return {
-    now: () => ({ wallMs, counter: counter++ }),
-    observe: (remote) => clock.observe(remote),
-    last: () => clock.last(),
-    wallMs: () => clock.wallMs(),
-    randomBytes: (n) => clock.randomBytes(n),
-  };
+  return stampingFrom(clock, { wallMs: decodeHlc(oldest.hlc).wallMs - 1, counter: 0 });
 }
 
 /** One key-file write, then the Store. A failed Store write is repaired from the key file. */

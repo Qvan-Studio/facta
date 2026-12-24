@@ -26,6 +26,9 @@ export interface SyncLogEvent {
     | "push-skipped"
     | "upload-gone"
     | "bad-epoch-key"
+    | "bad-device-key"
+    | "rekeyed"
+    | "rekey-skipped"
     | SnapshotLogEvent["event"];
   readonly opId?: OpId;
   readonly deviceId?: string;
