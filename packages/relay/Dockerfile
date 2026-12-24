@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # The facta relay image. Build from the repository root:
 #   docker build -f packages/relay/Dockerfile -t facta-relay .
 
