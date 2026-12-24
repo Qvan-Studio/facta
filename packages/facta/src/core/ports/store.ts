@@ -36,7 +36,8 @@ export interface StoreTx {
     /** Every op of `op`'s component (closure over #7's opRefs), order-key ascending, `op`
      *  included. [] for a group op. `op` must already be appended. */
     component(op: Op): Op[];
-    /** Drop the content part (Forget, Trim, Expire+90d). Idempotent; unknown opId is a no-op.
+    /** Drop the content part (Forget, Trim, Expire+90d), its sealed copy in the sync envelope
+     *  included. Idempotent; unknown opId is a no-op.
      *  Structure and op metadata are kept forever. */
     dropBody(opId: OpId): void;
   };

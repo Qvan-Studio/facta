@@ -24,7 +24,7 @@ const UNFINISHED = `
   FROM ops o
   LEFT JOIN sync_push_state s ON s.op_id = o.op_id
   LEFT JOIN sync_envelope e ON e.op_id = o.op_id
-  WHERE o.device_id = ? AND coalesce(s.state, 'unsealed') <> 'complete'`;
+  WHERE o.device_id = ? AND coalesce(s.state, 'unsealed') NOT IN ('complete', 'conflict')`;
 
 const OUTBOX = `
   SELECT ${O_COLUMNS}, coalesce(s.state, 'unsealed') AS state,
@@ -143,15 +143,15 @@ function setPullFrontier(db: SqliteDriver, frontier: Readonly<Record<string, str
   for (const [deviceId, hlc] of Object.entries(frontier)) insert.run(deviceId, hlc);
 }
 
+/* An op whose content was dropped gets none back: a push may seal what it read before the drop. */
+const SAVE_ENVELOPE = `
+  INSERT OR REPLACE INTO sync_envelope (op_id, header, structure, content) VALUES (?, ?, ?,
+    CASE WHEN EXISTS (SELECT 1 FROM ops WHERE op_id = ? AND body_dropped = 1) THEN NULL ELSE ? END)`;
+
 export function createSyncWrites(db: SqliteDriver): SyncStateWrites {
   return {
     saveEnvelope: (opId, { header, structureCiphertext, contentCiphertext }) => {
-      db.prepare("INSERT OR REPLACE INTO sync_envelope (op_id, header, structure, content) VALUES (?, ?, ?, ?)").run(
-        opId,
-        JSON.stringify(header),
-        structureCiphertext,
-        contentCiphertext,
-      );
+      db.prepare(SAVE_ENVELOPE).run(opId, JSON.stringify(header), structureCiphertext, opId, contentCiphertext);
     },
     setPushState: (opIds, state) => {
       const upsert = db.prepare("INSERT OR REPLACE INTO sync_push_state (op_id, state) VALUES (?, ?)");

@@ -9,7 +9,7 @@ const stateOf = (t: Tables, opId: string): PushState => t.sync.pushStates.get(op
 function outboxOf(t: Tables, localDeviceId: string): OutboxEntry[] {
   const mine = [...t.ops.values()]
     .map((stored) => stored.op)
-    .filter((op) => op.deviceId === localDeviceId && stateOf(t, op.opId) !== "complete");
+    .filter((op) => op.deviceId === localDeviceId && !["complete", "conflict"].includes(stateOf(t, op.opId)));
   return sortByOrderKey(mine).map((op) => ({
     opId: op.opId,
     op,
@@ -39,7 +39,11 @@ export function createSyncReads(read: () => Tables): SyncStateReads {
 export function createSyncWrites(t: Tables): SyncStateWrites {
   const { sync } = t;
   return {
-    saveEnvelope: (opId, envelope) => void sync.envelopes.set(opId, structuredClone(envelope)),
+    saveEnvelope: (opId, envelope) => {
+      // An op whose content was dropped gets none back: a push may seal what it read before.
+      const dropped = t.ops.get(opId)?.contentDropped === true;
+      sync.envelopes.set(opId, structuredClone(dropped ? { ...envelope, contentCiphertext: null } : envelope));
+    },
     setPushState: (opIds, state) => opIds.forEach((opId) => sync.pushStates.set(opId, state)),
     dropContentCiphertext: (opId) => {
       const envelope = sync.envelopes.get(opId);

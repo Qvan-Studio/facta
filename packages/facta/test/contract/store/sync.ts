@@ -90,14 +90,39 @@ export function syncStoreContract(makeStore: MakeStore): void {
         tx.sync.setPushState([b.opId], "conflict");
       });
       const [first, second] = await store.sync.outbox(ME, 100);
-      expect([first?.state, first?.envelope, second?.state]).toEqual(["sealed", envelopeOf(a), "conflict"]);
+      expect([first?.state, first?.envelope, second]).toEqual(["sealed", envelopeOf(a), undefined]);
 
       await store.transact((tx) => tx.sync.setPushState([a.opId, b.opId], "headers-pushed"));
       expect((await store.sync.outbox(ME, 100)).map((e) => e.state)).toEqual(["headers-pushed", "headers-pushed"]);
+      expect(await store.sync.outboxCount(ME)).toBe(2);
 
       await store.transact((tx) => tx.sync.setPushState([a.opId], "complete"));
       expect(await outboxIds(store)).toEqual([b.opId]);
       expect(await store.sync.outboxCount(ME)).toBe(1);
+    });
+
+    it("leaves conflicts out of the outbox, so they do not use up its limit", async () => {
+      const store = await open();
+      const stuck = remember({}, { at: hlcAt(1000) });
+      const next = remember({}, { at: hlcAt(2000) });
+      await apply(store, stuck, next);
+      await store.transact((tx) => tx.sync.setPushState([stuck.opId], "conflict"));
+      expect(await outboxIds(store, 1)).toEqual([next.opId]);
+      expect(await store.sync.outboxCount(ME)).toBe(1);
+    });
+
+    it("forgets the sealed content with the op's content, and never seals it again", async () => {
+      const store = await open();
+      const [sealed, later] = [remember(), remember()];
+      await apply(store, sealed, later);
+      await store.transact((tx) => {
+        tx.sync.saveEnvelope(sealed.opId, envelopeOf(sealed));
+        tx.ops.dropBody(sealed.opId);
+        tx.ops.dropBody(later.opId);
+      });
+      await store.transact((tx) => tx.sync.saveEnvelope(later.opId, envelopeOf(later)));
+      expect(await store.sync.envelope(sealed.opId)).toEqual(envelopeOf(sealed, null));
+      expect(await store.sync.envelope(later.opId)).toEqual(envelopeOf(later, null));
     });
 
     it("upserts and removes held ops, listed by their order key", async () => {

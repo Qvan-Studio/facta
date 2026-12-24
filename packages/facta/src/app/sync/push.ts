@@ -54,12 +54,21 @@ async function pushHeaderBatch(deps: SyncDeps, headers: readonly OpHeader[]): Pr
   return new Set([...result.accepted, ...result.duplicate]);
 }
 
+/**
+ * Content a Forget or Trim removed since it was sealed, even since the outbox was read, never
+ * leaves. The relay is told it is deleted instead, so peers apply the op without it.
+ */
+async function uploadContent(deps: SyncDeps, opId: string, sealed: Uint8Array | null): Promise<void> {
+  if ((await deps.store.ops.header(opId))?.contentDropped) return deps.transport.deleteBodies([opId]);
+  if (sealed !== null) await deps.transport.putBody(opId, "content", sealed);
+}
+
 /** False when the relay lost the header: it is pushed again next time. */
 async function upload(deps: SyncDeps, { opId, envelope }: Sealed): Promise<boolean> {
   const { structureCiphertext, contentCiphertext } = envelope;
   try {
     await deps.transport.putBody(opId, "structure", structureCiphertext);
-    if (contentCiphertext !== null) await deps.transport.putBody(opId, "content", contentCiphertext);
+    await uploadContent(deps, opId, contentCiphertext);
   } catch (error) {
     if (!(error instanceof TransportError)) throw error;
     if (error.kind === "not-found") {
@@ -96,7 +105,7 @@ async function pushUnsent(deps: SyncDeps, entries: readonly Sealed[]): Promise<R
 
 async function pushBatch(deps: SyncDeps): Promise<Batch> {
   const outbox = await deps.store.sync.outbox(deps.localDeviceId, BATCH);
-  const entries = await sealAll(deps, outbox.filter((e) => e.state !== "conflict"));
+  const entries = await sealAll(deps, outbox);
   const onRelay = await pushUnsent(deps, entries);
   if (onRelay === null) return { pushed: 0, conflicts: 1, more: false };
   let pushed = 0;

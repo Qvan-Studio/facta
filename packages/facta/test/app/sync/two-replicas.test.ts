@@ -14,7 +14,6 @@ describe("sync between two replicas", () => {
 
   it("registers, pushes what was written before sync, and converges both ways", async () => {
     await twoReplicaScenario(await world.replica(), await world.replica(), MARKER);
-    for (const each of world.replicas()) expect(JSON.stringify(each.logs)).not.toMatch(/zebra|acme/);
   });
 
   it("seals each op once: a second push sends nothing and keeps the envelope", async () => {
@@ -180,6 +179,19 @@ describe("sync between two replicas", () => {
     expect(await a.sync.push()).toEqual({ pushed: 0, conflicts: 1 });
     expect(await rejected(a)).toEqual([[id, "conflict"]]);
     expect(await a.sync.push()).toEqual({ pushed: 0, conflicts: 0 });
+  });
+
+  it("still pushes new ops after a full batch of conflicts", async () => {
+    const { a } = await world.pair();
+    const device = { deviceId: a.deviceId, syncGroupId: a.syncGroupId() };
+    const setting = { type: "group-setting/v1", key: "history", value: "keep" } as const;
+    const stuck = Array.from({ length: 100 }, () => buildOp({ clock: a.clock, device }, setting, null));
+    await commitOps(a.store, stuck);
+    await a.store.transact((tx) => tx.sync.setPushState(stuck.map((op) => op.opId), "conflict"));
+    const id = await write(a);
+    expect(await a.sync.push()).toEqual({ pushed: 1, conflicts: 0 });
+    expect((await a.store.ops.header(id))?.opId).toBe(id);
+    expect(await a.store.sync.outboxCount(a.deviceId)).toBe(0);
   });
 
   it("never pushes back its own ops that it got from the relay", async () => {

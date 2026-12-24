@@ -54,8 +54,8 @@ export interface RejectedEntry {
 
 export interface SyncStateReads {
   envelope(opId: string): Promise<Envelope | undefined>;
-  /** Ops authored by `localDeviceId` whose push state is not `complete`, order-key ascending. An
-   *  op with no push-state row is `unsealed`. */
+  /** Ops authored by `localDeviceId` still to be sent: push state neither `complete` nor
+   *  `conflict`, order-key ascending. An op with no push-state row is `unsealed`. */
   outbox(localDeviceId: string, limit: number): Promise<readonly OutboxEntry[]>;
   outboxCount(localDeviceId: string): Promise<number>;
   pullFrontier(): Promise<Frontier>;
@@ -67,6 +67,7 @@ export interface SyncStateReads {
 }
 
 export interface SyncStateWrites {
+  /** Stores no content for an op whose content was dropped. */
   saveEnvelope(opId: string, envelope: Envelope): void;
   setPushState(opIds: readonly string[], state: PushState): void;
   dropContentCiphertext(opId: string): void;

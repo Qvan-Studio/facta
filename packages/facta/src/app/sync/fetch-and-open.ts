@@ -35,12 +35,19 @@ const hold = (header: OpHeader, reason: SyncHoldReason, envelope: Envelope): Ope
   envelope,
 });
 
-/** `null` for gone content; throws CryptoError, SyntaxError or TypeError on bytes that are wrong. */
+/**
+ * `null` for gone content. Throws CryptoError for bytes that are wrong; anything else it throws is
+ * a failure of this device (key file, file system) and says nothing about the op.
+ */
 function read(deps: SyncDeps, header: OpHeader, part: BodyPart, blob: Uint8Array | null): unknown {
   if (blob === null) return null;
   const allowClear = header.trustType === "key-epoch";
   const plaintext = deps.crypto.open({ opId: header.opId, part, blob, allowClear });
-  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext)) as unknown;
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext)) as unknown;
+  } catch {
+    throw new CryptoError("malformed", "the part is not UTF-8 JSON");
+  }
 }
 
 /** Opens parts already checked against the header's hashes. No network. */
@@ -52,9 +59,9 @@ export function openEnvelope(deps: SyncDeps, envelope: Envelope): Opened {
     structure = read(deps, header, "structure", structureCiphertext);
     content = read(deps, header, "content", contentCiphertext);
   } catch (error) {
-    if (error instanceof CryptoError && error.code === "unknown-epoch") {
-      return hold(header, { kind: "unknown-epoch", epochId: error.epochId ?? "" }, envelope);
-    }
+    // Only the op's own bytes reject it: the caller stops on anything else, as on a transport error.
+    if (!(error instanceof CryptoError)) throw error;
+    if (error.code === "unknown-epoch") return hold(header, { kind: "unknown-epoch", epochId: error.epochId ?? "" }, envelope);
     return reject(header, "invalid-part");
   }
   const { opId, hlc, deviceId, signerKey } = header;
@@ -69,7 +76,7 @@ export function openEnvelope(deps: SyncDeps, envelope: Envelope): Opened {
   return { kind: "opened", header, op: parsed.op, envelope };
 }
 
-/** Fetches both parts. A TransportError is thrown on, for the caller to stop at. */
+/** Fetches both parts. A transport or local failure is thrown on, for the caller to stop at. */
 export async function fetchAndOpen(deps: SyncDeps, header: OpHeader): Promise<Opened> {
   const structure = await deps.transport.getBody(header.opId, "structure");
   if (structure.kind !== "ok") return awaiting(header, "structure", structure.kind);

@@ -662,7 +662,10 @@ and "forget means forget".
   every step. An op is sealed and signed once: sealing is random, so sealing again would change
   the hashes its header signs. The envelope is stored before any request, and the content
   ciphertext is dropped once uploaded. A header the relay has a different version of is marked
-  `conflict` and never retried.
+  `conflict`, never retried, and leaves the outbox. Content that a `Forget` or `Trim` removed
+  before its upload is dropped from the envelope too and is never sent: the client asks the relay
+  to delete that part (`deleteBodies`), so peers apply the op without it instead of waiting.
+  Content that was uploaded before it was removed stays on the relay for now (#34).
 - **Pull** checks each header (sync group, not stored yet, signature, signer in `knownSigners`,
   and the relay's rule for who may write under a device id) before fetching anything, then the
   body hashes, decryption, the op schema and the trust fields. A header is applied, held or
@@ -674,6 +677,9 @@ and "forget means forget".
   key never takes the place of a known signer's header with the same `opId`. If the relay fails
   part way through a page, the part already done is kept. Screening yields to the event loop
   every 25 headers, so a large page does not stall the daemon.
+- **Only the op's own bytes reject it.** A part that does not decrypt or parse is rejected. A
+  failure of this device (the key file, the file system) ends the cycle like a transport error:
+  the headers already done are kept, and the rest, held ops included, stay as they were.
 - **A refused push still pulls.** When a sync cycle's push is refused in a way that leaves reading
   unharmed (`over-quota`, `payload-too-large`, `out-of-order`, `hash-mismatch`, `conflict`), the
   cycle pulls and then reports the push error. `offline`, `unauthorized`, `rate-limited` and
