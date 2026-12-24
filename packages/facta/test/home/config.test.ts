@@ -8,6 +8,7 @@ import {
   extractionEnabled,
   FactaConfigSchema,
   loadConfig,
+  relayOrigin,
 } from "../../src/home/config.ts";
 import { factaPaths } from "../../src/home/paths.ts";
 import { useTempDirs } from "../support/temp-dir.ts";
@@ -17,13 +18,13 @@ describe("loadConfig", () => {
   const pathsIn = async () => factaPaths({ FACTA_HOME: await makeDir() });
 
   it("returns the defaults when the file is missing", async () => {
-    expect(await loadConfig(await pathsIn())).toEqual({ daemon: { httpPort: 0 }, logLevel: "info" });
+    expect(await loadConfig(await pathsIn())).toEqual({ daemon: { httpPort: 0 }, relay: null, sync: { mode: "auto", intervalSeconds: 30 }, logLevel: "info" });
   });
 
   it("applies defaults for omitted keys and keeps unknown keys", async () => {
     const paths = await pathsIn();
-    await writeFile(paths.config, JSON.stringify({ logLevel: "debug", sync: { relay: "x" } }));
-    expect(await loadConfig(paths)).toEqual({ daemon: { httpPort: 0 }, logLevel: "debug", sync: { relay: "x" } });
+    await writeFile(paths.config, JSON.stringify({ logLevel: "debug", later: { flag: "x" } }));
+    expect(await loadConfig(paths)).toEqual({ daemon: { httpPort: 0 }, relay: null, sync: { mode: "auto", intervalSeconds: 30 }, logLevel: "debug", later: { flag: "x" } });
   });
 
   it("fails on an invalid known key and names its path", async () => {
@@ -101,5 +102,44 @@ describe("the extraction config", () => {
     expect(parse({ modle: "x" }).success).toBe(false);
     expect(parse({ transcriptRoots: ["relative/dir"] }).success).toBe(false);
     expect(parse({ apiKeyEnv: "not a variable" }).success).toBe(false);
+  });
+});
+
+describe("relay and sync settings", () => {
+  it.each([
+    ["https://relay.example.com", "https://relay.example.com"],
+    ["https://relay.example.com/", "https://relay.example.com"],
+    ["HTTPS://Relay.Example.com:443", "https://relay.example.com"],
+    ["http://127.0.0.1:8710", "http://127.0.0.1:8710"],
+    ["http://localhost:8710", "http://localhost:8710"],
+    ["http://[::1]:8710", "http://[::1]:8710"],
+  ])("takes %s", (url, origin) => {
+    expect(relayOrigin(url)).toBe(origin);
+  });
+
+  it.each([
+    "ftp://relay.example.com",
+    "http://relay.example.com",
+    "https://user:pw@relay.example.com",
+    "https://relay.example.com/path",
+    "https://relay.example.com/?q=1",
+    "relay.example.com",
+    "",
+  ])("refuses %s", (url) => {
+    expect(relayOrigin(url)).toBeNull();
+  });
+
+  it("normalizes a configured relay and refuses a bad one or a bad interval", () => {
+    expect(FactaConfigSchema.parse({ relay: { url: "https://relay.example.com/" } }).relay).toEqual({ url: "https://relay.example.com" });
+    expect(FactaConfigSchema.parse({ sync: { mode: "manual" } }).sync).toEqual({ mode: "manual", intervalSeconds: 30 });
+    for (const bad of [
+      { relay: { url: "http://relay.example.com" } },
+      { sync: { intervalSeconds: 0 } },
+      { sync: { intervalSeconds: 1.5 } },
+      { sync: { intervalSeconds: 10_000_000 } },
+      { sync: { mode: "sometimes" } },
+    ]) {
+      expect(FactaConfigSchema.safeParse(bad).success).toBe(false);
+    }
   });
 });

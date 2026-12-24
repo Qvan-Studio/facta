@@ -107,7 +107,7 @@ describe("facta init", () => {
       expect((await stat(paths.token)).mode & 0o777).toBe(0o600);
     }
     expect(existsSync(paths.deviceKeys)).toBe(true);
-    expect(JSON.parse(await readFile(paths.config, "utf8"))).toEqual({ daemon: { httpPort: 0 }, logLevel: "info" });
+    expect(JSON.parse(await readFile(paths.config, "utf8"))).toEqual({ daemon: { httpPort: 0 }, relay: null, sync: { mode: "auto", intervalSeconds: 30 }, logLevel: "info" });
     expect(await readlink(installLayout(paths.home).current)).toContain(FACTA_VERSION);
     expect(existsSync(factaEntry)).toBe(true);
     expect(adds(world)).toEqual([
