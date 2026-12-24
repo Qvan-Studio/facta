@@ -5,6 +5,8 @@ import { renderTaskXml } from "../../../src/cli/service/render-task-xml.ts";
 import { serviceSpec } from "../../../src/cli/service/spec.ts";
 import { fail, fakeSystem, ok, type FakeSystem } from "./fakes.ts";
 
+const SCHTASKS = "C:\\Windows\\System32\\schtasks.exe";
+
 /* A registration that fails leaves no trace that would count as an installed service. */
 
 interface Case {
@@ -20,7 +22,7 @@ interface Case {
 }
 
 const UNIT = "systemctl --user";
-const QUERY = "schtasks /Query /TN";
+const QUERY = `${SCHTASKS} /Query /TN`;
 const WINDOWS_HOME = "C:\\Users\\alex\\.facta";
 const WINDOWS_TASK = renderTaskXml(serviceSpec("win32", { home: WINDOWS_HOME, logsDir: `${WINDOWS_HOME}\\logs` }), "DESKTOP\\alex");
 
@@ -46,7 +48,7 @@ const CASES: readonly Case[] = [
     home: WINDOWS_HOME,
     userHome: "C:\\Users\\alex",
     fresh: (system) => system.answers.push([QUERY, fail(1)]),
-    registering: ["schtasks /Create"],
+    registering: [`${SCHTASKS} /Create`],
     older: (system, file) => {
       system.put(file, "made up older definition");
       system.answers.push([QUERY, ok(WINDOWS_TASK)]);
@@ -128,9 +130,9 @@ describe("undoing what was partly registered", () => {
   it("deletes a task that a killed first create may have left", async () => {
     const { system, manager, spec } = setup(windows);
     windows.fresh(system);
-    system.answers.push(["schtasks /Create", fail(null)]);
+    system.answers.push([`${SCHTASKS} /Create`, fail(null)]);
     await expect(manager.install(spec)).rejects.toThrow();
-    expect(system.calls.at(-1)).toBe("schtasks /Delete /TN \\Facta-alex-4135aa9d /F");
+    expect(system.calls.at(-1)).toBe(`${SCHTASKS} /Delete /TN \\Facta-alex-4135aa9d /F`);
   });
 
   it("loads the old job again when the changed one does not bootstrap", async () => {

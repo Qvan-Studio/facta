@@ -8,7 +8,7 @@ import { ownService } from "../init-steps/service-control.ts";
 import { compareVersions } from "../install/compare-versions.ts";
 import { readCurrent } from "../install/current-link.ts";
 import { installLayout, type InstallLayout } from "../install/layout.ts";
-import { inherit, latestVersion, npmCommand, PACKAGE_NAME } from "../npm.ts";
+import { inherit, latestVersion, npmCommand, PACKAGE_NAME, type NpmCommand } from "../npm.ts";
 import { applySteps, messageOf, planSteps } from "../step-runner.ts";
 
 /*
@@ -30,7 +30,7 @@ export interface UpgradeIo {
   /** Asks the npm registry. */
   readonly exec: Exec;
   /** Runs npx on this terminal. */
-  readonly inherit: (program: string, args: readonly string[]) => Promise<number>;
+  readonly inherit: (program: string, args: readonly string[], options: NpmCommand["options"]) => Promise<number>;
 }
 
 interface Flags {
@@ -55,16 +55,17 @@ async function isInstalledCopy(entryPath: string, { versionsDir }: InstallLayout
 }
 
 /** The installed copy cannot upgrade itself: the newer package does, run from npx's cache. */
-async function runLatest(current: string, { force, systemNode }: Flags, io: UpgradeIo): Promise<number> {
-  const latest = await latestVersion(io.exec, io.platform, io.env);
+async function runLatest(current: string, home: string, { force, systemNode }: Flags, io: UpgradeIo): Promise<number> {
+  const where = { platform: io.platform, env: io.env, home };
+  const latest = await latestVersion(io.exec, where);
   if (!force && compareVersions(latest, current) <= 0) {
     io.out(`already at ${current}`);
     return 0;
   }
   const flags = [...(force ? ["--force"] : []), ...(systemNode ? ["--system-node"] : [])];
   const args = ["--yes", `${PACKAGE_NAME}@latest`, "upgrade", ...flags];
-  const command = npmCommand(io.platform, io.env, "npx", args);
-  return io.inherit(command.program, command.args);
+  const command = await npmCommand(where, "npx", args);
+  return io.inherit(command.program, command.args, command.options);
 }
 
 /** Installs the running package over `current`. */
@@ -83,7 +84,7 @@ async function upgrade(flags: Flags, io: UpgradeIo): Promise<number> {
     io.err(`facta upgrade: Facta is not set up in ${ctx.paths.home}; run npx ${PACKAGE_NAME} init`);
     return 1;
   }
-  if (await isInstalledCopy(ctx.entryPath, layout)) return runLatest(current, flags, io);
+  if (await isInstalledCopy(ctx.entryPath, layout)) return runLatest(current, ctx.paths.home, flags, io);
   const order = compareVersions(ctx.version, current);
   if (order === 0) {
     io.out(`already at ${current}`);

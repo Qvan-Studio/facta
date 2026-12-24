@@ -5,11 +5,13 @@ import { renderTaskXml } from "../../../src/cli/service/render-task-xml.ts";
 import { serviceSpec, taskName } from "../../../src/cli/service/spec.ts";
 import { fail, fakeSystem, ok, type FakeSystem } from "./fakes.ts";
 
+const SCHTASKS = "C:\\Windows\\System32\\schtasks.exe";
+
 /* Whose the registered task is, and what happens when Windows will not let this account have one. */
 
 const NAME = "\\Facta-alex-4135aa9d";
-const QUERY = `schtasks /Query /TN ${NAME} /XML`;
-const LIST = "schtasks /Query /FO CSV /NH";
+const QUERY = `${SCHTASKS} /Query /TN ${NAME} /XML`;
+const LIST = `${SCHTASKS} /Query /FO CSV /NH`;
 const HOME = "C:\\Users\\alex\\.facta";
 
 function setup(home = HOME) {
@@ -52,7 +54,7 @@ describe("the name of the Scheduled Task", () => {
     const { system, manager, spec } = setup("D:\\elsewhere\\.facta");
     system.answers.push([QUERY, fail(1)]);
     await manager.install(spec);
-    expect(system.calls.at(-1)).toContain(`schtasks /Create /TN ${NAME} /XML`);
+    expect(system.calls.at(-1)).toContain(`${SCHTASKS} /Create /TN ${NAME} /XML`);
   });
 });
 
@@ -141,7 +143,7 @@ describe("a query that fails", () => {
 describe("a task that Windows refuses to create", () => {
   async function refused(stderr: string) {
     const made = setup();
-    made.system.answers.push([QUERY, fail(1)], ["schtasks /Create", fail(1, stderr)]);
+    made.system.answers.push([QUERY, fail(1)], [`${SCHTASKS} /Create`, fail(1, stderr)]);
     const error = await made.manager.install(made.spec).catch((thrown: unknown) => thrown);
     return { ...made, error: error as Error };
   }

@@ -1,4 +1,4 @@
-import { readlink, writeFile } from "node:fs/promises";
+import { mkdir, readlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runUpgrade, type UpgradeIo } from "../../../src/cli/commands/upgrade.ts";
@@ -23,33 +23,38 @@ interface Options {
   readonly args?: readonly string[];
   /** What `npm view` answers. */
   readonly registry?: ExecResult;
+  readonly platform?: NodeJS.Platform;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly exec?: UpgradeIo["exec"];
+  readonly inherit?: UpgradeIo["inherit"];
 }
 
 const published = (version: string): ExecResult => ({ code: 0, stdout: `${version}\n`, stderr: "" });
 const NOT_FOUND: ExecResult = { code: 1, stdout: "", stderr: "npm error code E404\nnpm error 404 Not Found\n" };
 
-async function upgrade(world: FakeWorld, { args = [], registry = published("9.0.0") }: Options = {}): Promise<Run> {
+async function upgrade(world: FakeWorld, options: Options = {}): Promise<Run> {
+  const { args = [], registry = published("9.0.0") } = options;
   const out: string[] = [];
   const err: string[] = [];
   const npm: string[] = [];
   const io: UpgradeIo = {
-    platform: "linux", // only the support check and the npm command read it
+    platform: options.platform ?? "linux", // only the support check and the npm command read it
     arch: "x64",
-    env: {},
+    env: options.env ?? {},
     out: (line) => out.push(line),
     err: (line) => err.push(line),
     createContext: ({ print, progress }, { systemNode }) => {
       npm.push(...(systemNode ? ["context with --system-node"] : []));
       return Promise.resolve({ ...world.ctx, print, progress });
     },
-    exec: (program, words) => {
+    exec: options.exec ?? ((program, words) => {
       npm.push([program, ...words].join(" "));
       return Promise.resolve(registry);
-    },
-    inherit: (program, words) => {
+    }),
+    inherit: options.inherit ?? ((program, words) => {
       npm.push(`inherit ${[program, ...words].join(" ")}`);
       return Promise.resolve(7);
-    },
+    }),
   };
   const code = await runUpgrade(args, io);
   return { code, out: out.join("\n"), err: err.join("\n"), npm };
@@ -208,6 +213,27 @@ describe("facta upgrade run from the installed copy", () => {
     expect(run.npm).toEqual([
       "npm view @qvan-studio/facta version",
       "inherit npx --yes @qvan-studio/facta@latest upgrade",
+    ]);
+  });
+
+  it("starts both from the Facta home, by the full path of what is on PATH, on Windows", async () => {
+    const world = await installed();
+    const bin = join(world.root, "npm-bin");
+    await mkdir(bin);
+    for (const file of ["npm.cmd", "npx.cmd"]) await writeFile(join(bin, file), "made up");
+    const env = { PATH: `.;${bin}`, PATHEXT: ".CMD" };
+    const started: unknown[] = [];
+    await upgrade(world, {
+      platform: "win32",
+      env,
+      exec: async (program, _args, options) => (started.push([program, options?.cwd, options?.env]), published("9.0.0")),
+      inherit: async (program, _args, options) => (started.push([program, options.cwd, options.env]), 0),
+    });
+    const childEnv = { ...env, NoDefaultCurrentDirectoryInExePath: "1" };
+    const home = world.ctx.paths.home;
+    expect(started).toEqual([
+      [join(bin, "npm.cmd"), home, childEnv],
+      [join(bin, "npx.cmd"), home, childEnv],
     ]);
   });
 

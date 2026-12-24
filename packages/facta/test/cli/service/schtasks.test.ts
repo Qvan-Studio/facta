@@ -1,16 +1,18 @@
 import { win32 } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createServiceManager } from "../../../src/cli/service/index.ts";
+import { createServiceManager, type ServiceManager } from "../../../src/cli/service/index.ts";
 import { renderTaskXml } from "../../../src/cli/service/render-task-xml.ts";
 import { serviceSpec } from "../../../src/cli/service/spec.ts";
 import { fail, fakeSystem, ok } from "./fakes.ts";
 
+const SCHTASKS = "C:\\Windows\\System32\\schtasks.exe";
+
 const HOME = "C:\\Users\\alex\\.facta";
 const FILE = win32.join(HOME, "service", "facta-task.xml");
-const QUERY = "schtasks /Query /TN \\Facta-alex-4135aa9d /XML";
-const CREATE = `schtasks /Create /TN \\Facta-alex-4135aa9d /XML ${FILE} /F`;
-const LIST = "schtasks /Query /FO CSV /NH";
-const RUN = "schtasks /Run /TN \\Facta-alex-4135aa9d";
+const QUERY = `${SCHTASKS} /Query /TN \\Facta-alex-4135aa9d /XML`;
+const CREATE = `${SCHTASKS} /Create /TN \\Facta-alex-4135aa9d /XML ${FILE} /F`;
+const LIST = `${SCHTASKS} /Query /FO CSV /NH`;
+const RUN = `${SCHTASKS} /Run /TN \\Facta-alex-4135aa9d`;
 const spec = serviceSpec("win32", { home: HOME, logsDir: `${HOME}\\logs` });
 const xml = renderTaskXml(spec, "DESKTOP\\alex");
 const otherXml = renderTaskXml(serviceSpec("win32", { home: "D:\\other", logsDir: "D:\\other\\logs" }), "DESKTOP\\alex");
@@ -104,7 +106,7 @@ describe("the Scheduled Task", () => {
     system.put(FILE, xml);
     registered(system);
     await manager.uninstall();
-    expect(system.calls.filter((call) => call !== QUERY && call !== LIST)).toEqual(["daemon.shutdownAndWait 10000", "schtasks /Delete /TN \\Facta-alex-4135aa9d /F"]);
+    expect(system.calls.filter((call) => call !== QUERY && call !== LIST)).toEqual(["daemon.shutdownAndWait 10000", `${SCHTASKS} /Delete /TN \\Facta-alex-4135aa9d /F`]);
     expect(system.files.size).toBe(0);
   });
 });
@@ -112,5 +114,19 @@ describe("the Scheduled Task", () => {
 describe("createServiceManager", () => {
   it("has none for another platform", () => {
     expect(createServiceManager("freebsd", setup().system.deps)).toBeNull();
+  });
+});
+
+describe("the schtasks that is started", () => {
+  // Windows searches the current directory before PATH for a bare name.
+  it("is the one under SystemRoot, by its full path, for every command", async () => {
+    const system = fakeSystem({ home: "C:\\Users\\alex\\.facta", userHome: "C:\\Users\\alex", env: { SystemRoot: "D:\\Win" } });
+    const manager = createServiceManager("win32", system.deps) as ServiceManager;
+    system.answers.push(["D:\\Win\\System32\\schtasks.exe /Query /TN", fail(1)]);
+    await manager.install(serviceSpec("win32", { home: "C:\\Users\\alex\\.facta", logsDir: "C:\\logs" }));
+    await manager.start().catch(() => undefined);
+    const commands = system.calls.filter((call) => !call.startsWith("daemon."));
+    expect(commands.length).toBeGreaterThan(1);
+    for (const command of commands) expect(command.startsWith("D:\\Win\\System32\\schtasks.exe /")).toBe(true);
   });
 });

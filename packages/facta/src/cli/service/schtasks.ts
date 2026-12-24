@@ -2,7 +2,7 @@ import { win32 } from "node:path";
 import { blockedError, mustRun, notInstalled, orUndo, putBack } from "./definition.ts";
 import { encodeUtf16Le } from "./escape.ts";
 import { renderTaskXml } from "./render-task-xml.ts";
-import { registeredTask, type Task } from "./schtasks-task.ts";
+import { registeredTask, schtasksProgram, type Task } from "./schtasks-task.ts";
 import { taskName } from "./spec.ts";
 import {
   ServiceError,
@@ -25,7 +25,7 @@ const STOP_TIMEOUT_MS = 10_000;
 function context(deps: ServiceDeps) {
   const path = win32.join(deps.home, "service", "facta-task.xml");
   const written = async (): Promise<boolean> => (await deps.fs.read(path)) !== null;
-  const schtasks = (...args: string[]): Promise<void> => mustRun(deps, "schtasks", args);
+  const schtasks = (...args: string[]): Promise<void> => mustRun(deps, schtasksProgram(deps), args);
   const name = taskName(deps.user.username);
   const query = (): Promise<Task> => registeredTask(deps, name);
   return {
@@ -59,11 +59,11 @@ function said(stderr: string, code: number): string {
 async function create(scheduled: Scheduled, deps: ServiceDeps, replacing: boolean): Promise<void> {
   const args = ["/Create", "/TN", scheduled.name, "/XML", scheduled.path, "/F"];
   if (replacing) return scheduled.schtasks(...args);
-  const { code, stderr } = await deps.exec("schtasks", args);
+  const { code, stderr } = await deps.exec(schtasksProgram(deps), args);
   if (code === 0) return;
   if (code !== null) throw new ServiceRefusedError(`Task Scheduler refused ${scheduled.name} (${said(stderr, code)})`);
   // Killed for taking too long: it may still have registered the task.
-  await deps.exec("schtasks", ["/Delete", "/TN", scheduled.name, "/F"]);
+  await deps.exec(schtasksProgram(deps), ["/Delete", "/TN", scheduled.name, "/F"]);
   throw new ServiceError(`schtasks ${args.join(" ")} failed: ${stderr.trim()}`);
 }
 

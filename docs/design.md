@@ -298,6 +298,11 @@ however many agent tools are open.
     there is nothing to wait for and no rollback. `facta upgrade` run from the installed copy runs
     the latest package with `npx`, and an older package refuses to downgrade without `--force`.
     `--system-node` is per run: an upgrade does not remember it from the version before.
+    `npm` and `npx` start in the Facta home, so a project's own `.npmrc` does not apply.
+  - Windows searches the current directory, which may be a cloned repository, before `PATH`. So
+    Facta starts `schtasks`, `taskkill`, `cmd.exe`, `npm` and `npx` by their full paths, and sets
+    `NoDefaultCurrentDirectoryInExePath` for every batch file it runs, so that what the file
+    starts by name (`node`, in npm's shims) is not taken from that directory either.
   - An old daemon that refuses the new version (another protocol) and that the service cannot
     replace is no reason to go back, since it would block any version: the new one stays, the
     command says which pid to stop, and exits 1.

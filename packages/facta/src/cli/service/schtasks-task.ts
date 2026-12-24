@@ -1,3 +1,4 @@
+import { systemProgram } from "../system-program.ts";
 import { commandInTask, homeHash, homeHashInTask } from "./render-task-xml.ts";
 import type { ServiceDeps } from "./types.ts";
 
@@ -10,6 +11,8 @@ export type Task =
   | { readonly owner: "unanswered" }
   /** `schtasks` could not run. */
   | { readonly owner: "unknown" };
+
+export const schtasksProgram = ({ env }: ServiceDeps): string => systemProgram("schtasks.exe", env);
 
 const HOME_OF_COMMAND = /\\current\\bin\\facta\.cmd$/i;
 
@@ -32,8 +35,8 @@ function ownerIn(xml: string, home: string): Task {
  * `/Query` fails the same way for a task that is not there and for one this account may not read,
  * with a message in the user's language. The list tells them apart by the name, which is ASCII.
  */
-async function unqueried({ exec }: ServiceDeps, name: string): Promise<Task> {
-  const { code, stdout } = await exec("schtasks", ["/Query", "/FO", "CSV", "/NH"]);
+async function unqueried(deps: ServiceDeps, name: string): Promise<Task> {
+  const { code, stdout } = await deps.exec(schtasksProgram(deps), ["/Query", "/FO", "CSV", "/NH"]);
   if (code === null) return { owner: "unknown" };
   const entry = `"${name.toLowerCase()}",`;
   if (stdout.split("\n").some((line) => line.toLowerCase().startsWith(entry))) return { owner: "other", home: null };
@@ -41,7 +44,7 @@ async function unqueried({ exec }: ServiceDeps, name: string): Promise<Task> {
 }
 
 export async function registeredTask(deps: ServiceDeps, name: string): Promise<Task> {
-  const { code, stdout } = await deps.exec("schtasks", ["/Query", "/TN", name, "/XML"]);
+  const { code, stdout } = await deps.exec(schtasksProgram(deps), ["/Query", "/TN", name, "/XML"]);
   if (code === null) return { owner: "unknown" };
   return code === 0 ? ownerIn(stdout, deps.home) : unqueried(deps, name);
 }
