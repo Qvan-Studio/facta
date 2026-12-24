@@ -9,7 +9,7 @@ import { launcherName } from "../../../src/cli/install/launchers.ts";
 import { chooseNode } from "../../../src/cli/install/node-path.ts";
 import { ServiceRefusedError } from "../../../src/cli/service/index.ts";
 import { nodeIn } from "../../../src/home/install-paths.ts";
-import { shellWord } from "../../../src/cli/shell-word.ts";
+import { shellCommand } from "../../../src/cli/shell-word.ts";
 import { factaPaths } from "../../../src/home/paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { snapshot, useWorlds, type FakeWorld } from "../init-steps/context.ts";
@@ -153,7 +153,7 @@ describe("facta init", () => {
   const RESTART = "Facta is set up. Restart any open agent sessions so they load it.";
   const checkLine = (world: FakeWorld): string => {
     const launcher = join(installLayout(world.ctx.paths.home).current, "bin", launcherName(world.ctx.platform));
-    return `To check on it: ${shellWord(launcher, world.ctx.platform)} status`;
+    return `To check on it: ${shellCommand(launcher, world.ctx.platform)} status`;
   };
 
   it("ends with what to do next, naming a launcher that is there", async () => {

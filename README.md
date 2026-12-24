@@ -22,9 +22,9 @@ Claude Code and Codex; Cursor, opencode and other MCP clients you add yourself.
   ciphertext, with end-to-end encryption and post-quantum key exchange.
 - **Free self-hosted sync** (planned). You will run the relay yourself and sync your own devices
   at no cost. Shared groups, planned after the first release, will use the same open protocol.
-- **A signed history.** Every memory has a history of signed operations, so you can see who
-  changed what. With sync, a forget will propagate to every device and the relay will delete the
-  content.
+- **A history of changes.** Every memory has a history of operations, so you can see who
+  changed what. Signing comes with sync, and with it a forget will propagate to every device and
+  the relay will delete the content.
 
 For installing, upgrading and what `init` changes on your machine, see
 [packages/facta/README.md](packages/facta/README.md).

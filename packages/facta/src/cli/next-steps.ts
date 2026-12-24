@@ -1,7 +1,7 @@
-import { join } from "node:path";
+import { posix, win32 } from "node:path";
 import { launcherName } from "./install/launchers.ts";
 import { installLayout } from "./install/layout.ts";
-import { shellWord } from "./shell-word.ts";
+import { shellCommand } from "./shell-word.ts";
 
 /*
  * What `facta init` ends with. `commands/init.ts` loads before the platform check, so nothing here
@@ -18,10 +18,12 @@ export interface NextStepsOptions {
 
 /** Starts with an empty line. The command goes through `current`, so it outlives an upgrade. */
 export function nextSteps({ home, platform, agentsChanged }: NextStepsOptions): string {
+  // Joined for the platform of the command, not of this machine: the tests print both anywhere.
+  const { join } = platform === "win32" ? win32 : posix;
   const launcher = join(installLayout(home).current, "bin", launcherName(platform));
   return [
     "",
     ...(agentsChanged ? ["Facta is set up. Restart any open agent sessions so they load it."] : []),
-    `To check on it: ${shellWord(launcher, platform)} status`,
+    `To check on it: ${shellCommand(launcher, platform)} status`,
   ].join("\n");
 }

@@ -23,8 +23,24 @@ describe("what init says to do next", () => {
     expect(text).toBe("\nTo check on it: '/Users/ada/my facta/current/bin/facta' status");
   });
 
-  it("names the .cmd launcher on Windows", () => {
-    const text = nextSteps({ home: "C:\\Users\\ada\\.facta", platform: "win32", agentsChanged: false });
-    expect(slashes(text)).toMatch(/current\/bin\/facta\.cmd"? status$/);
+  const windowsCommand = (home: string): string | undefined =>
+    nextSteps({ home, platform: "win32", agentsChanged: false }).split("\n")[1];
+
+  // cmd.exe and PowerShell both run a bare path, and only cmd.exe runs one that starts with a quote.
+  it("prints a plain path as it is on Windows, naming the .cmd launcher", () => {
+    expect(windowsCommand("C:\\Users\\ada\\.facta")).toBe("To check on it: C:\\Users\\ada\\.facta\\current\\bin\\facta.cmd status");
+    expect(windowsCommand("C:\\Users\\RUNNER~1\\h")).toBe("To check on it: C:\\Users\\RUNNER~1\\h\\current\\bin\\facta.cmd status");
+  });
+
+  it("does not quote for letters of any script on Windows", () => {
+    for (const name of ["Jos\u00e9", "Jose\u0301", "\u592a\u90ce"]) {
+      expect(windowsCommand(`C:\\Users\\${name}\\.facta`)).toBe(`To check on it: C:\\Users\\${name}\\.facta\\current\\bin\\facta.cmd status`);
+    }
+  });
+
+  it.each(["Ada Byron", "a,b", "a=b"])("goes through cmd /c for a Windows path with %s", (name) => {
+    expect(windowsCommand(`C:\\Users\\${name}\\.facta`)).toBe(
+      `To check on it: cmd /c "C:\\Users\\${name}\\.facta\\current\\bin\\facta.cmd" status`,
+    );
   });
 });
