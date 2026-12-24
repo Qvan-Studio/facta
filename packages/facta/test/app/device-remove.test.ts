@@ -137,7 +137,10 @@ describe("removeDevices", () => {
   it("refuses on a device that is no longer in the group itself", async () => {
     const { b, c } = await group();
     await commit(c, { type: "device-remove/v1", key: c.deviceId });
-    await expect(removeDevices(depsOf(c), [b.deviceId])).rejects.toThrow("This device is not in the sync group any more.");
+    const local = removeDevices(depsOf(c, { sync: null }), [b.deviceId]);
+    await expect(local).rejects.toThrow("This device is not in the sync group any more.");
+    // With a relay the pull says it first, and nothing is written.
+    await expect(removeDevices(depsOf(c), [b.deviceId])).rejects.toThrow("This device was removed from the sync group");
   });
 
   it("refuses without a group on a relay", async () => {

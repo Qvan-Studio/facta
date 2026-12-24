@@ -46,8 +46,10 @@ function clockHint(status: number, headers: Headers, nowMs: number): string {
 export function relayError({ status, headers, bytes }: Reply, nowMs: number): TransportError {
   const { code, opId } = errorOf(bytes);
   const kind = kindOf(status, code);
-  const message = `the relay answered ${status} (${kind})${clockHint(status, headers, nowMs)}`;
+  const hint = clockHint(status, headers, nowMs);
+  const message = `the relay answered ${status} (${kind})${hint}`;
   // The relay, or a proxy, gave up on a request that was still arriving.
   const interrupted = status === 408 ? "timed-out" : undefined;
-  return new TransportError(kind, message, status, parseRetryAfter(headers.get("retry-after"), nowMs), opId, interrupted);
+  const retryAfterMs = parseRetryAfter(headers.get("retry-after"), nowMs);
+  return new TransportError(kind, message, status, retryAfterMs, opId, interrupted, hint === "" ? undefined : true);
 }

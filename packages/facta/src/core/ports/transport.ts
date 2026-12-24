@@ -71,6 +71,8 @@ export class TransportError extends Error {
   /** The header the relay refused, when it named one. */
   readonly opId: string | undefined;
   readonly interrupted: Interruption | undefined;
+  /** On a 401: this device's clock is off from the relay's, which explains the refusal by itself. */
+  readonly clockOff: boolean | undefined;
 
   constructor(
     kind: TransportErrorKind,
@@ -79,6 +81,7 @@ export class TransportError extends Error {
     retryAfterMs?: number,
     opId?: string,
     interrupted?: Interruption,
+    clockOff?: boolean,
   ) {
     super(message);
     this.name = "TransportError";
@@ -87,5 +90,6 @@ export class TransportError extends Error {
     this.retryAfterMs = retryAfterMs;
     this.opId = opId;
     this.interrupted = interrupted;
+    this.clockOff = clockOff;
   }
 }

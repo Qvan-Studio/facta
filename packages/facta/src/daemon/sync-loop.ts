@@ -1,4 +1,5 @@
 import type { PullSummary, SyncService } from "../app/sync/index.ts";
+import { DeviceRefusedError } from "../app/sync/refused.ts";
 import { RelayChangeError } from "../app/sync/relay-origin.ts";
 import type { LoopSnapshot } from "../app/sync/status.ts";
 import { TransportError } from "../core/ports/index.ts";
@@ -85,6 +86,7 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
   let started = false;
   let stopped = false;
   let failures = 0;
+  let parked = false; // the relay refused this device: nothing runs on its own until that changes
   let retryAt = 0;
   let notBefore = 0; // the relay's own Retry-After; other failures and settings never shorten it
   let tail: Promise<unknown> = Promise.resolve();
@@ -128,7 +130,7 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
   const schedule = (delayMs?: number): void => {
     clearPeriodic();
     const { auto, intervalSeconds } = deps.config();
-    if (!started || stopped || !auto) return;
+    if (!started || stopped || parked || !auto) return;
     const wanted = delayMs ?? (failures > 0 ? retryAt - deps.wallMs() : intervalSeconds * 1000);
     const delay = Math.max(0, wanted, notBefore - deps.wallMs());
     nextAt = deps.wallMs() + delay;
@@ -137,6 +139,7 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
 
   const armDebounce = (): void => {
     clearDebounce();
+    if (parked) return;
     const fire = (): void => {
       debounce = null;
       tick();
@@ -156,6 +159,7 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
 
   function succeeded(kind: RunKind): void {
     failures = 0;
+    parked = false;
     if (kind !== "push") notBefore = 0; // a push with nothing to send never asked the relay
     const at = new Date(deps.wallMs()).toISOString();
     snapshot = {
@@ -168,6 +172,7 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
 
   function failed(error: unknown): void {
     failures += 1;
+    parked = error instanceof DeviceRefusedError;
     holdFor(error);
     retryAt = deps.wallMs() + nextDelayMs(failures, deps.random());
     clearDebounce(); // a write must not cut the wait short
@@ -232,6 +237,7 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
           () => deps.service().registerGroup(),
           () => {
             failures = 0;
+            parked = false;
             snapshot = { ...snapshot, state: "idle", lastError: null };
           },
           false,
@@ -255,10 +261,11 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
     notifyLocalWrite() {
       if (!started || stopped || !deps.config().auto) return;
       unpushed = true;
-      if (failures === 0 && deps.wallMs() >= notBefore) armDebounce();
+      if (!parked && failures === 0 && deps.wallMs() >= notBefore) armDebounce();
     },
     reconfigure() {
       failures = 0;
+      parked = false;
       clearTimers();
       if (snapshot.state !== "syncing") snapshot = { ...snapshot, state: "idle", lastError: null };
       schedule(START_DELAY_MS);

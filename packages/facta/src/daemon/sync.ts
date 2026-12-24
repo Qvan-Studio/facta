@@ -4,6 +4,7 @@ import { markIgnoredSeen } from "../app/snapshot/status.ts";
 import type { LogGate } from "../app/deps.ts";
 import { CAUGHT_UP_AT, CAUGHT_UP_GROUP, isCaughtUp } from "../app/retention.ts";
 import { createSyncService, type SyncLogEvent, type SyncService } from "../app/sync/index.ts";
+import { refusedByLog } from "../app/sync/refused.ts";
 import { relayChange } from "../app/sync/relay-origin.ts";
 import { readHeads, readSyncStatus, type LoopSnapshot, type StatusJson } from "../app/sync/status.ts";
 import { commitDeviceAdd } from "../app/trust-ops.ts";
@@ -130,9 +131,17 @@ function serviceFor(deps: DaemonSyncDeps, state: State): SyncService {
   return state.service.sync;
 }
 
-/** A relay the group is not registered on is an error whether or not a cycle has run yet. */
-async function loopState(store: Store, relayUrl: string | undefined, loop: SyncLoop): Promise<LoopSnapshot> {
-  const refused = relayUrl === undefined ? null : await relayChange(store, relayUrl);
+/** A wrong relay, or a removal in the log, is an error whether or not a cycle has run yet. */
+async function loopState(
+  { store, device }: DaemonSyncDeps,
+  crypto: Crypto,
+  relayUrl: string | undefined,
+  loop: SyncLoop,
+): Promise<LoopSnapshot> {
+  const refused =
+    relayUrl === undefined
+      ? null
+      : ((await relayChange(store, relayUrl)) ?? (await refusedByLog({ store, crypto, localDeviceId: device.deviceId })));
   return refused === null ? loop.state() : { ...loop.state(), state: "error", lastError: refused.message };
 }
 
@@ -149,7 +158,7 @@ async function status(deps: DaemonSyncDeps, state: State, loop: SyncLoop): Promi
     localDeviceId: device.deviceId,
     relayUrl: relay?.url ?? null,
     mode: relay === null ? "off" : sync.mode,
-    loop: await loopState(store, relay?.url, loop),
+    loop: await loopState(deps, crypto, relay?.url, loop),
   });
   const notice = joinNotice(crypto, sync.pendingJoin);
   return { sync: notice === undefined ? read : { ...read, notice }, heads: await readHeads({ store, crypto }) };

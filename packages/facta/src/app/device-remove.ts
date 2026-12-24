@@ -6,6 +6,7 @@ import type { TrustState } from "../core/trust.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
 import { DeviceCommandError } from "./device-errors.ts";
 import type { SyncService } from "./sync/index.ts";
+import { DeviceRefusedError } from "./sync/refused.ts";
 import { clockBeforeUnsent } from "./trust-stamp.ts";
 import { buildTrustOp, keyEpochStructure, type EpochOpDeps } from "./trust-ops.ts";
 
@@ -40,7 +41,8 @@ async function pulled({ sync }: DeviceRemoveDeps): Promise<boolean> {
     await sync.pull();
     return true;
   } catch (error) {
-    if (!(error instanceof TransportError)) throw error;
+    // A removed device removes nobody: that one is not to be swallowed.
+    if (!(error instanceof TransportError) || error instanceof DeviceRefusedError) throw error;
     return false;
   }
 }

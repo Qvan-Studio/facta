@@ -28,8 +28,9 @@ describe("two daemons over a relay in this process", { timeout: 40_000 }, () => 
   it("auto mode: a write on A appears on B within three intervals", async () => {
     const homes = await pair({ intervalSeconds: 1 });
     const a = await daemon(homes.a);
-    const b = await daemon(homes.b);
     await vi.waitFor(async () => expect((await status(a)).sync.lastPushAt).not.toBeNull(), { timeout: 10_000 });
+    // As after a pairing: B is on the relay before it asks. A 401 would stop its loop.
+    const b = await daemon(homes.b);
     await vi.waitFor(async () => expect((await status(b)).sync.lastPullAt).not.toBeNull(), { timeout: 10_000 });
 
     const id = await remember(a, "Use pnpm in the widgets repository");

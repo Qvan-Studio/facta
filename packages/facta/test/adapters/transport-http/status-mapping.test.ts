@@ -83,7 +83,9 @@ describe("HTTP status mapping", () => {
   it("says the local clock is off when a 401 comes with a far Date header", async () => {
     const reply = replying(401, errorBody("unauthenticated"), { date: new Date(NOW + 3_600_000).toUTCString() });
     expect((await failure(transportWith(reply).pullHeaders({}, 10))).message).toContain("clock");
+    expect((await failure(transportWith(reply).pullHeaders({}, 10))).clockOff).toBe(true);
     const near = replying(401, errorBody("unauthenticated"), { date: new Date(NOW).toUTCString() });
+    expect((await failure(transportWith(near).pullHeaders({}, 10))).clockOff).toBeUndefined();
     expect((await failure(transportWith(near).pullHeaders({}, 10))).message).not.toContain("clock");
   });
 
