@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { serviceDaemon } from "../../src/cli/daemon-control.ts";
+import { daemonControl } from "../../src/cli/device-wire.ts";
 import { writeDaemonInfo } from "../../src/home/daemon-info.ts";
 import { factaPaths } from "../../src/home/paths.ts";
 import { ensurePrivateDir } from "../../src/home/secure-fs.ts";
@@ -70,6 +71,14 @@ describe("what a service manager asks of the daemon", () => {
     const stopped = serviceDaemon(paths).shutdownAndWait(5_000);
     await expect(stopped).rejects.toThrow(`(pid ${child.pid})`);
     await expect(stopped).rejects.not.toThrow("facta upgrade");
+  });
+
+  it("tells a device command whether there was a daemon to stop", async () => {
+    const { paths, daemon } = await world((running) => running.kill("SIGKILL"));
+    expect(await daemonControl(paths).stop(5_000)).toBe(false);
+    await daemon.start();
+    cleanups.push(() => daemon.stop());
+    expect(await daemonControl(paths).stop(5_000)).toBe(true);
   });
 
   it("returns at once when no daemon runs", async () => {

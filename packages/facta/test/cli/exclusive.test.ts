@@ -9,7 +9,7 @@ interface Fake {
 }
 
 /** A lock that is held `busy` times before it is free. */
-function fake({ busy = 0, starts = true, stops = async (): Promise<void> => undefined } = {}): Fake {
+function fake({ busy = 0, starts = true, stops = async (): Promise<boolean> => true } = {}): Fake {
   const calls: string[] = [];
   let left = busy;
   const control: DaemonControl = {
@@ -23,7 +23,7 @@ function fake({ busy = 0, starts = true, stops = async (): Promise<void> => unde
     },
     async stop(timeoutMs) {
       calls.push(`stop ${timeoutMs}`);
-      await stops();
+      return stops();
     },
     async start() {
       calls.push("start");
@@ -67,6 +67,15 @@ describe("withExclusive", () => {
     expect(left).toEqual([]);
   });
 
+  it("starts no daemon when another command held the lock and none was running", async () => {
+    const made = fake({ busy: 2, stops: async () => false });
+
+    await run(made, async () => void made.calls.push("run"));
+
+    expect(made.calls).toEqual(["stop 5000", "stop 5000", "lock", "run", "release"]);
+    expect(left).toEqual([]);
+  });
+
   it("says that the daemon stays stopped when no service of this home was started", async () => {
     await run(fake({ busy: 1, starts: false }), async () => undefined);
 
@@ -92,7 +101,8 @@ describe("withExclusive", () => {
     const work = vi.fn(async () => undefined);
 
     await expect(run(made, work)).rejects.toThrow(
-      "The Facta daemon keeps running, so nothing was changed. Stop it and try again.",
+      "Another Facta command or the daemon is using this home, so nothing was changed. " +
+        "Wait for it to finish, or stop the daemon, and try again.",
     );
 
     expect(work).not.toHaveBeenCalled();

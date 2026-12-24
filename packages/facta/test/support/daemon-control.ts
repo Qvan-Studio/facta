@@ -19,12 +19,13 @@ export function testControl(paths: FactaPaths): TestControl {
     lock: () => real.lock(),
     async stop() {
       const client = await openDaemon(paths);
-      if (client === null) return;
+      if (client === null) return false;
       try {
         await client.call("daemon.shutdown", {});
       } finally {
         client.close();
       }
+      return true;
     },
     async start() {
       control.starts += 1;

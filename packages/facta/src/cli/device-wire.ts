@@ -91,7 +91,12 @@ export const daemonControl = (paths: FactaPaths): DaemonControl => ({
       return null;
     }
   },
-  stop: (timeoutMs) => serviceDaemon(paths).shutdownAndWait(timeoutMs),
+  async stop(timeoutMs) {
+    const daemon = serviceDaemon(paths);
+    const running = await daemon.answers();
+    await daemon.shutdownAndWait(timeoutMs);
+    return running;
+  },
   start: () => startInstalledService(paths),
 });
 

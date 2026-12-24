@@ -8,15 +8,17 @@ import { DeviceCommandError } from "../app/device-errors.ts";
 export interface DaemonControl {
   /** Null while another process holds the daemon lock. */
   lock(): { release(): void } | null;
-  /** Asks a running daemon to stop and waits for its process to end. No-op without one. */
-  stop(timeoutMs: number): Promise<void>;
+  /** Asks a running daemon to stop and waits for its process to end. False when none was running. */
+  stop(timeoutMs: number): Promise<boolean>;
   /** Best effort; true when a service of this home was started. */
   start(): Promise<boolean>;
 }
 
 export const LEFT_STOPPED = "The Facta daemon was stopped for this. It starts again with your next agent session.";
 
-const KEEPS_RUNNING = "The Facta daemon keeps running, so nothing was changed. Stop it and try again.";
+const IN_USE =
+  "Another Facta command or the daemon is using this home, so nothing was changed. " +
+  "Wait for it to finish, or stop the daemon, and try again.";
 const GIVE_UP_AFTER_MS = 20_000;
 const STOP_WAIT_MS = 5_000;
 /** A service manager may start the daemon again at once. */
@@ -28,10 +30,11 @@ async function takeLock(control: DaemonControl): Promise<{ release(): void; read
   for (;;) {
     const lock = control.lock();
     if (lock !== null) return { release: () => lock.release(), stopped };
-    if (Date.now() >= deadline) throw new DeviceCommandError(KEEPS_RUNNING);
-    stopped = true;
-    // A daemon that is slow to leave is asked again until the deadline, which says so.
-    await control.stop(STOP_WAIT_MS).catch(() => undefined);
+    if (Date.now() >= deadline) throw new DeviceCommandError(IN_USE);
+    // A daemon that is slow to leave is asked again until the deadline, which says so. One that fails
+    // to stop was running; another command that holds the lock is no daemon to start again.
+    const running = await control.stop(STOP_WAIT_MS).catch(() => true);
+    stopped ||= running;
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
   }
 }
