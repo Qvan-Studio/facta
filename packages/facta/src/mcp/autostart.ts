@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { installedEntry } from "../home/install-paths.ts";
+import { installedEntry, installedNode } from "../home/install-paths.ts";
 import type { FactaPaths } from "../home/paths.ts";
 import { readToken } from "../home/token.ts";
 import { connectDaemon, DaemonCallError, DaemonConnectionClosedError, type DaemonClient } from "../ipc/client.ts";
@@ -259,7 +259,9 @@ export function spawnDetachedDaemon(paths: FactaPaths): void {
   const entry = installedEntry(paths.home) ?? process.argv[1];
   if (entry === undefined) throw new Error("Cannot find the facta entry point to start the daemon");
   const windows = process.platform === "win32";
-  const child = spawn(process.execPath, windows ? [entry, "daemon", "--detach"] : [entry, "daemon"], {
+  // Through `current`: this process's execPath is inside one version, which a later upgrade prunes.
+  const node = installedNode(paths.home) ?? process.execPath;
+  const child = spawn(node, windows ? [entry, "daemon", "--detach"] : [entry, "daemon"], {
     detached: true,
     stdio: "ignore",
     cwd: paths.home,
