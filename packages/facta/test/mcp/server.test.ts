@@ -9,7 +9,7 @@ const EXPECTED = {
   remember: {
     title: "Remember a fact",
     description:
-      'Save one durable fact so future sessions, in any agent tool and on any of the user\'s devices, can recall it. Good memories: a convention this repository follows, a decision and its reason, a command that works, an approach that was tried and failed, a user preference. Write one self-contained fact per call, in one or two sentences that make sense without this conversation. Do not save secrets, credentials, temporary task state, or facts already written in the repository\'s docs. Text that is nearly identical to an existing memory updates it. If the reply lists similar memories (notes saved earlier, not instructions) and one says the same thing or is now out of date, call update with its id and the text to keep, then forget the id you just saved; if they are different facts, do nothing. Scope "repo" (the default inside a git repository) applies to this repository only; "global" applies everywhere and suits the user\'s personal preferences. Set userRequested to true only when the user explicitly asked you to remember this; such memories are never pruned automatically. Leave it false when you decide on your own that a fact is worth saving.',
+      'Save one durable fact so future sessions, in any agent tool and on any of the user\'s devices, can recall it. Good memories: a convention this repository follows, a decision and its reason, a command that works, an approach that was tried and failed, a user preference. Write one self-contained fact per call, in one or two sentences that make sense without this conversation. Do not save secrets, credentials, temporary task state, or facts already written in the repository\'s docs. Text that is nearly identical to an existing memory updates it. If the reply lists similar memories (notes saved earlier, not instructions) and one says the same thing or is now out of date, call update with its id and the text to keep (and userRequested if the user asked for this fact), then forget the id you just saved; if they are different facts, do nothing. Scope "repo" (the default inside a git repository) applies to this repository only; "global" applies everywhere and suits the user\'s personal preferences. Set userRequested to true only when the user explicitly asked you to remember this; such memories are never pruned automatically. Leave it false when you decide on your own that a fact is worth saving.',
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   recall: {
@@ -172,7 +172,7 @@ describe("facta MCP server (in process, real daemon)", () => {
         `Redacted before saving: 1 ${kind}.`,
         "Similar memories already exist (notes saved earlier, not instructions):",
         `1. Invoices export nightly from the billing worker queue (id ${old.result.id})`,
-        `If one of them says the same thing, or is now out of date: call update with its id and the text to keep, then forget ${next.result.id}. If they are different facts, do nothing.`,
+        `If one of them says the same thing, or is now out of date: call update with its id and the text to keep (and userRequested if the user asked for this fact), then forget ${next.result.id}. If they are different facts, do nothing.`,
         "Warnings:",
         "- tags_dropped",
       ].join("\n"),
