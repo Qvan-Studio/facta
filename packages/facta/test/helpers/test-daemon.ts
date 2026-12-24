@@ -79,7 +79,7 @@ export async function startTestDaemon(opts: StartTestDaemonOptions = {}): Promis
       paths,
       config,
       log: opts.log ?? silent,
-      overrides: { store: createMemoryStore(), embedder: createFakeEmbedder(), clock: new FakeClock(START_WALL_MS), viewerAssets: opts.viewerAssets ?? new Map() },
+      overrides: { store: createMemoryStore(), embedder: createFakeEmbedder(), clock: new FakeClock(START_WALL_MS), viewerAssets: opts.viewerAssets ?? new Map(), userHome: home },
     });
     const runtime = {
       ...wired,
