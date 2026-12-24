@@ -169,6 +169,11 @@ export function createSyncReads(db: SqliteDriver): SyncStateReads {
         .all<RejectedEntry>(limit)
         .map((row) => ({ ...row })),
     rejectedCount: async () => db.prepare("SELECT count(*) AS n FROM sync_rejected").get<{ n: number }>()?.n ?? 0,
+    rejectedAmong: async (opIds) =>
+      db
+        .prepare("SELECT op_id AS opId FROM sync_rejected WHERE op_id IN (SELECT value FROM json_each(?))")
+        .all<{ opId: string }>(JSON.stringify(opIds))
+        .map((row) => row.opId),
     getValue: async (key) => valueOf(db, key),
     ...retentionReads(db),
   };

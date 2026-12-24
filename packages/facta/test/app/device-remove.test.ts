@@ -121,6 +121,28 @@ describe("removeDevices", () => {
     expect(requests).toEqual([["device-remove", "key-epoch"], ["memory"]]);
   });
 
+  it("is not reported as sent when the relay refused it, however much else it refused", async () => {
+    const { a, c } = await group();
+    // Three other ops are refused after the removal is, so they are newer than it.
+    const push = async (): Promise<never> => {
+      const sent = await a.store.sync.outbox(a.deviceId, 10);
+      const removal = sent.find((entry) => entry.op.structure.type === "device-remove/v1")!.opId;
+      const others = [1, 2, 3].map((n) => `01900000-0000-7000-8000-00000000000${n}`);
+      await a.store.transact((tx) => {
+        tx.sync.setPushState([removal], "conflict");
+        tx.sync.setPushState(sent.map((e) => e.opId).filter((id) => id !== removal), "complete");
+        for (const [at, opId] of [removal, ...others].entries()) {
+          tx.sync.recordRejected({ opId, deviceId: a.deviceId, why: "conflict", at });
+        }
+      });
+      return undefined as never;
+    };
+
+    const done = await removeDevices(depsOf(a, { sync: { pull: a.sync.pull, push } }), [c.deviceId]);
+
+    expect(done.notSent).toBe("the relay has not taken it yet");
+  });
+
   it.each([
     ["this device", "a", 'This is the current device. Use "facta device reset" to give it a new identity.'],
     ["a device that is not in the group", "none", "That device is not in the group any more."],

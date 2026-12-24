@@ -176,6 +176,19 @@ export function syncStoreContract(makeStore: MakeStore): void {
       expect(await store.sync.rejectedCount()).toBe(2);
     });
 
+    it("says which of the given ops were rejected, however many others were", async () => {
+      const store = await open();
+      const [a, b, c] = [remember().opId, remember().opId, remember().opId];
+      await store.transact((tx) => {
+        for (const [opId, at] of [[a, 1], [b, 2]] as const) {
+          tx.sync.recordRejected({ opId, deviceId: OTHER, why: "conflict", at });
+        }
+      });
+      expect(await store.sync.rejectedAmong([a, c])).toEqual([a]);
+      expect(await store.sync.rejectedAmong([c])).toEqual([]);
+      expect(await store.sync.rejectedAmong([])).toEqual([]);
+    });
+
     it("stores named values", async () => {
       const store = await open();
       expect(await store.sync.getValue("k")).toBeUndefined();

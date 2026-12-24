@@ -75,6 +75,7 @@ export function createSyncReads(read: () => Tables): SyncStateReads {
           .slice(0, limit),
       ),
     rejectedCount: () => attempt(() => read().sync.rejected.size),
+    rejectedAmong: (opIds) => attempt(() => opIds.filter((opId) => read().sync.rejected.has(opId))),
     getValue: (key) => attempt(() => read().sync.values.get(key)),
     ...retentionReads(read),
   };
