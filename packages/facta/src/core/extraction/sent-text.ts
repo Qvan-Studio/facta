@@ -1,4 +1,4 @@
-import { endsInSecretKey, redactSecrets } from "../redact.ts";
+import { endsInSecretKey, redactBeforeJoin, redactSecrets } from "../redact.ts";
 
 /*
  * The form in which transcript text leaves the machine: one line, with no closing transcript tag.
@@ -17,7 +17,7 @@ export const toOneLine = (text: string): string =>
  * Redacts the raw text (a PEM block is read line by line), then the form that is sent. Run it
  * before slicing: a cut through a value can leave a part that no pattern matches.
  */
-export const redactForSending = (raw: string): string => redactSecrets(toOneLine(redactSecrets(raw).text)).text;
+export const redactForSending = (raw: string): string => redactSecrets(toOneLine(redactBeforeJoin(raw))).text;
 
 const EMPHASIS_AT_START = /^[\s*`]*/;
 // On the line before, as the entry before it was: a key with its own value keeps its name.
@@ -26,7 +26,7 @@ const ANY_SECRET_KEY = "password:\n";
 /** `text` redacted as the value of a secret-named key that stands just before it. */
 function redactAsValue(text: string): string {
   const lead = EMPHASIS_AT_START.exec(text)?.[0] ?? "";
-  return lead + redactSecrets(ANY_SECRET_KEY + text.slice(lead.length)).text.slice(ANY_SECRET_KEY.length);
+  return lead + redactBeforeJoin(ANY_SECRET_KEY + text.slice(lead.length)).slice(ANY_SECRET_KEY.length);
 }
 
 /**
@@ -36,9 +36,12 @@ function redactAsValue(text: string): string {
  * before dropping entries already extracted, so neither can separate the two.
  */
 export function redactEntries<T extends { readonly text: string }>(entries: readonly T[]): readonly T[] {
-  const sent = entries.map((entry) => ({ ...entry, text: redactForSending(entry.text) }));
+  // The narrow rule first, for every entry: a wider match can take in the key that ends an entry.
+  const joined = entries.map((entry) => redactBeforeJoin(toOneLine(redactBeforeJoin(entry.text))));
   // Asked of the text before this step: an entry can be both a value and the next key.
-  return sent.map((entry, i) =>
-    endsInSecretKey(sent[i - 1]?.text ?? "") ? { ...entry, text: redactAsValue(entry.text) } : entry,
-  );
+  return entries.map((entry, i) => {
+    const own = joined[i] ?? "";
+    const value = endsInSecretKey(joined[i - 1] ?? "") ? redactAsValue(own) : own;
+    return { ...entry, text: redactSecrets(value).text };
+  });
 }

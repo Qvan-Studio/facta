@@ -1,4 +1,4 @@
-import { redactAssignments } from "./redact-assignment.ts";
+import { redactAssignments, redactNarrowAssignments } from "./redact-assignment.ts";
 import { marker, SECRET_PATTERNS, type SecretKind } from "./redact-patterns.ts";
 
 export { endsInSecretKey } from "./redact-assignment.ts";
@@ -65,19 +65,10 @@ function scanPrivateKeys(text: string): { readonly text: string; readonly count:
   return { text: parts.join(""), count };
 }
 
-/**
- * Replaces credentials with `[REDACTED:<kind>]` and reports how many of each kind. Best effort,
- * not a guarantee: the patterns cover well-known credential shapes, not every secret, and they
- * prefer over-redaction (a false positive costs a word, a false negative leaks to every device).
- * `redactions` never contains secret text. Idempotent: a second pass changes nothing.
- * Every write path calls this before an op exists (docs/design.md, "Op model").
- */
-export function redactSecrets(text: string): RedactResult {
-  const counts = new Map<SecretKind, number>();
-  const bump = (kind: SecretKind, by = 1): void => {
-    counts.set(kind, (counts.get(kind) ?? 0) + by);
-  };
+type Bump = (kind: SecretKind, by?: number) => void;
 
+/** Private keys and the pattern table: everything but the assignment rule. */
+function redactShapes(text: string, bump: Bump): string {
   const keys = scanPrivateKeys(text);
   if (keys.count > 0) bump("private_key", keys.count);
 
@@ -91,12 +82,33 @@ export function redactSecrets(text: string): RedactResult {
       return replacement;
     });
   }
+  return current;
+}
 
-  const assignments = redactAssignments(current);
-  if (assignments.count > 0) bump("assignment", assignments.count);
+const assignmentMarkers = (text: string): number => text.split(marker("assignment")).length - 1;
+
+/**
+ * Replaces credentials with `[REDACTED:<kind>]` and reports how many of each kind. Best effort,
+ * not a guarantee: the patterns cover well-known credential shapes, not every secret, and they
+ * prefer over-redaction (a false positive costs a word, a false negative leaks to every device).
+ * `redactions` never contains secret text. Idempotent: a second pass changes nothing.
+ * Every write path calls this before an op exists (docs/design.md, "Op model").
+ */
+export function redactSecrets(text: string): RedactResult {
+  const counts = new Map<SecretKind, number>();
+  const bump: Bump = (kind, by = 1) => void counts.set(kind, (counts.get(kind) ?? 0) + by);
+
+  const shaped = redactShapes(text, bump);
+  const redacted = redactAssignments(shaped);
+  // Counted in the result: a wide value can take in one the narrow rule had already replaced.
+  const assignments = assignmentMarkers(redacted) - assignmentMarkers(shaped);
+  if (assignments > 0) bump("assignment", assignments);
 
   const redactions = [...counts.entries()]
     .map(([kind, count]) => ({ kind, count }))
     .sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
-  return { text: assignments.text, redactions };
+  return { text: redacted, redactions };
 }
+
+/** The pass for text whose lines are still to be joined: it must be followed by redactSecrets. */
+export const redactBeforeJoin = (text: string): string => redactNarrowAssignments(redactShapes(text, () => {}));

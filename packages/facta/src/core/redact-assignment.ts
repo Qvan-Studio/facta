@@ -19,7 +19,8 @@ const KEY_CHAR = "[A-Za-z0-9_.-]";
 
 // Key characters never include ':', '=', quotes or spaces, so key and separator cannot trade
 // characters while backtracking.
-const KEY = String.raw`\b(?=${KEY_CHAR}{0,59}?${SECRET_WORD})([A-Za-z]${KEY_CHAR}{0,59})`;
+const keyStartingWith = (first: string): string =>
+  String.raw`\b(?=${KEY_CHAR}{0,59}?${SECRET_WORD})(${first}${KEY_CHAR}{0,59})`;
 // The separator takes an optional closing quote, so `"password": "..."` (JSON) matches, and the
 // Markdown emphasis around a key (`**Password:** value`). After it comes either spaces and at most
 // one line break with its indentation, or a few blank lines when the value is quoted or alone on
@@ -34,8 +35,24 @@ const NOT_A_VALUE = String.raw`(?!\[REDACTED:)(?![$<{*])`;
 // quote (pass phrases); an unquoted one stops at whitespace.
 const QUOTED = String.raw`(["'])${NOT_A_VALUE}((?:(?!\3)[^\n\r\x60]){4,512})\3`;
 const UNQUOTED = String.raw`()${NOT_A_VALUE}([^\s"'\x60,;]{4,512})`;
-// Groups: 1 key, 2 separator, 3 quote and 4 value when quoted, 5 empty and 6 value when not.
-const ASSIGNMENT = new RegExp(`${KEY}${SEPARATOR}(?=${QUOTED}|${UNQUOTED})`, "dg");
+// A value in backticks or Markdown bold. It neither starts nor ends with a space, so the backtick
+// that closes `password:` in prose does not open one. Bold text that is a label (`**Note:**`,
+// `**Key**:`) is not a value, and bold text holding a marker is left, so a second pass agrees.
+const BACKTICKED = String.raw`(\x60)(?!\s)${NOT_A_VALUE}([^\n\r\x60]{4,512})(?<!\s)\x60`;
+const BOLD = String.raw`(\*\*)(?!\s)${NOT_A_VALUE}((?:(?!:?\*\*|\[REDACTED:)[^\n\r\x60]){4,512})(?<!\s)\*\*(?!\s{0,64}[:=])`;
+// Groups: 1 key, 2 separator, then a pair for each form of value: 3 quote and 4 value when quoted,
+// 5 empty and 6 value when bare, 7 and 8 in backticks, 9 and 10 in bold.
+const assignment = (firstKeyChar: string, ...values: readonly string[]): RegExp =>
+  new RegExp(`${keyStartingWith(firstKeyChar)}${SEPARATOR}(?=${values.join("|")})`, "dg");
+
+/*
+ * Two rules, narrow then wide. The wide one also takes a key that starts with an underscore
+ * (`_authToken`) and a value in backticks or bold. What it takes in may be a key of its own
+ * (`__secret__=-pwd=`) whose value is on a later line, so text whose lines are still to be joined
+ * gets the narrow rule only (see core/extraction/sent-text.ts).
+ */
+const NARROW = assignment("[A-Za-z]", QUOTED, UNQUOTED);
+const WIDE = assignment("[A-Za-z_]", QUOTED, UNQUOTED, BACKTICKED, BOLD);
 
 // Sticky: each is tried at one position only.
 const SECRET_NAME = new RegExp(`${KEY_CHAR}{0,59}?${SECRET_WORD}${KEY_CHAR}{0,59}`, "y");
@@ -82,13 +99,13 @@ function isNestedKey(text: string, at: number, quote: string, indent: string): b
 type Span = readonly [start: number, end: number];
 
 /** Where the values are, in order, overlapping ones joined. */
-function valueSpans(text: string): readonly Span[] {
+function valueSpans(text: string, rule: RegExp): readonly Span[] {
   const spans: Span[] = [];
-  for (const match of text.matchAll(ASSIGNMENT)) {
-    const span = match.indices?.[4] ?? match.indices?.[6];
+  for (const match of text.matchAll(rule)) {
+    const span = match.indices?.[4] ?? match.indices?.[6] ?? match.indices?.[8] ?? match.indices?.[10];
     if (span === undefined) continue;
     const indent = indentBelowSeparator(match[2] ?? "");
-    if (indent !== null && isNestedKey(text, span[0], match[3] ?? "", indent)) continue;
+    if (indent !== null && isNestedKey(text, span[0], match[3] ?? match[7] ?? match[9] ?? "", indent)) continue;
     const last = spans.at(-1);
     if (last !== undefined && span[0] < last[1]) spans[spans.length - 1] = [last[0], Math.max(last[1], span[1])];
     else spans.push(span);
@@ -96,12 +113,16 @@ function valueSpans(text: string): readonly Span[] {
   return spans;
 }
 
-export function redactAssignments(text: string): { readonly text: string; readonly count: number } {
-  const spans = valueSpans(text);
-  if (spans.length === 0) return { text, count: 0 };
+function replaceValues(text: string, rule: RegExp): string {
+  const spans = valueSpans(text, rule);
+  if (spans.length === 0) return text;
   const parts = spans.map(([start], i) => text.slice(spans[i - 1]?.[1] ?? 0, start) + marker("assignment"));
-  return { text: parts.join("") + text.slice(spans.at(-1)?.[1] ?? 0), count: spans.length };
+  return parts.join("") + text.slice(spans.at(-1)?.[1] ?? 0);
 }
+
+export const redactNarrowAssignments = (text: string): string => replaceValues(text, NARROW);
+
+export const redactAssignments = (text: string): string => replaceValues(redactNarrowAssignments(text), WIDE);
 
 // A secret-named key and separator with nothing after them but spaces and Markdown emphasis.
 const KEY_AT_END = new RegExp(

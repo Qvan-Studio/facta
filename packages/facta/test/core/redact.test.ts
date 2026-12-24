@@ -268,6 +268,7 @@ describe("redactSecrets: idempotence", () => {
       fc.constantFrom("password=", "token: ", "Bearer ", "Basic ", "://", ":", "@", '"', "'", "eyJ", "sk-", "[REDACTED:"),
       fc.constantFrom("\n", "\n\n", "    ", "config:", "secrets:", "password:\n\n"),
       fc.constantFrom("password:", "\n  token:", "**Password:**", "**", "=", "pwd"),
+      fc.constantFrom("`", "_token:", "__secret__=", ": **", ":** "),
     );
     await fc.assert(
       fc.property(fc.array(fragment, { maxLength: 12 }), (parts) => {

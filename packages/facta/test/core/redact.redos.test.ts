@@ -49,6 +49,17 @@ const ADVERSARIAL: readonly (readonly [string, string])[] = [
   ["repeated keys alone on their lines", "password:\n".repeat(12_000)],
   ["a later-line key candidate with a long name", ("pwd:\n" + "secret".repeat(100) + "\n").repeat(200)],
   ["a later-line key candidate with a long indent below", ("pwd:\n token:\n" + " ".repeat(5000) + "\n").repeat(20)],
+  ["a long run of underscores", "_".repeat(1e5)],
+  ["repeated underscore and dot key starts", "_.".repeat(5e4)],
+  ["repeated underscore-led secret keys", "__token.".repeat(15_000)],
+  ["repeated unterminated backtick values", ("pwd:`" + "a".repeat(600) + " ").repeat(200)],
+  ["repeated keys, each before a backtick", "password: `".repeat(12_000)],
+  ["a backticked value with no end", "password: `" + "a b ".repeat(25_000)],
+  ["a backticked value full of inner spaces", ("pwd: `a" + " ".repeat(600) + "` ").repeat(200)],
+  ["repeated unterminated bold values", ("pwd: **" + "a*".repeat(300) + " ").repeat(200)],
+  ["repeated keys, each before bold", "password: **".repeat(12_000)],
+  ["a bold value with no end", "password: **" + "a:".repeat(5e4)],
+  ["bold values before many spaces", ("pwd: **abcd**" + " ".repeat(600)).repeat(200)],
   ["a long quoted value with no end", "password" + "=" + '"' + "a".repeat(1e5)],
 ];
 
