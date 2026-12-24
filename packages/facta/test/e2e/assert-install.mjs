@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { installedPackage } from "./daemon-control.mjs";
 
 /* What `facta init` must have done to the home, and what a second run must leave alone. */
+
+const NODE_FILE = process.platform === "win32" ? "node.exe" : "node";
+
+/** Facta's own Node, through `current`: what every agent must be told to run. */
+export const factaNode = (home) => join(home, ".facta", "current", "bin", NODE_FILE);
 
 /** What the user already had before `init`; both must survive it. */
 export const USER_SETTINGS = `${JSON.stringify({ model: "opus", hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "true" }] }] } }, null, 2)}\n`;
@@ -33,7 +39,10 @@ function checkLayout(home) {
   assert.ok(existsSync(join(versionDir, ".complete")), "the version has no .complete");
   const install = json(join(versionDir, "install.json"));
   assert.equal(realpathSync(install.factaHome), realpathSync(facta));
-  assert.ok(existsSync(install.nodePath), "install.json's nodePath does not exist");
+  // setup-node installs official builds, which are self-contained, so `init` must have copied it.
+  assert.equal(install.nodePath, factaNode(home), "install.json's nodePath is not Facta's own Node");
+  const reported = execFileSync(install.nodePath, ["-p", "process.versions.node"], { encoding: "utf8" }).trim();
+  assert.equal(reported, process.versions.node, "Facta's Node is not the version that ran init");
   return { version, node: install.nodePath, entry: join(installedPackage(home), "bin", "facta.js") };
 }
 
@@ -69,7 +78,6 @@ async function checkCodex(home, { node, entry }) {
 
 export async function checkInstall(home) {
   const install = checkLayout(home);
-  assert.match(basename(install.node), /^node(\.exe)?$/i);
   checkClaudeCode(home, install);
   await checkCodex(home, install);
   return install;
@@ -87,6 +95,7 @@ export function snapshot(home, { version }) {
     ".facta/keys/device.json",
     `.facta/versions/${version}/install.json`,
     `.facta/versions/${version}/bin/${launcher}`,
+    `.facta/versions/${version}/bin/${NODE_FILE}`,
     `.facta/versions/${version}/.complete`,
   ];
   const state = (file) => {

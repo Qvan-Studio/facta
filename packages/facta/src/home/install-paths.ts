@@ -14,8 +14,19 @@ export const entryIn = (dir: string): string => join(dir, "node_modules", "@qvan
 
 export const currentDir = (home: string): string => join(home, "current");
 
+/** Facta's own copy of Node inside a version directory (or `current`). */
+export const nodeIn = (dir: string, platform: NodeJS.Platform = process.platform): string =>
+  join(dir, "bin", platform === "win32" ? "node.exe" : "node");
+
 /** The entry of the installed copy, or null when `current` holds no complete version. */
 export function installedEntry(home: string): string | null {
   const current = currentDir(home);
   return existsSync(join(current, COMPLETE_FILE)) ? entryIn(current) : null;
+}
+
+/** Facta's own Node, reached through `current`, or null when the installed version has none. */
+export function installedNode(home: string, platform: NodeJS.Platform = process.platform): string | null {
+  const current = currentDir(home);
+  const node = nodeIn(current, platform);
+  return existsSync(join(current, COMPLETE_FILE)) && existsSync(node) ? node : null;
 }

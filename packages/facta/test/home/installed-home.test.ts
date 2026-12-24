@@ -2,7 +2,7 @@ import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveInstalledHome } from "../../src/home/installed-home.ts";
-import { entryIn, installedEntry } from "../../src/home/install-paths.ts";
+import { entryIn, installedEntry, installedNode, nodeIn } from "../../src/home/install-paths.ts";
 import { useTempDirs } from "../support/temp-dir.ts";
 
 const INSTALL = {
@@ -77,5 +77,26 @@ describe("installedEntry", () => {
     expect(installedEntry(home)).toBeNull();
     await writeFile(join(home, "current", ".complete"), "");
     expect(installedEntry(home)).toBe(join(home, "current", "node_modules", "@qvan-studio", "facta", "bin", "facta.js"));
+  });
+});
+
+describe("installedNode", () => {
+  const makeDir = useTempDirs();
+
+  it("names bin/node, and node.exe on Windows", () => {
+    expect(nodeIn("d", "linux")).toBe(join("d", "bin", "node"));
+    expect(nodeIn("d", "win32")).toBe(join("d", "bin", "node.exe"));
+  });
+
+  it("is Node under `current` only when the version there is complete and has it", async () => {
+    const home = await makeDir();
+    const current = join(home, "current");
+    expect(installedNode(home)).toBeNull();
+    await mkdir(join(current, "bin"), { recursive: true });
+    await writeFile(nodeIn(current), "");
+    expect(installedNode(home)).toBeNull(); // not complete
+    await writeFile(join(current, ".complete"), "");
+    expect(installedNode(home)).toBe(nodeIn(current));
+    expect(installedNode(home, process.platform === "win32" ? "linux" : "win32")).toBeNull(); // no such file
   });
 });

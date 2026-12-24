@@ -1,10 +1,12 @@
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, readlink, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, readlink, realpath, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "smol-toml";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInit, type InitIo } from "../../../src/cli/commands/init.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
+import { chooseNode } from "../../../src/cli/install/node-path.ts";
+import { nodeIn } from "../../../src/home/install-paths.ts";
 import { factaPaths } from "../../../src/home/paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { snapshot, useWorlds, type FakeWorld } from "../init-steps/context.ts";
@@ -223,6 +225,124 @@ describe("facta init", () => {
     expect(run.code).toBe(1);
     expect(run.err).toContain("config.json is invalid at: logLevel");
     expect(await snapshot(world.root)).toEqual(before);
+  });
+});
+
+describe("facta init and the Node that agents run", () => {
+  const makeWorld = useWorlds();
+
+  /** A small file standing in for a Node binary; its content tells the copies apart. */
+  async function fakeNode(world: FakeWorld, name: string): Promise<string> {
+    const path = join(world.root, name);
+    await writeFile(path, name);
+    return realpath(path);
+  }
+
+  interface Running {
+    readonly shared?: boolean;
+    readonly args?: readonly string[];
+  }
+
+  /** `init` run by the Node at `execPath`, with the real choice of which Node to use. */
+  function initOn(world: FakeWorld, execPath: string, { shared = false, args = ["--yes"] }: Running = {}): Promise<Run> {
+    return init(world, args, {
+      createContext: async ({ print, progress }, { systemNode }) => {
+        const layout = installLayout(world.ctx.paths.home);
+        const { version, platform } = world.ctx;
+        const variables = { node_shared: shared };
+        const node = await chooseNode({ layout, version, execPath, variables, systemNode, platform });
+        return { ...world.ctx, print, progress, nodePath: node.nodePath, nodeCopyFrom: node.copyFrom };
+      },
+    });
+  }
+
+  const ownNode = (world: FakeWorld): string => nodeIn(installLayout(world.ctx.paths.home).current);
+  const note = (nodePath: string): string => `Facta will use ${nodePath}. If you remove that Node, run init again.`;
+
+  async function registered(world: FakeWorld): Promise<string[]> {
+    const claude = adds(world).map((args) => args[args.indexOf("--") + 1] as string);
+    const settings = JSON.parse(await readFile(settingsOf(world), "utf8")) as { hooks: Record<string, { hooks: { command: string }[] }[]> };
+    const hooks = Object.values(settings.hooks).flatMap((groups) => groups.flatMap((group) => group.hooks.map((hook) => hook.command)));
+    const codex = parse(await readFile(codexOf(world), "utf8")) as { mcp_servers: { facta: { command: string } } };
+    const install = JSON.parse(await readFile(join(installLayout(world.ctx.paths.home).current, "install.json"), "utf8")) as { nodePath: string };
+    return [...new Set([...claude, ...hooks, codex.mcp_servers.facta.command, install.nodePath])];
+  }
+
+  it("registers its own copy, and changes nothing whichever Node runs init again", async () => {
+    const world = await makeWorld();
+    const run = await initOn(world, await fakeNode(world, "node-a"));
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(run.out).toContain(`install Facta ${FACTA_VERSION} with its own Node ${process.versions.node} to `);
+    expect(run.out).not.toContain("Facta will use");
+    expect(await registered(world)).toEqual([ownNode(world)]);
+    expect(await readFile(ownNode(world), "utf8")).toBe("node-a");
+
+    const other = await fakeNode(world, "node-b");
+    const before = await snapshot(world.root, { directories: false });
+    for (const args of [["--yes"], ["--yes", "--system-node"]]) {
+      const again = await initOn(world, other, { args });
+      expect(again.code).toBe(0);
+      expect(again.out).not.toMatch(/^→/m);
+      expect(again.out).not.toContain("Facta will use");
+    }
+    expect(await snapshot(world.root, { directories: false })).toEqual(before);
+  });
+
+  it.each([
+    ["a Node linked to shared libraries", { shared: true }],
+    ["--system-node", { args: ["--yes", "--system-node"] }],
+  ])("registers the running Node and says so with %s", async (_name, running) => {
+    const world = await makeWorld();
+    const execPath = await fakeNode(world, "node-a");
+    const run = await initOn(world, execPath, running);
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(run.out).toContain(note(execPath));
+    expect(run.out).not.toContain("with its own Node");
+    expect(await registered(world)).toEqual([execPath]);
+    expect(existsSync(ownNode(world))).toBe(false);
+
+    const again = await initOn(world, execPath, running);
+    expect(again.out).not.toContain("Facta will use");
+  });
+
+  it("follows a moved Node when the installed version has none of its own", async () => {
+    const world = await makeWorld();
+    await initOn(world, await fakeNode(world, "node-a"), { shared: true });
+    const moved = await fakeNode(world, "node-b");
+    const run = await initOn(world, moved);
+    expect(run.code).toBe(0);
+    expect(run.out).toMatch(/^→ launchers /m);
+    expect(await registered(world)).toContain(moved);
+    expect(existsSync(ownNode(world))).toBe(false);
+  });
+
+  it("brings the running Node with a new version and leaves the previous one its own", async () => {
+    const world = await makeWorld();
+    await initOn(world, await fakeNode(world, "node-a"));
+    const manifest = join(world.root, "pkg", "node_modules", "@qvan-studio", "facta", "package.json");
+    await writeFile(manifest, JSON.stringify({ name: "@qvan-studio/facta", version: "9.0.0", dependencies: { a: "1" } }));
+    const newer = { ...world, ctx: { ...world.ctx, version: "9.0.0" } };
+    expect((await initOn(newer, await fakeNode(world, "node-b"))).code).toBe(0);
+    const layout = installLayout(world.ctx.paths.home);
+    expect(await readFile(nodeIn(layout.versionDir("9.0.0")), "utf8")).toBe("node-b");
+    expect(await readFile(nodeIn(layout.versionDir(FACTA_VERSION)), "utf8")).toBe("node-a");
+    expect(await readFile(ownNode(world), "utf8")).toBe("node-b");
+  });
+
+  it("exits 1 and leaves the agents alone when the copy does not start", async () => {
+    const world = await makeWorld();
+    await writeFile(settingsOf(world), '{"model":"opus"}');
+    await writeFile(codexOf(world), "# mine\n");
+    const agents = () => Promise.all([settingsOf(world), codexOf(world)].map((file) => readFile(file, "utf8")));
+    const before = await agents();
+    world.fake.nodeCheck = { code: 134, stdout: "", stderr: "dyld: Library not loaded" };
+    const run = await initOn(world, await fakeNode(world, "node-a"));
+    expect(run.code).toBe(1);
+    expect(run.err).toContain("Facta's copy of Node did not start: dyld: Library not loaded");
+    expect(run.err).toContain("--system-node");
+    expect(await readdir(installLayout(world.ctx.paths.home).versionsDir)).toEqual([]);
+    expect(await agents()).toEqual(before);
+    expect(world.claudeCalls.filter((args) => args[0] === "mcp")).toEqual([]);
   });
 });
 

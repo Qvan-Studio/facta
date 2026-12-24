@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { INSTALL_JSON_FILE } from "../../home/install-paths.ts";
+import { INSTALL_JSON_FILE, nodeIn } from "../../home/install-paths.ts";
 import { writeFileAtomic } from "../../home/secure-fs.ts";
 import { isComplete, readInstallJson, writeLauncher } from "../install/copy-version.ts";
 import { renderLauncher, type Launcher } from "../install/launchers.ts";
@@ -12,8 +12,11 @@ import type { InitContext, InitStep, StepPlan } from "./contract.ts";
  * moved to another Node. A new version gets both from the `version` step.
  */
 
-const launcherOf = ({ platform, nodePath, paths, userHome }: InitContext): Launcher =>
-  renderLauncher({ platform, nodePath, factaHome: paths.home, userProfile: userHome });
+/** The launcher `init` writes; the `version` step renders a new version's with this too. */
+export function launcherOf({ platform, nodePath, paths, userHome }: InitContext): Launcher {
+  const ownNode = nodePath === nodeIn(installLayout(paths.home).current, platform);
+  return renderLauncher({ platform, nodePath, factaHome: paths.home, userProfile: userHome, ownNode });
+}
 
 const readText = (path: string): Promise<string | null> => readFile(path, "utf8").catch(() => null);
 

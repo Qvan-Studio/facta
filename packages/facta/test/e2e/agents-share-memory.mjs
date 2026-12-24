@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { findOnPath } from "./env.mjs";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { factaNode } from "./assert-install.mjs";
 import { daemonPid, installedPackage, shutdownDaemon, waitForIndexing } from "./daemon-control.mjs";
 
 /*
  * A memory saved through Claude Code's registration is recalled through Codex's and shows up in the
- * SessionStart hook, with every Facta process behind netguard.cjs. Run it from a directory that has
+ * SessionStart hook, with every Facta process behind netguard.cjs. The agents' servers and the hook
+ * get a PATH with no Node on it: only this driver runs on the job's Node. Run it from a directory that has
  * @modelcontextprotocol/client, with NODE_OPTIONS preloading the guard:
  *
  *   node agents-share-memory.mjs --home <home `facta init` set up>
@@ -25,8 +28,17 @@ const home = resolve(parseArgs({ options: { home: { type: "string" } } }).values
 const repo = join(home, "work", "widgets");
 const log = process.env.NETGUARD_LOG;
 
+/** An empty directory as the whole PATH: what a user has once their own Node is gone. */
+const noNode = join(home, "no-node");
+mkdirSync(noNode, { recursive: true });
+
 /** What the SDK and the hook pass on; the SDK alone would leave the guard's two out. */
-const env = Object.fromEntries(["HOME", "USERPROFILE", "PATH", "NODE_OPTIONS", "NETGUARD_LOG"].map((name) => [name, process.env[name] ?? ""]));
+const env = {
+  ...Object.fromEntries(["HOME", "USERPROFILE", "NODE_OPTIONS", "NETGUARD_LOG"].map((name) => [name, process.env[name] ?? ""])),
+  PATH: noNode,
+};
+/** This process's environment without its PATH, which Windows may spell `Path`. */
+const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== "PATH"));
 
 const readText = (path) => {
   try {
@@ -85,7 +97,7 @@ function sessionStart() {
   const hook = handlers.find((handler) => handler.args?.includes("session-start"));
   assert.ok(hook, "settings.json has no SessionStart handler of Facta's");
   const input = { session_id: "e2e-session", transcript_path: join(home, "transcript.jsonl"), cwd: repo, hook_event_name: "SessionStart", source: "startup" };
-  const child = spawn(hook.command, hook.args, { cwd: repo, env: { ...process.env, ...env, FACTA_HOOK_DEBUG: "1" }, stdio: ["pipe", "pipe", "inherit"], timeout: HOOK_TIMEOUT_MS });
+  const child = spawn(hook.command, hook.args, { cwd: repo, env: { ...inherited, ...env, FACTA_HOOK_DEBUG: "1" }, stdio: ["pipe", "pipe", "inherit"], timeout: HOOK_TIMEOUT_MS });
   let stdout = "";
   child.stdout.setEncoding("utf8").on("data", (chunk) => void (stdout += chunk));
   child.stdin.end(JSON.stringify(input));
@@ -103,6 +115,8 @@ async function timed(label, work) {
 }
 
 async function share() {
+  assert.equal(findOnPath("node", env), null, "the agents' PATH still has a Node");
+  for (const server of [claudeServer(), await codexServer()]) assert.equal(server.command, factaNode(home));
   const saved = await timed("remember through Claude Code's server", () => callTool(claudeServer(), "remember", { text: TEXT }));
   assert.match(saved.text, /acme\/widgets/, "the memory was not saved in the repository's scope");
   const daemon = await daemonPid(home);
