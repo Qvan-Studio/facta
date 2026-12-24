@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { checkModelFiles, ensureModel } from "../adapters/embedder-onnx/model-files.ts";
 import { readDaemonInfo } from "../home/daemon-info.ts";
 import { factaPaths, type FactaPaths } from "../home/paths.ts";
+import { DaemonHandshakeTimeoutError } from "../ipc/client.ts";
 import { FACTA_VERSION } from "../ipc/version.ts";
 import { openDaemon, within } from "./daemon-probe.ts";
 import { exec } from "./exec.ts";
@@ -24,12 +25,15 @@ function daemonAccess(paths: FactaPaths): InitContext["daemon"] {
         const client = await openDaemon(paths);
         client?.close();
         return client?.daemonVersion ?? null;
-      } catch {
-        throw new DaemonRefusedError((await readDaemonInfo(paths))?.pid ?? null);
+      } catch (error) {
+        const info = await readDaemonInfo(paths);
+        // Busy, not refusing: daemon.json says which version it is, and `shutdown` waits longer.
+        if (error instanceof DaemonHandshakeTimeoutError && info !== null) return info.daemonVersion;
+        throw new DaemonRefusedError(info?.pid ?? null);
       }
     },
     async shutdown() {
-      const client = await openDaemon(paths);
+      const client = await openDaemon(paths, SHUTDOWN_WAIT_MS);
       if (client === null) return;
       try {
         await within(client.call("daemon.shutdown", {}), SHUTDOWN_WAIT_MS);

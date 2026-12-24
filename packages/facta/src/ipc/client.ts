@@ -46,6 +46,9 @@ export class DaemonConnectionClosedError extends DaemonConnectionError {
   }
 }
 
+/** The server accepted the connection but did not finish the handshake in time: it may be busy. */
+export class DaemonHandshakeTimeoutError extends DaemonConnectionError {}
+
 /** The daemon answered, but not in the shape this version expects: it is another version. */
 export class DaemonResultError extends DaemonConnectionError {
   constructor(method: string) {
@@ -204,7 +207,7 @@ export async function connectDaemon(options: ConnectOptions): Promise<DaemonClie
   const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new DaemonConnectionError(`The Facta daemon did not complete the handshake within ${timeoutMs} ms`)), timeoutMs);
+    timer = setTimeout(() => reject(new DaemonHandshakeTimeoutError(`The Facta daemon did not complete the handshake within ${timeoutMs} ms`)), timeoutMs);
   });
   let daemonVersion: string;
   try {

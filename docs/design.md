@@ -259,6 +259,8 @@ however many agent tools are open.
   - Upgrades (`facta upgrade`, or `init` from a newer version) install the new version, switch
     `current`, and restart the daemon through the service manager (`launchctl kickstart`,
     `systemctl --user restart`, `schtasks`). Nothing spawns a competing daemon.
+  - `init` asks a daemon of another version to stop, also when it is slow to answer, and never
+    kills it.
   - If no service is installed or it is down, the shim starts the daemon itself under a lock file
     and waits up to 5 seconds, then fails with a clear message. The daemon must outlive the shim:
     on macOS and Linux it gets its own session; on Windows, where agent tools end the shim's whole
