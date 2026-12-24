@@ -183,11 +183,27 @@ describe("facta MCP server (in process, real daemon)", () => {
     expect(gone.versions.every((v) => v.text === null)).toBe(true);
   });
 
-  it("returns the daemon's message as an isError result for a memory that does not exist", async () => {
+  const UNKNOWN_ID = "00000000-0000-7000-8000-000000000000";
+
+  it.each([
+    ["forget", { id: UNKNOWN_ID }],
+    ["update", { id: UNKNOWN_ID, text: "Release notes live in the wiki" }],
+    ["pin", { id: UNKNOWN_ID }],
+    ["history", { id: UNKNOWN_ID }],
+  ])("%s returns the daemon's not-found message as an isError result", async (name, args) => {
+    const h = await start(plain);
+    const reply = await call(h, name, args);
+    expect(reply.isError).toBe(true);
+    expect(textOf(reply)).toContain(`No live memory with id ${UNKNOWN_ID}`);
+    expect(textOf(reply)).not.toContain("daemon.log");
+  });
+
+  it("returns an isError result, not the not-found message, for a malformed id", async () => {
     const h = await start(plain);
     const reply = await call(h, "forget", { id: "00000000-0000-4000-8000-000000000000" });
     expect(reply.isError).toBe(true);
     expect(textOf(reply).length).toBeGreaterThan(0);
+    expect(textOf(reply)).not.toContain("No live memory");
     expect(textOf(reply)).not.toContain("daemon.log");
   });
 
