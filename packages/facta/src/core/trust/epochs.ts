@@ -1,3 +1,4 @@
+import { decodeHlc, isAheadOfLocal } from "../hlc.ts";
 import { sortByOrderKey, type OrderKeyed } from "../op/order.ts";
 import type { Op } from "../op/types.ts";
 import type { TrustState } from "../trust.ts";
@@ -45,6 +46,19 @@ export function keyEpochViews(ops: readonly Op[], trust: TrustState): KeyEpochVi
 export function needsRekey(epochId: string, views: readonly KeyEpochView[], trust: TrustState): boolean {
   const allowed = new Set([...trust.trusted, trust.recoveryKey]);
   return views.find((view) => view.epochId === epochId)?.holders.some((holder) => !allowed.has(holder)) ?? false;
+}
+
+/**
+ * An accepted KeyEpoch is dated beyond the drift cap. This device's clock never takes such a stamp,
+ * so an epoch made now would not be the last one introduced and the next intake would leave it.
+ * `leaving`: authors being removed, whose epochs the removal stamped now will ignore.
+ */
+export function epochDatedAhead(
+  views: readonly KeyEpochView[],
+  wallMs: number,
+  leaving: readonly string[] = [],
+): boolean {
+  return views.some((view) => !leaving.includes(view.deviceId) && isAheadOfLocal(decodeHlc(view.hlc), wallMs));
 }
 
 /**

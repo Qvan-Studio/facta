@@ -1,8 +1,9 @@
 import type { Clock, RecoverySession } from "../core/ports/index.ts";
 import type { Op, Structure } from "../core/op/types.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
+import { epochDatedAhead, keyEpochViews } from "../core/trust/epochs.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
-import { DeviceCommandError } from "./device-errors.ts";
+import { DATED_AHEAD, DeviceCommandError } from "./device-errors.ts";
 import { whyNotSent } from "./device-remove.ts";
 import { applySealed, sealWith } from "./sealed-trust-op.ts";
 import { createSyncService, type SyncService } from "./sync/index.ts";
@@ -43,6 +44,8 @@ async function commitRotation(deps: EpochOpDeps, genesisKey: string, session: Re
   const keys = session.publicKeys;
   const ops = await store.ops.groupOps();
   const clock: Clock = (await clockBeforeUnsent(deps)) ?? deps.clock;
+  const { trust } = reduceGroup(ops, genesisKey);
+  if (epochDatedAhead(keyEpochViews(ops, trust), deps.clock.wallMs())) throw new DeviceCommandError(DATED_AHEAD);
   const epochId = await crypto.createEpoch();
   const build = (structure: Structure): Promise<Op> => buildTrustOp({ ...deps, clock }, structure);
 

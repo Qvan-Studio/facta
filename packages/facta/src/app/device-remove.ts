@@ -1,10 +1,11 @@
 import type { KeyEpochStructure, Op } from "../core/op/types.ts";
 import { TransportError, type Clock } from "../core/ports/index.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
+import { epochDatedAhead, keyEpochViews } from "../core/trust/epochs.ts";
 import { epochsToRewrap } from "../core/trust/recovery.ts";
 import type { TrustState } from "../core/trust.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
-import { CURRENT_DEVICE, DeviceCommandError } from "./device-errors.ts";
+import { CURRENT_DEVICE, DATED_AHEAD, DeviceCommandError } from "./device-errors.ts";
 import type { SyncService } from "./sync/index.ts";
 import { DeviceRefusedError } from "./sync/refused.ts";
 import { applySealed, sealWith } from "./sealed-trust-op.ts";
@@ -94,6 +95,9 @@ async function commitRemoval(deps: DeviceRemoveDeps, deviceIds: readonly string[
   const stamp = fresh ? await clockBeforeUnsent(deps) : null;
   const clock = stamp ?? deps.clock;
   const after = await removals(deps, clock, group, deviceIds);
+  if (epochDatedAhead(keyEpochViews(group.ops, group.trust), deps.clock.wallMs(), deviceIds)) {
+    throw new DeviceCommandError(DATED_AHEAD);
+  }
   const epochId = await deps.crypto.createEpoch();
   const epochs: Op[] = [];
   for (const structure of epochStructures(deps, group, after, epochId)) {

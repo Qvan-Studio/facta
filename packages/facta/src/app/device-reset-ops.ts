@@ -5,11 +5,12 @@ import type { DeviceResetSession } from "../core/ports/crypto.ts";
 import type { Envelope } from "../core/ports/index.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
 import { deviceDirectory, type DeviceEntry } from "../core/trust/directory.ts";
+import { epochDatedAhead, keyEpochViews } from "../core/trust/epochs.ts";
 import { epochsToRewrap } from "../core/trust/recovery.ts";
 import type { TrustState } from "../core/trust.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
 import { buildOp } from "./build-op.ts";
-import { DeviceCommandError } from "./device-errors.ts";
+import { DATED_AHEAD, DeviceCommandError } from "./device-errors.ts";
 import { applySealed, sealWith } from "./sealed-trust-op.ts";
 import { stampingFrom } from "./stamp-clock.ts";
 import type { SyncParts } from "./sync-parts.ts";
@@ -67,6 +68,12 @@ async function nextStamp({ store, clock }: Parts, deviceId: string): Promise<Hlc
   return seed.wallMs >= wallMs ? { wallMs: seed.wallMs, counter: seed.counter + 1 } : { wallMs, counter: 0 };
 }
 
+function requireEpochsBehind({ clock }: Parts, group: Group, oldDeviceId: string): void {
+  if (epochDatedAhead(keyEpochViews(group.ops, group.trust), clock.wallMs(), [oldDeviceId])) {
+    throw new DeviceCommandError(DATED_AHEAD);
+  }
+}
+
 /** Throws unless a DeviceAdd and a DeviceRemove made now would swap the old id for the new one. */
 export async function requireSwappable(parts: Parts, session: DeviceResetSession, time: (ms: number) => string): Promise<void> {
   const group = await readGroup(parts);
@@ -77,7 +84,9 @@ export async function requireSwappable(parts: Parts, session: DeviceResetSession
   const remove = buildOp(as, { type: "device-remove/v1", key: oldDeviceId }, null);
   const after = reduceGroup([...group.ops, add, remove], group.genesisKey).trust;
   const wanted = [...group.trust.trusted.filter((id) => id !== oldDeviceId), next.deviceId].sort();
-  if (after.recoveryKey === group.trust.recoveryKey && after.trusted.join() === wanted.join()) return;
+  if (after.recoveryKey === group.trust.recoveryKey && after.trusted.join() === wanted.join()) {
+    return requireEpochsBehind(parts, group, oldDeviceId);
+  }
   throw new DeviceCommandError(
     "This device was added to the group with a clock that was ahead, so it cannot be reset before " +
       `${time(addedUntil(group, oldDeviceId))}. Nothing was changed.`,
@@ -154,6 +163,7 @@ export async function commitSwap(parts: Parts, session: DeviceResetSession): Pro
       op.signerKey === oldDeviceId,
   );
   if (stored !== undefined) return stored.opId;
+  requireEpochsBehind(parts, group, oldDeviceId);
   const epochId = await parts.crypto.createEpoch();
   const { add, remove, epochs } = await build(parts, group, session, epochId);
   await parts.store.transact((tx) => {

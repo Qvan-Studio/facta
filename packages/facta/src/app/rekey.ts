@@ -1,7 +1,7 @@
 import { trustFieldsFor } from "../core/op/header.ts";
 import type { KeyEpochStructure, Op } from "../core/op/types.ts";
 import { ClockAheadError, type Clock } from "../core/ports/index.ts";
-import { needsRekey } from "../core/trust/epochs.ts";
+import { epochDatedAhead, needsRekey } from "../core/trust/epochs.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
 import { WritesBlockedError } from "./errors.ts";
 import { replayKeyEpochs, type KeyEpochDeps, type KeyEpochReplay } from "./key-epochs.ts";
@@ -63,6 +63,11 @@ export async function rekeyIfNeeded(deps: RekeyDeps): Promise<readonly string[]>
   const idle = (await store.sync.outboxCount(deps.localDeviceId)) === 0;
   const wraps = idle ? missingWraps(deps, ops, deps.localDeviceId) : [];
   if (dirty === null && wraps.length === 0) return [];
+  // Asked before an epoch key is made: skipped every cycle, they would pile up in the key file.
+  if (epochDatedAhead(replayed.views, deps.clock.wallMs())) {
+    deps.log({ event: "rekey-skipped", why: "clock-ahead" });
+    return [];
+  }
   const epochId = dirty === null ? null : await crypto.createEpoch();
   const introduced = epochId === null ? [] : [keyEpochStructure(deps, ops, epochId)];
   const structures = [...introduced, ...wraps];
