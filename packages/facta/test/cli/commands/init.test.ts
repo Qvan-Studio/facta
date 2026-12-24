@@ -626,10 +626,12 @@ describe("facta init and the service", () => {
     expect(run.out).toContain("Switched current back to 0.1.0");
     expect(await readlink(installLayout(world.ctx.paths.home).current)).toContain(FACTA_VERSION);
     expect(world.fake.daemonVersion).toBe(FACTA_VERSION);
+    const inFile = (path: string): string => JSON.stringify(path).slice(1, -1); // Windows paths are escaped
     const settings = await readFile(settingsOf(world), "utf8");
-    expect(settings).toContain(world.ctx.nodePath);
-    expect(settings).not.toContain(nodePath);
-    expect(await readFile(codexOf(world), "utf8")).not.toContain(nodePath);
+    expect(settings).toContain(inFile(world.ctx.nodePath));
+    expect(settings).not.toContain(inFile(nodePath));
+    const codex = parse(await readFile(codexOf(world), "utf8")) as { mcp_servers: { facta: { command: string } } };
+    expect(codex.mcp_servers.facta.command).toBe(world.ctx.nodePath);
     const state = JSON.parse(await readFile(join(world.userHome, ".claude.json"), "utf8")) as { mcpServers: { facta: { command: string } } };
     expect(state.mcpServers.facta.command).toBe(world.ctx.nodePath);
   });

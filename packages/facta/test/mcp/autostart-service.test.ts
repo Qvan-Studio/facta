@@ -89,6 +89,7 @@ describe("ensureDaemon with a service", () => {
   // answers from that alone. A real service of the developer's lives under the real HOME, unread here.
   it.runIf(process.platform !== "win32")("finds no service for a home without a definition", async () => {
     vi.stubEnv("HOME", home);
+    vi.stubEnv("XDG_CONFIG_HOME", ""); // set on some machines: systemd's units would be looked for there
     const manager = createServiceFor(paths);
     expect(manager?.definitionPath().startsWith(home)).toBe(true);
     expect(await manager?.state()).toBe("not-installed");

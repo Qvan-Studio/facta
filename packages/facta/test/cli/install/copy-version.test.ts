@@ -219,7 +219,7 @@ describe("installVersion", () => {
   });
 
   it.each([
-    ["win32", "EPERM", 6],
+    ["win32", "EPERM", 16],
     ["win32", "ENOSPC", 1],
     ["linux", "EPERM", 1],
   ] as const)("on %s gives up on %s after %i attempts", async (platform, code, attempts) => {
@@ -231,6 +231,18 @@ describe("installVersion", () => {
     };
     await expect(installVersion(options, { platform, rename, sleep: () => Promise.resolve() })).rejects.toThrow(code);
     expect(calls).toBe(attempts);
+  });
+
+  it("gives a virus scanner more than ten seconds on Windows", async () => {
+    const { options } = await fixture();
+    let waited = 0;
+    const sleep = (ms: number): Promise<void> => {
+      waited += ms;
+      return Promise.resolve();
+    };
+    const rename = (): Promise<void> => Promise.reject(codedError("EPERM"));
+    await expect(installVersion(options, { platform: "win32", rename, sleep })).rejects.toThrow("EPERM");
+    expect(waited).toBeGreaterThan(10_000);
   });
 
   it("does not remove a version another init published while this one was copying", async () => {

@@ -9,6 +9,7 @@ import { exec, type Exec, type ExecResult } from "../exec.ts";
 import type { InstallLayout } from "./layout.ts";
 import type { Launcher } from "./launchers.ts";
 import type { PackageSource } from "./package-source.ts";
+import { renameWhenFree } from "./rename-busy.ts";
 
 export { readInstallJson, type InstallJson } from "../../home/installed-home.ts";
 
@@ -45,10 +46,6 @@ const REAL_DEPS: InstallDeps = {
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
 };
 
-/** Virus scanners hold freshly written files open on Windows for a moment. */
-const BUSY_CODES: ReadonlySet<string> = new Set(["EPERM", "EBUSY", "EACCES"]);
-const RENAME_ATTEMPTS = 6;
-const RENAME_WAIT_MS = 100;
 const NODE_CHECK_TIMEOUT_MS = 10_000;
 
 /** True when `dir` holds a finished version. */
@@ -140,19 +137,6 @@ async function fillVersion(dir: string, options: InstallVersionOptions, deps: In
   await writeFile(join(dir, COMPLETE_FILE), "");
 }
 
-async function publish(temp: string, final: string, deps: InstallDeps): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await deps.rename(temp, final);
-      return;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code ?? "";
-      if (deps.platform !== "win32" || !BUSY_CODES.has(code) || attempt === RENAME_ATTEMPTS) throw error;
-      await deps.sleep(RENAME_WAIT_MS * attempt);
-    }
-  }
-}
-
 /** Installs the source as `versions/<v>`; a complete version already there is left as it is. */
 export async function installVersion(options: InstallVersionOptions, overrides: Partial<InstallDeps> = {}): Promise<void> {
   const deps = { ...REAL_DEPS, ...overrides };
@@ -166,7 +150,7 @@ export async function installVersion(options: InstallVersionOptions, overrides: 
     // Another init may have published it while this one was copying: that one must not be removed.
     if (await isComplete(final)) return;
     await rm(final, { recursive: true, force: true });
-    await publish(temp, final, deps);
+    await renameWhenFree(temp, final, deps);
   } catch (error) {
     // Another init may have published the same version while this one was copying.
     if (!(await isComplete(final))) throw error;
