@@ -153,4 +153,26 @@ describe("pushing trust ops", () => {
     await b.sync.pull();
     for (const opId of ids) expect(await b.store.ops.header(opId)).not.toBeNull();
   });
+
+  it("drops a re-wrap a full group refuses, so what is behind it still leaves", async () => {
+    const { a, b } = await three();
+    const epochId = a.crypto.currentEpochId() as string;
+    const wrapped = a.crypto.wrapKey(epochId, b.crypto.device().kemPublicKey);
+    const rewrap = await commit(a, { type: "key-epoch/v1", epochId, wrappedKeys: [{ recipient: b.deviceId, wrapped }] });
+    const id = await write(a, "Written behind the re-wrap");
+    const full: Transport = {
+      ...a.transport,
+      pushHeaders: async (headers) => {
+        if (headers.some((h) => h.opId === rewrap.opId)) throw new TransportError("over-quota", "made up refusal");
+        return a.transport.pushHeaders(headers);
+      },
+    };
+
+    expect(await a.restart(full).push()).toEqual({ pushed: 1, conflicts: 0 });
+
+    expect(await a.store.ops.header(rewrap.opId)).toBeNull();
+    expect((await a.store.ops.header(id))?.opId).toBe(id);
+    expect(await a.store.sync.outboxCount(a.deviceId)).toBe(0);
+    expect(await a.store.sync.rejected(5)).toEqual([]);
+  });
 });

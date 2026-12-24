@@ -17,6 +17,8 @@ const PUSH_ONLY: ReadonlySet<TransportErrorKind> = new Set([
   "over-quota",
   "payload-too-large",
   "out-of-order",
+  // A trust op the relay refuses may be what the pull explains: this device's own removal.
+  "forbidden",
   "hash-mismatch",
   "conflict",
 ]);

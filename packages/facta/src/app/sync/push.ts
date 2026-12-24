@@ -1,9 +1,10 @@
-import { trustFieldsFor, type OpHeader } from "../../core/op/header.ts";
+import { trustFieldsFor } from "../../core/op/header.ts";
 import { isMemoryOp, type OpType } from "../../core/op/types.ts";
 import { TransportError, type BodyPart, type OutboxEntry, type PushResult } from "../../core/ports/index.ts";
 import { absorbKeyEpochs } from "../key-epochs.ts";
 import { NEVER_UPLOADED } from "../retention.ts";
 import { isTrust, nextUnit } from "./push-cut.ts";
+import { settleRefusal, type Settled } from "./push-refused.ts";
 import { sealOp } from "./seal.ts";
 import type { PushSummary, SyncDeps } from "./types.ts";
 
@@ -38,41 +39,19 @@ async function sealAll(deps: SyncDeps, entries: readonly OutboxEntry[]): Promise
   return sealed;
 }
 
-/**
- * A header the relay has another version of is a bug, and one it refuses from a key this device no
- * longer signs with stays refused: recorded, never retried.
- */
-async function recordConflict(deps: SyncDeps, opId: string): Promise<void> {
-  const at = deps.clock.wallMs();
-  await deps.store.transact((tx) => {
-    tx.sync.setPushState([opId], "conflict");
-    tx.sync.recordRejected({ opId, deviceId: deps.localDeviceId, why: "conflict", at });
-  });
-  deps.log({ event: "push-conflict", opId });
-}
+type Stored = { readonly ids: ReadonlySet<string> } | NonNullable<Settled>;
 
-/** The header the relay refused for good, if that is what this failure says. */
-function refusedForGood(deps: SyncDeps, headers: readonly OpHeader[], error: unknown): OpHeader | undefined {
-  if (!(error instanceof TransportError)) return undefined;
-  if (error.kind !== "conflict" && error.kind !== "forbidden") return undefined;
-  const refused = headers.find((h) => h.opId === error.opId);
-  // `forbidden` for an op this device signed says something about the device, not about the op.
-  const foreign = refused?.signerKey !== undefined && refused.signerKey !== deps.localDeviceId;
-  return error.kind === "conflict" || foreign ? refused : undefined;
-}
-
-/** The ids the relay now has, or null after a conflict. */
-async function pushHeaderBatch(deps: SyncDeps, headers: readonly OpHeader[]): Promise<ReadonlySet<string> | null> {
+/** The ids the relay now has, or what was done about its refusal. */
+async function pushHeaderBatch(deps: SyncDeps, request: readonly Sealed[]): Promise<Stored> {
   let result: PushResult;
   try {
-    result = await deps.transport.pushHeaders(headers);
+    result = await deps.transport.pushHeaders(request.map((entry) => entry.envelope.header));
   } catch (error) {
-    const refused = refusedForGood(deps, headers, error);
-    if (refused === undefined) throw error;
-    await recordConflict(deps, refused.opId);
-    return null;
+    const settled = await settleRefusal(deps, request, error);
+    if (settled === null) throw error;
+    return settled;
   }
-  return new Set([...result.accepted, ...result.duplicate]);
+  return { ids: new Set([...result.accepted, ...result.duplicate]) };
 }
 
 /** "gone": another device deleted the content already. "lost": the relay no longer has the header. */
@@ -157,25 +136,28 @@ interface Batch extends PushSummary {
   readonly more: boolean;
 }
 
-/** Pushes the headers not on the relay yet; the ids it has now, or null after a conflict. */
-async function pushUnsent(deps: SyncDeps, entries: readonly Sealed[]): Promise<ReadonlySet<string> | null> {
+/** Pushes the headers not on the relay yet; the ids it has now, or what was done about a refusal. */
+async function pushUnsent(deps: SyncDeps, entries: readonly Sealed[]): Promise<Stored> {
   const onRelay = new Set(entries.filter((e) => e.state === "headers-pushed").map((e) => e.opId));
-  const unsent = entries.filter((e) => e.state === "sealed").map((e) => e.envelope.header);
-  if (unsent.length === 0) return onRelay;
+  const unsent = entries.filter((e) => e.state === "sealed");
+  if (unsent.length === 0) return { ids: onRelay };
   const stored = await pushHeaderBatch(deps, unsent);
-  if (stored === null) return null;
-  const ids = unsent.map((h) => h.opId).filter((id) => stored.has(id));
+  if (!("ids" in stored)) return stored;
+  const ids = unsent.map((entry) => entry.opId).filter((id) => stored.ids.has(id));
   await deps.store.transact((tx) => tx.sync.setPushState(ids, "headers-pushed"));
-  return new Set([...onRelay, ...ids]);
+  return { ids: new Set([...onRelay, ...ids]) };
 }
 
 async function pushBatch(deps: SyncDeps): Promise<Batch> {
   const outbox = await deps.store.sync.outbox(deps.localDeviceId, 2 * BATCH);
   const unit = nextUnit(outbox, BATCH);
   const entries = await sealAll(deps, unit);
-  const onRelay = await pushUnsent(deps, entries);
-  if (onRelay === null) return { pushed: 0, conflicts: 1, more: false };
-  const { pushed, lost } = await upload(deps, entries.filter((e) => onRelay.has(e.opId)));
+  const stored = await pushUnsent(deps, entries);
+  if (!("ids" in stored)) {
+    const dropped = stored.kind === "dropped";
+    return { pushed: 0, conflicts: dropped ? stored.rejected : 1, more: dropped };
+  }
+  const { pushed, lost } = await upload(deps, entries.filter((e) => stored.ids.has(e.opId)));
   const left = unit.length < outbox.length || outbox.length === 2 * BATCH;
   return { pushed, conflicts: 0, more: !lost && pushed > 0 && left };
 }
@@ -185,7 +167,13 @@ const isUrgent = (entry: OutboxEntry): boolean => REMOVALS.has(entry.op.structur
 
 /** False when an upload has to be tried again, which ends the removals. */
 async function uploadRemovals(deps: SyncDeps, sealed: readonly Sealed[], onRelay: ReadonlySet<string>): Promise<boolean> {
-  return !(await upload(deps, sealed.filter((e) => isUrgent(e) && onRelay.has(e.opId)))).lost;
+  try {
+    return !(await upload(deps, sealed.filter((e) => isUrgent(e) && onRelay.has(e.opId)))).lost;
+  } catch (error) {
+    // Their headers are on the relay, so the order holds: what comes behind may still go.
+    if (!isOverQuota(error)) throw error;
+    return true;
+  }
 }
 
 /** The headers of one unit in one request; ordinary ones go one at a time once the relay refuses that. */
@@ -194,13 +182,13 @@ async function pushRemovalUnit(deps: SyncDeps, sealed: readonly Sealed[]): Promi
     if (!isOverQuota(error)) throw error;
     return null;
   });
-  if (together !== null) return uploadRemovals(deps, sealed, together);
+  if (together !== null) return "ids" in together && uploadRemovals(deps, sealed, together.ids);
   const [first] = sealed;
   // A unit of trust ops is never split: its refusal is final.
   if (first !== undefined && isTrust(first)) return false;
   for (const entry of sealed) {
-    const onRelay = await pushUnsent(deps, [entry]);
-    if (onRelay !== null && !(await uploadRemovals(deps, [entry], onRelay))) return false;
+    const stored = await pushUnsent(deps, [entry]);
+    if ("ids" in stored && !(await uploadRemovals(deps, [entry], stored.ids))) return false;
   }
   return true;
 }
@@ -273,9 +261,11 @@ export async function push(deps: SyncDeps): Promise<PushSummary> {
   // A crash between committing a KeyEpoch and taking it up must not seal under the old epoch.
   await absorbKeyEpochs(deps);
   let pushed = 0;
+  let conflicts = 0;
   for (;;) {
     const batch = await pushBatchOrRemovals(deps);
     pushed += batch.pushed;
-    if (!batch.more) return { pushed, conflicts: batch.conflicts };
+    conflicts += batch.conflicts;
+    if (!batch.more) return { pushed, conflicts };
   }
 }

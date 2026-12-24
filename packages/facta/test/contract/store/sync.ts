@@ -20,7 +20,7 @@ export function syncStoreContract(makeStore: MakeStore): void {
       expect(await store.sync.envelope(remember().opId)).toBeUndefined();
     });
 
-    it("discards group ops that were never pushed, and nothing else", async () => {
+    it("discards group ops the relay does not have, and nothing else", async () => {
       const store = await open();
       const [gone, kept] = [deviceRemove(OTHER, { at: hlcAt(1000) }), deviceRemove(ME, { at: hlcAt(2000) })];
       await apply(store, gone, kept);
@@ -30,7 +30,21 @@ export function syncStoreContract(makeStore: MakeStore): void {
       expect(await outboxIds(store)).toEqual([kept.opId]);
     });
 
-    it.each(["sealed", "headers-pushed", "complete", "conflict"] as const)(
+    it("discards a sealed op with its envelope and push state", async () => {
+      const store = await open();
+      const op = deviceRemove(OTHER, { at: hlcAt(1000) });
+      await apply(store, op);
+      await store.transact((tx) => {
+        tx.sync.saveEnvelope(op.opId, envelopeOf(op));
+        tx.sync.setPushState([op.opId], "sealed");
+      });
+      await store.transact((tx) => tx.ops.discardUnpushed([op.opId]));
+      expect(await store.ops.header(op.opId)).toBeNull();
+      expect(await store.sync.envelope(op.opId)).toBeUndefined();
+      expect(await outboxIds(store)).toEqual([]);
+    });
+
+    it.each(["headers-pushed", "complete", "conflict"] as const)(
       "refuses to discard an op that is %s, and discards none of the call",
       async (state) => {
         const store = await open();
