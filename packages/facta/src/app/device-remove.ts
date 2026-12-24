@@ -4,7 +4,7 @@ import { reduceGroup } from "../core/reduce/reduce-group.ts";
 import { epochsDropped } from "../core/trust/recovery.ts";
 import type { TrustState } from "../core/trust.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
-import { DeviceCommandError } from "./device-errors.ts";
+import { CURRENT_DEVICE, DeviceCommandError } from "./device-errors.ts";
 import type { SyncService } from "./sync/index.ts";
 import { DeviceRefusedError } from "./sync/refused.ts";
 import { clockBeforeUnsent } from "./trust-stamp.ts";
@@ -27,7 +27,6 @@ export interface Removal {
   readonly notSent: string | null;
 }
 
-const CURRENT = 'This is the current device. Use "facta device reset" to give it a new identity.';
 const NO_GROUP = "This device has no sync group on a relay yet.";
 const NOT_MEMBER = "This device is not in the sync group any more.";
 const NOT_TRUSTED = "That device is not in the group any more.";
@@ -56,7 +55,7 @@ interface Group {
 async function checked(deps: DeviceRemoveDeps, deviceIds: readonly string[]): Promise<Group> {
   const group = deps.crypto.group();
   if (group === null || deps.crypto.pendingBootstrap() !== null) throw new DeviceCommandError(NO_GROUP);
-  if (deviceIds.includes(deps.deviceId)) throw new DeviceCommandError(CURRENT);
+  if (deviceIds.includes(deps.deviceId)) throw new DeviceCommandError(CURRENT_DEVICE);
   const genesisKey = group.recovery.signPublicKey;
   const ops = await deps.store.ops.groupOps();
   const { trust } = reduceGroup(ops, genesisKey);

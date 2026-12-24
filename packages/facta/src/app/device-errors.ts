@@ -6,3 +6,5 @@ export class DeviceCommandError extends Error {
     this.name = "DeviceCommandError";
   }
 }
+
+export const CURRENT_DEVICE = 'This is the current device. Use "facta device reset" to give it a new identity.';

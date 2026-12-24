@@ -4,6 +4,7 @@ const path = require("node:path");
 const COMPOSITION_ROOTS = [
   "^packages/facta/src/daemon/wire\\.ts$",
   "^packages/facta/src/cli/wire\\.ts$",
+  "^packages/facta/src/cli/device-wire\\.ts$", // the device commands' root; only it imports cli/wire.ts
   "^packages/facta/src/eval/wire\\.ts$", // eval and bench composition root; never imported by the daemon or CLI
 ];
 
@@ -255,7 +256,7 @@ module.exports = {
       from: { path: "^packages/facta/src/cli/(init-steps|install|agents)/" },
       to: {
         pathNot: [
-          "^packages/facta/src/cli/(?!commands/|wire\\.ts$)",
+          "^packages/facta/src/cli/(?!commands/|(device-)?wire\\.ts$)",
           "^packages/facta/src/home/",
           "^packages/facta/src/hook/settings-template\\.ts$",
           ZOD,
@@ -272,7 +273,7 @@ module.exports = {
       from: { path: "^packages/facta/src/cli/service/" },
       to: {
         pathNot: [
-          "^packages/facta/src/cli/(?!commands/|wire\\.ts$)",
+          "^packages/facta/src/cli/(?!commands/|(device-)?wire\\.ts$)",
           "^packages/facta/src/home/",
           "^packages/facta/src/ipc/client\\.ts$",
         ],
@@ -282,16 +283,20 @@ module.exports = {
     {
       name: "cli-wire-only-from-commands", // #26
       severity: "error",
-      comment: "cli/wire.ts builds adapters: only a command loads it, and everything else gets what it needs passed in.",
-      from: { path: "^packages/", pathNot: ["^packages/facta/src/cli/commands/", "^packages/facta/test/"] },
-      to: { path: "^packages/facta/src/cli/wire\\.ts$" },
+      comment:
+        "cli/wire.ts and cli/device-wire.ts build adapters: only a command loads them (and device-wire.ts loads wire.ts), and everything else gets what it needs passed in.",
+      from: {
+        path: "^packages/",
+        pathNot: ["^packages/facta/src/cli/commands/", "^packages/facta/test/", "^packages/facta/src/cli/device-wire\\.ts$"],
+      },
+      to: { path: "^packages/facta/src/cli/(device-)?wire\\.ts$" },
     },
     {
       name: "cli-wire-dynamic-only", // #26
       severity: "error",
-      comment: "A command loads cli/wire.ts with import(), after it has checked that this platform can load adapters.",
+      comment: "A command loads a CLI composition root with import(), after it has checked that this platform can load adapters.",
       from: { path: "^packages/facta/src/cli/commands/" },
-      to: { path: "^packages/facta/src/cli/wire\\.ts$", dependencyTypesNot: ["dynamic-import"] },
+      to: { path: "^packages/facta/src/cli/(device-)?wire\\.ts$", dependencyTypesNot: ["dynamic-import"] },
     },
     {
       name: "relay-imports-only-protocol", // rule 4

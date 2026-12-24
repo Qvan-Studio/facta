@@ -33,7 +33,8 @@ import { terminalPrompt } from "./prompts/terminal.ts";
 import { createServiceFor } from "./service-access.ts";
 
 /*
- * The CLI's composition root: the only CLI file that reaches an adapter or the relay.
+ * The CLI's composition root: with `device-wire.ts`, the only CLI files that reach an adapter; only
+ * this one reaches the relay.
  * `commands/init.ts` imports it after the platform check, `commands/relay.ts` for the relay.
  */
 
@@ -44,7 +45,7 @@ const START_WAIT_MS = 10_000;
 const MAX_DEVICE_NAME = 32;
 
 /** The key file as it is, or null when there is none. Writes nothing. */
-function peekKeys(home: string): ReturnType<typeof readKeyFile> | null {
+export function peekKeys(home: string): ReturnType<typeof readKeyFile> | null {
   try {
     return readKeyFile(home);
   } catch (error) {
@@ -65,7 +66,7 @@ async function withStore<T>(paths: FactaPaths, run: (store: Store) => Promise<T>
 }
 
 /** The adapters of the bootstrap service. The `identity` step has made the key file by now. */
-async function withSyncDeps<T>(paths: FactaPaths, run: (deps: SyncIdentityDeps) => Promise<T>): Promise<T> {
+export async function withSyncDeps<T>(paths: FactaPaths, run: (deps: SyncIdentityDeps) => Promise<T>): Promise<T> {
   const device = await loadOrCreateDeviceIdentity(paths);
   return withStore(paths, async (store) => {
     const crypto = createNobleCrypto({ factaHome: paths.home });
@@ -139,7 +140,7 @@ function httpTransportFor(url: string, syncGroupId: string, { crypto, clock, dev
 }
 
 /** For use without a daemon: the same service the daemon runs, over the same store. */
-function syncServiceFor(paths: FactaPaths, url: string, deps: SyncIdentityDeps): SyncService {
+export function syncServiceFor(paths: FactaPaths, url: string, deps: SyncIdentityDeps): SyncService {
   const { crypto, store, clock, device } = deps;
   const syncGroupId = (): string => crypto.group()?.syncGroupId ?? device.syncGroupId;
   const pendingJoin = async () => (await loadConfig(paths)).sync.pendingJoin;
