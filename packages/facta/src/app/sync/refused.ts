@@ -1,4 +1,5 @@
 import { TransportError } from "../../core/ports/index.ts";
+import { opSigner, type Op } from "../../core/op/types.ts";
 import { reduceGroup } from "../../core/reduce/reduce-group.ts";
 import type { SyncDeps } from "./types.ts";
 
@@ -31,6 +32,8 @@ type Deps = Pick<SyncDeps, "store" | "crypto" | "localDeviceId">;
 interface Standing {
   /** The log has an accepted DeviceAdd of this device. */
   readonly added: boolean;
+  /** It has one after the removal too, that the log cannot judge yet. */
+  readonly returning: boolean;
   readonly trusted: boolean;
 }
 
@@ -41,16 +44,23 @@ async function standing({ store, crypto, localDeviceId }: Deps): Promise<Standin
   const ops = await store.ops.groupOps();
   const { trust } = reduceGroup(ops, group.recovery.signPublicKey);
   const ignored = new Set(trust.ignored);
-  const added = ops.some(
-    ({ opId, structure }) => structure.type === "device-add/v1" && structure.key === localDeviceId && !ignored.has(opId),
+  const isAdd = ({ structure }: Op): boolean => structure.type === "device-add/v1" && structure.key === localDeviceId;
+  const added = ops.some((op) => isAdd(op) && !ignored.has(op.opId));
+  const removedAt = ops.findLastIndex(
+    ({ opId, structure }) =>
+      structure.type === "device-remove/v1" && structure.key === localDeviceId && !ignored.has(opId),
   );
-  return { added, trusted: trust.trusted.includes(localDeviceId) };
+  // Added again, by a key whose RecoveryRotate has not arrived: only a pull can tell (`ops` is in order).
+  const known = new Set(trust.knownSigners);
+  const returning = removedAt !== -1 && ops.slice(removedAt + 1).some((op) => isAdd(op) && !known.has(opSigner(op)));
+  return { added, returning, trusted: trust.trusted.includes(localDeviceId) };
 }
 
 /** Non-null when this device's own log shows that it was removed. */
 export async function refusedByLog(deps: Deps): Promise<DeviceRefusedError | null> {
   const found = await standing(deps);
-  return found !== null && found.added && !found.trusted ? new DeviceRefusedError(BY_LOG) : null;
+  const removed = found !== null && found.added && !found.trusted && !found.returning;
+  return removed ? new DeviceRefusedError(BY_LOG) : null;
 }
 
 /** Turns a 401 without `clockOff` into a DeviceRefusedError; returns anything else unchanged. */

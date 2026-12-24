@@ -65,8 +65,11 @@ async function findGroup(deps: RestoreDeps, { session, group }: RestoreInput): P
   );
 }
 
-/** "discard": an own group no relay knows goes first. "held": this device has the group already. */
-type Standing = "none" | "discard" | "held";
+/**
+ * "discard": an own group no relay knows goes first. "held": this device has the group already.
+ * "enrolled": the relay trusts it already, but its own log has not caught up.
+ */
+type Standing = "none" | "discard" | "held" | "enrolled";
 
 /** Step 3: what this device is now, and whether it may go on. */
 async function standingOf(run: Recovering, deps: RestoreDeps, ui: RestoreUi): Promise<Standing> {
@@ -82,9 +85,12 @@ async function standingOf(run: Recovering, deps: RestoreDeps, ui: RestoreUi): Pr
   const reset = crypto.pendingDeviceReset();
   reset?.discard();
   const author = run.session.publicKeys.signPublicKey;
-  const done = run.proven.trust.trusted.includes(crypto.device().deviceId) && reset === null;
-  if (done && (await store.sync.outboxCount(author)) === 0) throw new DeviceCommandError(ALREADY_HERE);
-  return "held";
+  const { deviceId } = crypto.device();
+  const done = run.proven.trust.trusted.includes(deviceId) && reset === null;
+  if (!done || (await store.sync.outboxCount(author)) > 0) return "held";
+  const { trust } = reduceGroup(await store.ops.groupOps(), held.recovery.signPublicKey);
+  if (trust.trusted.includes(deviceId)) throw new DeviceCommandError(ALREADY_HERE);
+  return "enrolled";
 }
 
 /** Steps 4 to 6: the epoch keys, the group and the relay. The URL is saved last. */
@@ -99,7 +105,7 @@ async function takeUpGroup(run: Recovering, deps: RestoreDeps, standing: Standin
     opened = await unwrapEpochs(run); // discarding drops every epoch key
   }
   const current = opened.current as string;
-  if (standing === "held") await crypto.setCurrentEpoch(current);
+  if (standing === "held" || standing === "enrolled") await crypto.setCurrentEpoch(current);
   else {
     const { kemPublicKey } = run.session.publicKeys;
     const recovery = { signPublicKey: run.proven.genesisKey, kemPublicKey };
@@ -151,7 +157,7 @@ export async function restoreGroup(deps: RestoreDeps, ui: RestoreUi, input: Rest
   const standing = await standingOf(run, deps, ui);
   const stamp = addStamp(run); // before anything is changed: it refuses a group dated ahead
   const unopened = await takeUpGroup(run, deps, standing);
-  await enrollSelf(run, stamp, input.deviceName);
+  if (standing !== "enrolled") await enrollSelf(run, stamp, input.deviceName);
   await deps.crypto.pendingDeviceReset()?.finish();
   await catchUp(deps, ui, syncGroupId);
   return { deviceId: deps.crypto.device().deviceId, unopenedKeys: unopened };

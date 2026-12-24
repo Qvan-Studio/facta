@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { removeDevices } from "../../src/app/device-remove.ts";
 import { resetDevice } from "../../src/app/device-reset.ts";
 import { restoreGroup, type RestoreDeps, type RestoreUi } from "../../src/app/recovery-restore.ts";
+import { rotateRecovery } from "../../src/app/recovery-rotate.ts";
 import { draftSyncIdentity } from "../../src/app/sync-identity.ts";
+import { createSyncService } from "../../src/app/sync/index.ts";
+import { syncDepsFor } from "../../src/app/sync-parts.ts";
 import type { OpHeader } from "../../src/core/op/header.ts";
 import type { Transport } from "../../src/core/ports/index.ts";
 import { reduceGroup } from "../../src/core/reduce/reduce-group.ts";
@@ -248,6 +251,63 @@ describe("facta recovery restore", () => {
     expect(b.crypto.pendingDeviceReset()).toBeNull();
     expect(await trustedOn(b)).toEqual([a.deviceId, b.crypto.device().deviceId].sort());
   });
+
+  const serviceOn = (on: Replica) =>
+    createSyncService(syncDepsFor(partsOf(on, world.relay()), { deviceId: on.deviceId, syncGroupId: on.syncGroupId() }));
+
+  /** A transport whose push of the recovery key's add never arrives. */
+  const cutOff = (on: Replica): How => ({
+    extra: {
+      connect: (id: string): Transport => {
+        const real = partsOf(on, world.relay()).connect(id);
+        return { ...real, as: () => ({ ...real, pushHeaders: async () => Promise.reject(offline()) }) };
+      },
+    },
+  });
+
+  it("builds its add again once another device was restored with the same phrase", async () => {
+    const { phrase } = await group();
+    const [x, y] = [await fresh(), await fresh()];
+    await expect(restore(x, phrase, cutOff(x))).rejects.toThrow("made up outage");
+    y.clock.setWallMs(NOW + 2_000);
+    await restore(y, phrase, { screen: ui({ remove: false }) });
+    x.clock.setWallMs(NOW + 3_000);
+
+    await restore(x, phrase, { screen: ui({ remove: false }) });
+
+    expect(await trustedOn(x)).toEqual(expect.arrayContaining([x.deviceId, y.deviceId]));
+    expect(await x.store.sync.outboxCount(x.crypto.group()!.recovery.signPublicKey)).toBe(0);
+  });
+
+  it.each(["facta sync", "facta recovery restore"])(
+    "brings a removed device back with %s when its first pull was cut off before the rotation",
+    async (next) => {
+    const { a, b } = await group();
+    await removal(a, b);
+    const phrase = a.crypto.recovery.generatePhrase();
+    const session = a.crypto.recovery.open(phrase);
+    await rotateRecovery(partsOf(a, world.relay()), session);
+    session.dispose();
+    b.clock.setWallMs(NOW + 2_000);
+    const rotation = (await headersOf(a)).find((h) => h.trustType === "recovery-rotate")!.opId;
+    // The pull ends at the body of the RecoveryRotate: what is before it is committed.
+    const connect = (id: string): Transport => {
+      const real = partsOf(b, world.relay()).connect(id);
+      return { ...real, getBody: async (opId, part) => (opId === rotation ? Promise.reject(offline()) : real.getBody(opId, part)) };
+    };
+    await expect(restore(b, phrase, { extra: { connect }, screen: ui({ remove: false }) })).rejects.toThrow(
+      "made up outage",
+    );
+    expect(await trustedOn(b)).not.toContain(b.deviceId);
+
+    if (next === "facta sync") await serviceOn(b).syncOnce();
+    else await restore(b, phrase, { screen: ui({ remove: false }) });
+
+    expect(await trustedOn(b)).toContain(b.deviceId);
+    await serviceOn(a).syncOnce();
+    expect(await trustedOn(a)).toContain(b.deviceId);
+  },
+  );
 
   const boom = async (): Promise<never> => Promise.reject(new Error("killed"));
 

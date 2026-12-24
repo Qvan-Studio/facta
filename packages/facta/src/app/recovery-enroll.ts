@@ -82,7 +82,11 @@ export function addStamp({ parts, proven }: Recovering): Hlc {
   return latest.wallMs >= wallMs ? { wallMs: latest.wallMs, counter: latest.counter + 1 } : { wallMs, counter: 0 };
 }
 
-/** The opId of this device's DeviceAdd: the one still waiting, or built and committed here. */
+/**
+ * The opId of this device's DeviceAdd: the one still waiting, or built and committed here. A waiting
+ * one the relay does not have is built again: the recovery key is its author, and another device
+ * restored since may have left its stamp behind for good.
+ */
 async function commitAdd(run: Recovering, stamp: Hlc, name: string): Promise<string> {
   const { parts, session, proven } = run;
   const { crypto, store } = parts;
@@ -90,7 +94,11 @@ async function commitAdd(run: Recovering, stamp: Hlc, name: string): Promise<str
   const device = crypto.device();
   const waiting = await store.sync.outbox(author, Math.max(1, await store.sync.outboxCount(author)));
   const stored = waiting.find(({ op }) => op.structure.type === "device-add/v1" && op.structure.key === device.deviceId);
-  if (stored !== undefined) return stored.opId;
+  if (stored !== undefined) {
+    const onRelay = stored.state === "headers-pushed" || proven.headers.some((h) => h.opId === stored.opId);
+    if (onRelay) return stored.opId;
+    await store.transact((tx) => tx.ops.discardUnpushed([stored.opId]));
+  }
   const clock = stampingFrom(parts.clock, stamp);
   const as = { clock, device: { deviceId: author, syncGroupId: proven.syncGroupId } };
   const structure = { type: "device-add/v1" as const, key: device.deviceId, kemPublicKey: device.kemPublicKey, name };
