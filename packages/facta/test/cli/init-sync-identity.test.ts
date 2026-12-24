@@ -10,7 +10,9 @@ import { useWorlds, type FakeWorld } from "./init-steps/context.ts";
 
 const NOT_CONFIRMED = "Recovery phrase not confirmed; sync keys were not created.";
 const NOTICE = 'Sync keys not created: run "facta init" in a terminal to set up sync.';
-const CLEAR = "\u001b[2J\u001b[H";
+const CLEAR = "\u001b[2J\u001b[3J\u001b[H"; // screen, scrollback, cursor home
+/** The step's line must hold whether the answer is yes or no. */
+const STEP_LINE = "→ recovery-phrase ask whether this is your first device, and create sync keys if it is";
 
 interface FakeUser {
   readonly prompt: Prompt;
@@ -88,6 +90,7 @@ describe("facta init and the recovery phrase", () => {
     const user = fakeUser();
     const run = await init(world, user.prompt);
     expect(run.code).toBe(0);
+    expect(run.out).toContain(STEP_LINE);
     expect(user.questions[0]).toBe("Is this the first device in your sync group? [Y/n] ");
     expect(user.questions.slice(1).map((q) => /^Word \d+: $/.test(q))).toEqual([true, true, true]);
     expect([...user.words().keys()]).toEqual(Array.from({ length: 24 }, (_, i) => i + 1));
@@ -147,7 +150,10 @@ describe("facta init and the recovery phrase", () => {
   it("points a further device at pairing", async () => {
     const world = await makeWorld();
     const user = fakeUser({ first: "n" });
-    expect((await init(world, user.prompt)).code).toBe(0);
+    const run = await init(world, user.prompt);
+    expect(run.code).toBe(0);
+    expect(run.out).toContain(STEP_LINE);
+    expect(run.out).not.toContain("show your recovery phrase");
     expect(user.screen()).toContain('run "facta pair" on a device in the group, then "facta join <code>" here.');
     expect(user.words().size).toBe(0);
     expect((await keys(world)).group.recovery).toBeUndefined();

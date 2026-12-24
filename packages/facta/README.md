@@ -28,7 +28,9 @@ whose service manager cannot be reached from that session.
 
 In a terminal, `init` also creates your sync keys. It asks whether this is the first device of your
 sync group, shows a 24-word recovery phrase once and asks for three of its words. **Write the
-phrase down:** it is not stored on this device, and you need it if you lose every device. Without
+phrase down:** it is not stored on this device, and you need it if you lose every device. Once you
+have confirmed it, `init` clears the screen and the scrollback; a terminal that ignores that, a
+terminal multiplexer or a session log may still hold the words. Without
 a terminal it creates no sync keys; run `init` in a terminal later. Sync itself is not built yet.
 
 `init` downloads the embedding model (about 111 MB). After that, Facta works with no network.

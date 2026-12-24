@@ -26,7 +26,8 @@ export interface PhraseDraft {
   discard(): void;
 }
 
-export const CLEAR_SCREEN = "\u001b[2J\u001b[H";
+/** Clears the screen (2J) and the scrollback (3J), where the words would stay readable; cursor home. */
+export const CLEAR_SCREEN = "\u001b[2J\u001b[3J\u001b[H";
 const COLUMNS = 4;
 const WORD_WIDTH = 10;
 const ATTEMPTS = 3;

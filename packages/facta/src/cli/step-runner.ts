@@ -9,7 +9,7 @@ import { DaemonStartError } from "./init-steps/service-control.ts";
 /** A step with its plan, or with why its agent cannot be set up. */
 export type Planned = { readonly step: InitStep } & ({ readonly plan: StepPlan } | { readonly failure: StepFailure });
 
-const NAME_WIDTH = 15;
+const NAME_WIDTH = 16; // one more than the longest name, "recovery-phrase"
 const MARKS = { present: "✓", change: "→", skipped: "-", failed: "✗" } as const;
 
 export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

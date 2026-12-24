@@ -16,7 +16,8 @@ async function plan({ sync, prompt }: InitContext): Promise<StepPlan> {
   if (status === "ready") return { state: "present", detail: EXISTS };
   if (status === "needs-repair") return { state: "change", detail: "restore the first sync ops from the key file" };
   if (!prompt.isInteractive) return { state: "skipped", detail: "no terminal", manual: NOTICE, notes: [NOTICE] };
-  return { state: "change", detail: "create the sync keys and show your recovery phrase" };
+  // Printed as the plan and again as the result, so it has to hold for either answer.
+  return { state: "change", detail: "ask whether this is your first device, and create sync keys if it is" };
 }
 
 async function repair({ sync, print }: InitContext): Promise<void> {
