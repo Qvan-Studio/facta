@@ -11,7 +11,11 @@ import {
 } from "@qvan-studio/facta/eval";
 import { describe, expect, it } from "vitest";
 import { COMMITTED_PATH } from "../../src/calibrate/args.ts";
-import { PAIRS_PATH } from "../../src/calibrate/pair-set.ts";
+import { PAIR_LABELS, PAIRS_PATH } from "../../src/calibrate/pair-set.ts";
+import { dedupThreshold } from "../../src/calibrate/pairs.ts";
+import { choosePrompt } from "../../src/calibrate/prompt.ts";
+import { wantsQueryMode } from "../../src/calibrate/query-instruction.ts";
+import { chooseRanking, textWeightFor } from "../../src/calibrate/ranking.ts";
 import { calibrationReportSchema } from "../../src/calibrate/report.ts";
 
 const text = readFileSync(COMMITTED_PATH, "utf8");
@@ -45,5 +49,26 @@ describe("the committed calibration file", () => {
       promptMargin: report.prompt.chosen.margin,
       ...report.ranking.chosen,
     });
+  });
+
+  it("chose the ranking values its grid leads to", () => {
+    const { w, halfLifeDays, minFactor } = chooseRanking(report.ranking.grid);
+    expect({ vectorWeight: w, textWeight: textWeightFor(w), halfLifeDays, minFactor }).toEqual(report.ranking.chosen);
+  });
+
+  it("chose the prompt values its grid leads to", () => {
+    expect(choosePrompt(report.prompt.grid)).toEqual(report.prompt.chosen);
+  });
+
+  // The related threshold and the vector floor cannot be checked: their scores are not recorded.
+  it("chose the dedup threshold its recorded pair ranges lead to", () => {
+    // Only the highest similarity among non-duplicates counts, so each label's maximum is enough.
+    const highest = PAIR_LABELS.map((label) => ({ label, similarity: report.pairs.devRange[label]!.max }));
+    expect(dedupThreshold(highest)).toBe(report.pairs.chosen.dedup);
+  });
+
+  it("recorded no reason for a query instruction", () => {
+    const { without, with: withIt } = report.queryInstruction;
+    expect(wantsQueryMode(without, withIt)).toBe(false);
   });
 });
