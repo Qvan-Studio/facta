@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resetDevice } from "../../../src/app/device-reset.ts";
+import { reduceGroup } from "../../../src/core/reduce/reduce-group.ts";
 import type { Replica } from "../../app/sync/replica.ts";
 import { useRelays } from "../../support/relay.ts";
 import { useTempDirs } from "../../support/temp-dir.ts";
@@ -33,6 +34,11 @@ describe("device reset in a full group, over the real relay", { timeout: 60_000 
     a.clock.setWallMs(Date.now() + 2_000);
     await restore(a, phrase, { url }).catch((error: Error) => expect(error.message).toContain("in the group"));
     expect(a.crypto.pendingDeviceReset()).toBeNull();
+    const ops = await a.store.ops.groupOps();
+    const { trust } = reduceGroup(ops, a.crypto.group()!.recovery.signPublicKey);
+    expect(trust.trusted).toContain(a.crypto.device().deviceId);
+    // Nothing of the add is left to send: the relay took it, from the room it keeps.
+    expect(await a.store.sync.outboxCount(a.crypto.group()!.recovery.signPublicKey)).toBe(0);
     expect(await textsOn(a)).toEqual(["written before the group filled"]);
   });
 });
