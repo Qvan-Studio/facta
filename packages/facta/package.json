@@ -8,8 +8,9 @@
   "bin": { "facta": "./bin/facta.js" },
   "files": ["bin", "dist", "README.md"],
   "scripts": {
-    "build": "tsc -b tsconfig.viewer.json && node scripts/copy-viewer-static.mjs",
-    "build:viewer": "tsc -b tsconfig.viewer.json && node scripts/copy-viewer-static.mjs"
+    "build:viewer": "tsc -b tsconfig.viewer.json && node scripts/copy-viewer-static.mjs",
+    "bundle:hook": "bun build src/cli/hook-entry.ts --target=node --format=esm --minify --outfile=dist/hook-bundle.js && cp node_modules/zod/LICENSE dist/hook-bundle.LICENSE",
+    "crypto:vectors": "bun --conditions=facta-source scripts/gen-crypto-vectors.ts"
   },
   "exports": {
     ".": {
@@ -22,10 +23,6 @@
       "types": "./dist/eval/wire.d.ts",
       "default": "./dist/eval/wire.js"
     }
-  },
-  "scripts": {
-    "bundle:hook": "bun build src/cli/hook-entry.ts --target=node --format=esm --minify --outfile=dist/hook-bundle.js && cp node_modules/zod/LICENSE dist/hook-bundle.LICENSE",
-    "crypto:vectors": "bun --conditions=facta-source scripts/gen-crypto-vectors.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2",
