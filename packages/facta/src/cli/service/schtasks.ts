@@ -1,9 +1,9 @@
 import { win32 } from "node:path";
-import { blockedError, mustRun, notInstalled } from "./definition.ts";
+import { blockedError, mustRun, notInstalled, orUndo, putBack } from "./definition.ts";
 import { encodeUtf16Le } from "./escape.ts";
 import { commandInTask, renderTaskXml } from "./render-task-xml.ts";
 import { TASK_NAME } from "./spec.ts";
-import type { ServiceBlocker, ServiceDeps, ServiceManager, ServiceSpec, ServiceState } from "./types.ts";
+import type { Registration, ServiceBlocker, ServiceDeps, ServiceManager, ServiceSpec, ServiceState } from "./types.ts";
 
 /*
  * Windows: a logon Scheduled Task. Its definition lives in the home, so the file always belongs to
@@ -51,22 +51,37 @@ function context(deps: ServiceDeps) {
 
 type Scheduled = ReturnType<typeof context>;
 
-async function blockerOf(deps: ServiceDeps): Promise<ServiceBlocker | null> {
-  const task = await registeredTask(deps);
+function blockerOf(task: Task): ServiceBlocker | null {
   if (task.owner === "unknown") return { kind: "unavailable" };
   return task.owner === "other" ? { kind: "foreign", home: task.home } : null;
 }
 
 async function install(scheduled: Scheduled, deps: ServiceDeps, spec: ServiceSpec): Promise<{ changed: boolean; started: boolean }> {
-  const blocker = await blockerOf(deps);
+  const task = await registeredTask(deps);
+  const blocker = blockerOf(task);
   if (blocker !== null) throw blockedError(blocker);
   const content = scheduled.render(spec);
-  const changed = (await deps.fs.read(scheduled.path)) !== content;
-  if (!changed && (await registeredTask(deps)).owner === "this") return { changed: false, started: false };
+  const previous = await deps.fs.read(scheduled.path);
+  const changed = previous !== content;
+  if (!changed && task.owner === "this") return { changed: false, started: false };
   await deps.fs.mkdir(spec.logDir);
-  await deps.fs.write(scheduled.path, encodeUtf16Le(content));
-  await scheduled.schtasks("/Create", "/TN", TASK_NAME, "/XML", scheduled.path, "/F");
+  await orUndo(
+    async () => {
+      await deps.fs.write(scheduled.path, encodeUtf16Le(content));
+      await scheduled.schtasks("/Create", "/TN", TASK_NAME, "/XML", scheduled.path, "/F");
+    },
+    async () => {
+      // A `/Create` that was killed for taking too long may still have registered the task.
+      if (task.owner === "none") await deps.exec("schtasks", ["/Delete", "/TN", TASK_NAME, "/F"]);
+      await putBack(deps.fs, scheduled.path, previous === null ? null : encodeUtf16Le(previous));
+    },
+  );
   return { changed, started: false };
+}
+
+async function registration(scheduled: Scheduled, deps: ServiceDeps): Promise<Registration> {
+  if (!(await scheduled.written())) return "none";
+  return (await registeredTask(deps)).owner === "this" ? "loaded" : "idle";
 }
 
 async function state(scheduled: Scheduled, deps: ServiceDeps): Promise<ServiceState> {
@@ -91,7 +106,7 @@ export function schtasksManager(deps: ServiceDeps): ServiceManager {
   return {
     kind: "schtasks",
     definitionPath: () => scheduled.path,
-    blocker: () => blockerOf(deps),
+    blocker: async () => blockerOf(await registeredTask(deps)),
     isCurrent: async (spec) => (await deps.fs.read(scheduled.path)) === scheduled.render(spec),
     install: (spec) => install(scheduled, deps, spec),
     async start() {
@@ -108,6 +123,7 @@ export function schtasksManager(deps: ServiceDeps): ServiceManager {
       if (await scheduled.written()) await deps.daemon.shutdownAndWait(STOP_TIMEOUT_MS);
     },
     uninstall: () => uninstall(scheduled, deps),
+    registration: () => registration(scheduled, deps),
     state: () => state(scheduled, deps),
   };
 }

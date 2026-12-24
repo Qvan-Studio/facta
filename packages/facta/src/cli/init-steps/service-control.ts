@@ -2,7 +2,8 @@ import { lstat } from "node:fs/promises";
 import { readDaemonInfo } from "../../home/daemon-info.ts";
 import { serviceSpec } from "../service/spec.ts";
 import type { ServiceManager } from "../service/types.ts";
-import { StepFailure, type InitContext } from "./contract.ts";
+import { stopByHand } from "../stop-by-hand.ts";
+import { DaemonRefusedError, StepFailure, type InitContext } from "./contract.ts";
 
 /* Stopping the daemon, bringing it up through the service and waiting for it. */
 
@@ -11,14 +12,13 @@ const POLL_MS = 200;
 
 /** The new daemon did not come up: an upgrade goes back to the version before. */
 export class DaemonStartError extends StepFailure {
-  constructor(message: string, logPath: string) {
-    super(message, `The daemon's log is at ${logPath}. Run facta status for more.`);
+  /** `first`: what the user has to do before the log is of any use. */
+  constructor(message: string, logPath: string, first?: string) {
+    const log = `The daemon's log is at ${logPath}. Run facta status for more.`;
+    super(message, first === undefined ? log : `${first} ${log}`);
     this.name = "DaemonStartError";
   }
 }
-
-export const stopByHand = (pid: number | null): string =>
-  `Stop the running Facta daemon${pid === null ? "" : ` (pid ${pid})`}, then start a new agent session.`;
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -34,8 +34,10 @@ const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 export const runningVersion = (ctx: InitContext): Promise<string | null> => ctx.daemon.version().catch(() => null);
 
 /** The service of this home, when one is installed and its manager can be used. */
-export async function ownService({ service }: InitContext): Promise<ServiceManager | null> {
+export async function ownService({ service, noService }: InitContext): Promise<ServiceManager | null> {
   if (service === null) return null;
+  // The service step removes it, so it is not there to restart.
+  if (noService && (await service.registration()) === "idle") return null;
   const state = await service.state();
   return state === "running" || state === "stopped" ? service : null;
 }
@@ -75,21 +77,43 @@ async function waitForVersion(ctx: InitContext): Promise<void> {
   }
 }
 
-/** Runs `work` on the service and waits for this version's daemon. Every failure is a `DaemonStartError`. */
-async function bringUp(ctx: InitContext, work: () => Promise<void>): Promise<void> {
+/** The refusal of a daemon that will not talk to this version, or null. */
+const refusal = (ctx: InitContext): Promise<DaemonRefusedError | null> =>
+  ctx.daemon.version().then(
+    () => null,
+    (error: unknown) => (error instanceof DaemonRefusedError ? error : null),
+  );
+
+/** `work` on the service; a failure of the service manager is a `DaemonStartError`. */
+async function onService<T>(ctx: InitContext, work: () => Promise<T>): Promise<T> {
   try {
-    await work();
+    return await work();
   } catch (error) {
     throw new DaemonStartError(`Could not start the service: ${messageOf(error)}`, ctx.paths.daemonLog);
   }
-  await waitForVersion(ctx);
+}
+
+/**
+ * Starts the daemon with `work` and waits for this version's. A daemon that refused before and still
+ * does is not the service's to replace: that is no `DaemonStartError`, since no other version would
+ * fare better, and the new one stays.
+ */
+async function bringUp(ctx: InitContext, work: () => Promise<void>): Promise<void> {
+  const before = await refusal(ctx);
+  try {
+    await onService(ctx, work);
+    await waitForVersion(ctx);
+  } catch (error) {
+    const after = before === null ? null : await refusal(ctx);
+    if (after === null || after.pid !== before?.pid) throw error;
+    throw new StepFailure("The running Facta daemon does not answer this version, and the service cannot replace it.", stopByHand(after.pid));
+  }
 }
 
 export const restartService = (ctx: InitContext, service: ServiceManager): Promise<void> => bringUp(ctx, () => service.restart());
 
 /** Writes and registers the definition, then (re)starts the service. */
-export const installAndStart = (ctx: InitContext, service: ServiceManager): Promise<void> =>
-  bringUp(ctx, async () => {
-    const { started } = await service.install(serviceSpec(ctx.platform, ctx.paths));
-    await (started ? service.start() : service.restart());
-  });
+export async function installAndStart(ctx: InitContext, service: ServiceManager): Promise<void> {
+  const { started } = await onService(ctx, () => service.install(serviceSpec(ctx.platform, ctx.paths)));
+  await bringUp(ctx, () => (started ? service.start() : service.restart()));
+}

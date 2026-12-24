@@ -1,5 +1,6 @@
 import { DaemonRefusedError, type InitContext, type InitStep, type StepPlan } from "./contract.ts";
-import { ownService, restartService, stopByHand, stopDaemon } from "./service-control.ts";
+import { stopByHand } from "../stop-by-hand.ts";
+import { ownService, restartService, stopDaemon } from "./service-control.ts";
 
 /*
  * Replaces a running daemon of another version: through the service when this home has one, else by

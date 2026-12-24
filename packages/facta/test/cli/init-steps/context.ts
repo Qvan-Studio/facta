@@ -46,6 +46,12 @@ export interface FakeService {
   installed: boolean;
   blocker: ServiceBlocker | null;
   installError: Error | null;
+  /** Makes `start` and `restart` fail. */
+  restartError: Error | null;
+  /** Whether the manager has the job of an installed definition. */
+  loaded: boolean;
+  /** A daemon the service does not run holds the lock: a start changes nothing until it is stopped. */
+  holder: boolean;
   /** Versions whose daemon never comes up. */
   broken: string[];
   /** The spec of the last `install`. */
@@ -56,6 +62,9 @@ function fakeManager(home: string, fake: FakeWorld["fake"]): ServiceManager {
   const service = fake.service;
   const bringUp = async (call: string): Promise<void> => {
     service.calls.push(call);
+    if (service.restartError !== null) throw service.restartError;
+    if (service.holder) return;
+    fake.daemonError = null; // the service's own daemon is replaced
     const current = await readCurrent(installLayout(home));
     fake.daemonVersion = current === null || service.broken.includes(current) ? null : current;
   };
@@ -75,8 +84,16 @@ function fakeManager(home: string, fake: FakeWorld["fake"]): ServiceManager {
     start: () => bringUp("start"),
     restart: () => bringUp("restart"),
     stop: () => bringUp("stop"),
-    uninstall: () => bringUp("uninstall"),
-    state: () => Promise.resolve(!service.installed ? "not-installed" : fake.daemonVersion === null ? "stopped" : "running"),
+    uninstall: () => {
+      service.calls.push("uninstall");
+      service.installed = false;
+      return Promise.resolve();
+    },
+    registration: () => Promise.resolve(!service.installed ? "none" : service.loaded ? "loaded" : "idle"),
+    state: () => {
+      const answers = fake.daemonError === null && fake.daemonVersion !== null;
+      return Promise.resolve(!service.installed ? "not-installed" : answers ? "running" : "stopped");
+    },
   };
 }
 
@@ -157,7 +174,7 @@ async function makeWorld(options: WorldOptions = {}): Promise<FakeWorld> {
     shutdowns: 0,
     shutdownError: null,
     nodeCheck: ok(`${process.versions.node}\n`),
-    service: { calls: [], installed: false, blocker: null, installError: null, broken: [], spec: null },
+    service: { calls: [], installed: false, blocker: null, installError: null, broken: [], spec: null, restartError: null, loaded: true, holder: false },
   };
   const ctx: InitContext = {
     paths,
@@ -186,11 +203,13 @@ async function makeWorld(options: WorldOptions = {}): Promise<FakeWorld> {
         fake.shutdowns += 1;
         if (fake.shutdownError !== null) return Promise.reject(fake.shutdownError);
         fake.daemonVersion = null;
+        fake.service.holder = false;
         return Promise.resolve();
       },
     },
     service: fakeManager(paths.home, fake),
     installService: false,
+    noService: false,
     startTimeoutMs: 100,
     print: (line) => printed.push(line),
     progress: null,

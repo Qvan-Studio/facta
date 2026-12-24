@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DAEMON_PROBE_MS } from "../../src/cli/daemon-probe.ts";
 import { DaemonRefusedError } from "../../src/cli/init-steps/index.ts";
-import { createInitContext, createServiceFor } from "../../src/cli/wire.ts";
+import { createServiceFor } from "../../src/cli/service-access.ts";
+import { createInitContext } from "../../src/cli/wire.ts";
 import { installLayout } from "../../src/cli/install/layout.ts";
 import { isSelfContained, stableNodePath } from "../../src/cli/install/node-path.ts";
 import { nodeIn } from "../../src/home/install-paths.ts";
@@ -98,6 +99,12 @@ describe("createInitContext", () => {
     expect(await ctx.daemon.version()).toBeNull();
   });
 
+  it("installs no service with --no-service, and says that it was asked", async () => {
+    await context(await emptyHome());
+    const ctx = await createInitContext({ print: () => undefined, progress: null }, { noService: true });
+    expect(ctx).toMatchObject({ installService: false, noService: true });
+  });
+
   // Which branch runs depends on how the Node running the tests was built.
   it("copies the running Node when it can be copied, and keeps it with --system-node", async () => {
     const ctx = await context(await emptyHome());
@@ -117,6 +124,13 @@ describe("createInitContext", () => {
     await ctx.daemon.shutdown();
     await daemon.daemon.closed;
     expect(await ctx.daemon.version()).toBeNull();
+  });
+
+  it("refuses a shutdown of such a daemon without passing its advice on", async () => {
+    const daemon = await running({ protocolVersion: "2.0" });
+    const ctx = await context(daemon.home);
+    await expect(ctx.daemon.shutdown()).rejects.toThrow(DaemonRefusedError);
+    await expect(ctx.daemon.shutdown()).rejects.not.toThrow("facta upgrade");
   });
 
   it("reports a daemon of another protocol as refusing, with its pid", async () => {

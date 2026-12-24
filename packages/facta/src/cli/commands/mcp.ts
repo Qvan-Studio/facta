@@ -4,6 +4,7 @@ import { factaPaths } from "../../home/paths.ts";
 import { connectToDaemon, ensureDaemon } from "../../mcp/autostart.ts";
 import { createDaemonLink } from "../../mcp/daemon-link.ts";
 import { createFactaMcpServer } from "../../mcp/server.ts";
+import { startInstalledService } from "../service-access.ts";
 
 /*
  * `facta mcp [--agent <name>]`: the stdio MCP server an agent tool starts. stdout carries protocol
@@ -37,8 +38,8 @@ export async function run(args: readonly string[]): Promise<number> {
   // The home is only read here: creating it is `facta init`'s and the daemon's job.
   const paths = factaPaths();
   const stopping = new AbortController();
-  // Loaded only when no daemon answers. An installed service starts it; the shim spawns one otherwise.
-  const startService = async (): Promise<boolean> => (await import("../wire.ts")).startInstalledService(paths);
+  // An installed service starts the daemon; the shim spawns one otherwise.
+  const startService = (): Promise<boolean> => startInstalledService(paths);
   const ensure = () => ensureDaemon({ paths, connect: () => connectToDaemon(paths), startService, signal: stopping.signal });
   const link = createDaemonLink({ paths, ensure });
   link.warm();

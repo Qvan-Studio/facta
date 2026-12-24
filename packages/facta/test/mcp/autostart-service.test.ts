@@ -2,8 +2,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createServiceFor, startInstalledService } from "../../src/cli/wire.ts";
+import { createServiceFor, startInstalledService } from "../../src/cli/service-access.ts";
 import { createServiceManager } from "../../src/cli/service/index.ts";
+import { serviceSpec } from "../../src/cli/service/spec.ts";
 import { factaPaths, type FactaPaths } from "../../src/home/paths.ts";
 import { ensurePrivateDir } from "../../src/home/secure-fs.ts";
 import { DaemonConnectionError, type DaemonClient } from "../../src/ipc/client.ts";
@@ -73,6 +74,15 @@ describe("ensureDaemon with a service", () => {
     const installed = service(paths.home);
     installed.system.answers.push(["launchctl print", fail()]);
     expect(await ensure(installed)).toBe(1);
+  });
+
+  it("spawns its own after the first registration of the service failed", async () => {
+    const installed = service(null);
+    installed.system.answers.push(["launchctl print gui/-1/", fail()], ["launchctl print gui/501/", fail()], ["launchctl bootstrap", fail()]);
+    await expect(installed.manager.install(serviceSpec("darwin", paths))).rejects.toThrow();
+    installed.system.calls.length = 0;
+    expect(await ensure(installed)).toBe(1);
+    expect(installed.system.calls).toEqual([]);
   });
 
   // The real composition root over an empty user home: this proves it reads the definition there and

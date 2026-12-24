@@ -12,7 +12,7 @@ import { inherit, latestVersion, npmCommand, PACKAGE_NAME } from "../npm.ts";
 import { applySteps, messageOf, planSteps } from "../step-runner.ts";
 
 /*
- * `facta upgrade [--force]`: from a newer package, installs it, switches `current` and restarts the
+ * `facta upgrade [--force] [--system-node]`: from a newer package, installs it, switches `current` and restarts the
  * daemon; from the installed copy, runs the latest package with npx. Exit 0 done or nothing to do,
  * 1 failed (the version before is back), 2 usage or a refused downgrade.
  */
@@ -23,11 +23,27 @@ export interface UpgradeIo {
   readonly env: NodeJS.ProcessEnv;
   readonly out: (line: string) => void;
   readonly err: (line: string) => void;
-  readonly createContext: (output: Pick<InitContext, "print" | "progress">) => Promise<InitContext>;
+  readonly createContext: (
+    output: Pick<InitContext, "print" | "progress">,
+    options: { readonly systemNode: boolean },
+  ) => Promise<InitContext>;
   /** Asks the npm registry. */
   readonly exec: Exec;
   /** Runs npx on this terminal. */
   readonly inherit: (program: string, args: readonly string[]) => Promise<number>;
+}
+
+interface Flags {
+  readonly force: boolean;
+  /** As for `init`; an upgrade does not remember it from the version before. */
+  readonly systemNode: boolean;
+}
+
+function parseFlags(args: readonly string[]): Flags {
+  const boolean = { type: "boolean" } as const;
+  const options = { force: boolean, "system-node": boolean };
+  const { values } = parseArgs({ args: [...args], options, allowPositionals: false, strict: true });
+  return { force: values.force === true, systemNode: values["system-node"] === true };
 }
 
 async function isInstalledCopy(entryPath: string, { versionsDir }: InstallLayout): Promise<boolean> {
@@ -39,13 +55,14 @@ async function isInstalledCopy(entryPath: string, { versionsDir }: InstallLayout
 }
 
 /** The installed copy cannot upgrade itself: the newer package does, run from npx's cache. */
-async function runLatest(current: string, force: boolean, io: UpgradeIo): Promise<number> {
+async function runLatest(current: string, { force, systemNode }: Flags, io: UpgradeIo): Promise<number> {
   const latest = await latestVersion(io.exec, io.platform, io.env);
   if (!force && compareVersions(latest, current) <= 0) {
     io.out(`already at ${current}`);
     return 0;
   }
-  const args = ["--yes", `${PACKAGE_NAME}@latest`, "upgrade", ...(force ? ["--force"] : [])];
+  const flags = [...(force ? ["--force"] : []), ...(systemNode ? ["--system-node"] : [])];
+  const args = ["--yes", `${PACKAGE_NAME}@latest`, "upgrade", ...flags];
   const command = npmCommand(io.platform, io.env, "npx", args);
   return io.inherit(command.program, command.args);
 }
@@ -57,15 +74,16 @@ async function switchTo(ctx: InitContext, out: UpgradeIo["out"]): Promise<number
   return applySteps(await planSteps(UPGRADE_STEPS, upgrade), upgrade, out);
 }
 
-async function upgrade(force: boolean, io: UpgradeIo): Promise<number> {
-  const ctx = await io.createContext({ print: (text) => io.out(`  ${text}`), progress: null });
+async function upgrade(flags: Flags, io: UpgradeIo): Promise<number> {
+  const { force, systemNode } = flags;
+  const ctx = await io.createContext({ print: (text) => io.out(`  ${text}`), progress: null }, { systemNode });
   const layout = installLayout(ctx.paths.home);
   const current = await readCurrent(layout);
   if (current === null) {
     io.err(`facta upgrade: Facta is not set up in ${ctx.paths.home}; run npx ${PACKAGE_NAME} init`);
     return 1;
   }
-  if (await isInstalledCopy(ctx.entryPath, layout)) return runLatest(current, force, io);
+  if (await isInstalledCopy(ctx.entryPath, layout)) return runLatest(current, flags, io);
   const order = compareVersions(ctx.version, current);
   if (order === 0) {
     io.out(`already at ${current}`);
@@ -79,10 +97,9 @@ async function upgrade(force: boolean, io: UpgradeIo): Promise<number> {
 }
 
 export async function runUpgrade(args: readonly string[], io: UpgradeIo): Promise<number> {
-  let force: boolean;
+  let flags: Flags;
   try {
-    const options = { force: { type: "boolean" } } as const;
-    force = parseArgs({ args: [...args], options, allowPositionals: false, strict: true }).values.force === true;
+    flags = parseFlags(args);
   } catch (error) {
     io.err(`facta upgrade: ${messageOf(error)}`);
     return 2;
@@ -93,7 +110,7 @@ export async function runUpgrade(args: readonly string[], io: UpgradeIo): Promis
     return 1;
   }
   try {
-    return await upgrade(force, io);
+    return await upgrade(flags, io);
   } catch (error) {
     io.err(`facta upgrade: ${messageOf(error)}`);
     return 1;
@@ -107,7 +124,7 @@ export function run(args: readonly string[]): Promise<number> {
     env: process.env,
     out: (text) => void process.stdout.write(`${text}\n`),
     err: (text) => void process.stderr.write(`${text}\n`),
-    createContext: async (output) => (await import("../wire.ts")).createInitContext(output),
+    createContext: async (output, options) => (await import("../wire.ts")).createInitContext(output, options),
     exec,
     inherit,
   });

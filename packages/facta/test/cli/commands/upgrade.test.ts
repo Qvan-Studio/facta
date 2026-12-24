@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runUpgrade, type UpgradeIo } from "../../../src/cli/commands/upgrade.ts";
 import type { ExecResult } from "../../../src/cli/exec.ts";
+import { DaemonRefusedError } from "../../../src/cli/init-steps/index.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
 import { entryIn } from "../../../src/home/install-paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
@@ -36,7 +37,10 @@ async function upgrade(world: FakeWorld, { args = [], registry = published("9.0.
     env: {},
     out: (line) => out.push(line),
     err: (line) => err.push(line),
-    createContext: ({ print, progress }) => Promise.resolve({ ...world.ctx, print, progress }),
+    createContext: ({ print, progress }, { systemNode }) => {
+      npm.push(...(systemNode ? ["context with --system-node"] : []));
+      return Promise.resolve({ ...world.ctx, print, progress });
+    },
     exec: (program, words) => {
       npm.push([program, ...words].join(" "));
       return Promise.resolve(registry);
@@ -103,6 +107,33 @@ describe("facta upgrade", () => {
     expect(world.fake.service.calls).toEqual([]);
   });
 
+  it("keeps the new version and says what to stop when an old daemon refuses it", async () => {
+    const world = await setUp();
+    Object.assign(world.fake, { daemonError: new DaemonRefusedError(4242), shutdownError: new Error("Run `facta upgrade`.") });
+    world.fake.service.holder = true;
+    const run = await upgrade(await running(world, "9.0.0"));
+    expect(run.code).toBe(1);
+    expect(run.out).toContain("(pid 4242)");
+    expect(run.out).not.toContain("Switched current back");
+    expect(run.out).not.toContain("facta upgrade`");
+    expect(await current(world)).toContain("9.0.0");
+    expect(world.claudeCalls.some((args) => args[1] === "add")).toBe(true);
+  });
+
+  it("keeps a definition it cannot reach, as over SSH on a Mac", async () => {
+    const world = await setUp();
+    world.fake.service.loaded = false;
+    const ctx = { ...world.ctx, service: { ...world.ctx.service!, state: () => Promise.resolve("unavailable" as const) } };
+    expect((await upgrade(await running({ ...world, ctx }, "9.0.0"))).code).toBe(0);
+    expect(world.fake.service.installed).toBe(true);
+  });
+
+  it("passes --system-node on to the steps", async () => {
+    const world = await setUp();
+    const run = await upgrade(await running(world, "9.0.0"), { args: ["--system-node"] });
+    expect(run).toMatchObject({ code: 0, npm: ["context with --system-node"] });
+  });
+
   it("says when this version is already installed", async () => {
     const world = await setUp();
     const run = await upgrade(world);
@@ -147,6 +178,11 @@ describe("facta upgrade run from the installed copy", () => {
       "npm view @qvan-studio/facta version",
       "inherit npx --yes @qvan-studio/facta@latest upgrade",
     ]);
+  });
+
+  it("passes its flags on to the latest package", async () => {
+    const run = await upgrade(await installed(), { args: ["--system-node", "--force"] });
+    expect(run.npm.at(-1)).toBe("inherit npx --yes @qvan-studio/facta@latest upgrade --force --system-node");
   });
 
   it("says when the registry has nothing newer", async () => {

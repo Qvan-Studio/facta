@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import { ServiceError, type ServiceBlocker, type ServiceDeps } from "./types.ts";
+import { ServiceError, type ServiceBlocker, type ServiceDeps, type ServiceFs } from "./types.ts";
 
 /* What the three managers share: whose definition is on disk, and running their commands. */
 
@@ -37,6 +37,25 @@ export function blockedError(blocker: ServiceBlocker): ServiceError {
 }
 
 export const notInstalled = (): ServiceError => new ServiceError("The service is not installed for this home");
+
+/** Runs the registration of a definition. When it fails, `undo` runs and the failure is passed on. */
+export async function orUndo(register: () => Promise<void>, undo: () => Promise<unknown>): Promise<void> {
+  try {
+    await register();
+  } catch (error) {
+    await undo().catch((failed: unknown) => {
+      throw new ServiceError(`${messageOf(error)}; undoing it failed too: ${messageOf(failed)}`);
+    });
+    throw error;
+  }
+}
+
+/** The file as it was: `previous` again, or gone when there was none. */
+export function putBack(fs: ServiceFs, path: string, previous: string | Uint8Array | null): Promise<void> {
+  return previous === null ? fs.remove(path) : fs.write(path, previous);
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** Runs a command that must succeed. */
 export async function mustRun({ exec }: ServiceDeps, program: string, args: readonly string[]): Promise<void> {

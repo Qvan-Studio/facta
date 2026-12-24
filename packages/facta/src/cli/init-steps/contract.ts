@@ -52,8 +52,10 @@ export interface InitContext {
   };
   /** The user service of this home; null on a platform without a service manager. */
   readonly service: ServiceManager | null;
-  /** False with `--no-service`: none is installed. An installed one is still restarted. */
+  /** False when this run sets up no service. An installed one is still restarted. */
   readonly installService: boolean;
+  /** `--no-service`: a definition of this home that is not loaded is removed. */
+  readonly noService: boolean;
   /** How long a started or restarted daemon has to report its version. */
   readonly startTimeoutMs: number;
   /** A line of output about the step that is running. */

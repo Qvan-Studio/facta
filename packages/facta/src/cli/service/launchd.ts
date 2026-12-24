@@ -1,8 +1,8 @@
 import { posix } from "node:path";
-import { blockedError, mustRun, notInstalled, readDefinition } from "./definition.ts";
+import { blockedError, mustRun, notInstalled, orUndo, putBack, readDefinition } from "./definition.ts";
 import { homeInPlist, renderLaunchd } from "./render-launchd.ts";
 import { LAUNCHD_LABEL } from "./spec.ts";
-import type { ServiceBlocker, ServiceDeps, ServiceManager, ServiceSpec, ServiceState } from "./types.ts";
+import type { Registration, ServiceBlocker, ServiceDeps, ServiceManager, ServiceSpec, ServiceState } from "./types.ts";
 
 /*
  * macOS: a LaunchAgent in the user's GUI domain. That domain does not follow HOME, so nothing here
@@ -22,6 +22,7 @@ function context(deps: ServiceDeps) {
   const launchctl = (args: readonly string[]): Promise<void> => mustRun(deps, "launchctl", args);
   return {
     path,
+    domain,
     target,
     launchctl,
     succeeds,
@@ -55,14 +56,39 @@ async function install(job: Launchd, deps: ServiceDeps, spec: ServiceSpec): Prom
   const blocker = await blockerOf(job);
   if (blocker !== null) throw blockedError(blocker);
   const content = renderLaunchd(spec);
-  const changed = (await deps.fs.read(job.path)) !== content;
+  const previous = await deps.fs.read(job.path);
+  const changed = previous !== content;
   const loaded = await job.loaded();
   if (loaded && !changed) return { changed: false, started: false };
   await deps.fs.mkdir(spec.logDir); // launchd creates the log files, not their directory
-  if (changed) await deps.fs.write(job.path, content);
-  if (loaded) await job.launchctl(["bootout", job.target]);
-  await job.bootstrap();
+  await orUndo(
+    async () => {
+      if (changed) await deps.fs.write(job.path, content);
+      if (loaded) await job.launchctl(["bootout", job.target]);
+      await job.bootstrap();
+    },
+    () => undoInstall(job, deps, { previous, changed, loaded }),
+  );
   return { changed, started: true };
+}
+
+interface Before {
+  readonly previous: string | null;
+  readonly changed: boolean;
+  readonly loaded: boolean;
+}
+
+async function undoInstall(job: Launchd, deps: ServiceDeps, { previous, changed, loaded }: Before): Promise<void> {
+  // Nothing was loaded before: whatever is now comes from the failed attempt.
+  if (!loaded) await job.succeeds(["bootout", job.target]);
+  if (changed) await putBack(deps.fs, job.path, previous);
+  // The old job may be booted out already. It is loaded again if it will: the failure to report is the first one.
+  if (loaded && !(await job.loaded())) await job.succeeds(["bootstrap", job.domain, job.path]);
+}
+
+async function registration(job: Launchd): Promise<Registration> {
+  if ((await job.definition()).owner !== "this") return "none";
+  return (await job.loaded()) ? "loaded" : "idle";
 }
 
 async function state(job: Launchd, deps: ServiceDeps): Promise<ServiceState> {
@@ -99,6 +125,7 @@ export function launchdManager(deps: ServiceDeps): ServiceManager {
       if (await job.loaded()) await job.launchctl(["bootout", job.target]);
       await deps.fs.remove(job.path);
     },
+    registration: () => registration(job),
     state: () => state(job, deps),
   };
 }

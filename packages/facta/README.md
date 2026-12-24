@@ -20,7 +20,9 @@ required when there is no terminal.
 on macOS, a `systemd --user` unit on Linux, a logon Scheduled Task on Windows. It needs no
 administrator rights. `--no-service` leaves it out, and then the MCP server starts the daemon when
 it needs it; the same happens where there is no user service manager. There is one service per
-user: a second Facta home does not take it over.
+user: a second Facta home does not take it over. When registering the service fails, `init` leaves
+no new definition behind. Run with `--no-service` where a service is already set up, `init`
+removes a definition that is not loaded; a loaded service stays and is still used.
 
 `init` downloads the embedding model (about 111 MB). After that, Facta works with no network.
 
@@ -82,9 +84,15 @@ npx @qvan-studio/facta@latest upgrade
 
 It installs the new version beside the old one, switches `current`, sets up the agents and the
 service again and restarts the daemon. If the new daemon does not start within 10 seconds, the old
-version comes back and the command prints where the log is; this check needs the service. An older
+version comes back and the command prints where the log is; this check needs the service. The one
+exception: an old daemon that refuses the new version and that the service cannot replace would
+block any version, so the new one stays and the command prints which process to stop. An older
 package refuses to replace a newer one unless you pass `--force`. Running `init` from a newer
 package does the same.
+
+`upgrade` takes [`--system-node`](#factas-own-node) too. It does not remember the choice made for
+the version before: without the flag, the new version gets its own copy of Node when yours can be
+copied.
 
 ## `@qvan-studio/facta/eval` (unstable)
 

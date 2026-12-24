@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { parseArgs } from "node:util";
 import { factaPaths } from "../../home/paths.ts";
 import { stableNodePath } from "../install/node-path.ts";
+import { createServiceFor } from "../service-access.ts";
 import { gatherStatus, type StatusFacts } from "../status-report.ts";
 import { renderStatus } from "../status-text.ts";
 
@@ -48,7 +49,7 @@ export async function run(args: readonly string[]): Promise<number> {
       userHome: homedir(),
       platform: process.platform,
       nodePath: await stableNodePath(process.execPath, realpath),
-      service: (await import("../wire.ts")).createServiceFor(paths),
+      service: createServiceFor(paths),
     };
   } catch (error) {
     err(`facta status: ${messageOf(error)}`);

@@ -22,6 +22,9 @@ export type ServiceKind = "launchd" | "systemd" | "schtasks";
 /** Why this home cannot have the service. `home` is null when the other one cannot be named. */
 export type ServiceBlocker = { readonly kind: "unavailable" } | { readonly kind: "foreign"; readonly home: string | null };
 
+/** This home's definition: there is none, the manager does not have its job, or it does. */
+export type Registration = "none" | "idle" | "loaded";
+
 export interface ServiceManager {
   readonly kind: ServiceKind;
   definitionPath(): string;
@@ -29,13 +32,18 @@ export interface ServiceManager {
   blocker(): Promise<ServiceBlocker | null>;
   /** The definition on disk is the one `install` would write. Runs no command. */
   isCurrent(spec: ServiceSpec): Promise<boolean>;
-  /** Writes and registers; does nothing for a definition that is in place. `started`: it also started the service. */
+  /**
+   * Writes and registers; does nothing for a definition that is in place. `started`: it also started the service.
+   * When a registering command fails, the file is as before (or gone), so the next call registers again.
+   */
   install(spec: ServiceSpec): Promise<{ changed: boolean; started: boolean }>;
   start(): Promise<void>;
   restart(): Promise<void>;
   stop(): Promise<void>;
-  /** For tests and the E2E cleanup: there is no CLI command yet. */
+  /** Removes this home's definition. For `init --no-service`, tests and the E2E cleanup: there is no command yet. */
   uninstall(): Promise<void>;
+  /** Runs no command when this home has no definition. */
+  registration(): Promise<Registration>;
   /** Runs no command when this home has no definition. "running" also needs the daemon to answer. */
   state(): Promise<ServiceState>;
 }

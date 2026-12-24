@@ -1,13 +1,15 @@
 import { serviceSpec } from "../service/spec.ts";
 import type { ServiceBlocker, ServiceManager } from "../service/types.ts";
-import type { InitContext, InitStep, StepPlan } from "./contract.ts";
-import { installAndStart, runningVersion, stopDaemon } from "./service-control.ts";
+import { StepFailure, type InitContext, type InitStep, type StepPlan } from "./contract.ts";
+import { DaemonStartError, installAndStart, runningVersion, stopDaemon } from "./service-control.ts";
 
 /* The user service that runs the daemon from `current`. It comes after `current`, which it starts. */
 
 const ON_DEMAND = "Nothing to do: the MCP server starts the daemon when an agent needs it.";
+const STILL_USED = "It keeps starting the daemon. There is no command to remove it yet.";
 
 const skipped = (detail: string): StepPlan => ({ state: "skipped", detail, manual: ON_DEMAND });
+const NOT_SET_UP = "not set up by this run";
 
 function blockedDetail(blocker: ServiceBlocker): string {
   if (blocker.kind === "unavailable") return "no user service manager; the daemon will start on demand";
@@ -22,9 +24,20 @@ async function isUp(ctx: InitContext, service: ServiceManager): Promise<boolean>
   );
 }
 
+/** `--no-service`, or an upgrade of a home whose service cannot be used: nothing is installed. */
+async function planWithout({ noService, service }: InitContext): Promise<StepPlan> {
+  const registration = noService ? ((await service?.registration()) ?? "none") : "none";
+  if (service === null || registration === "none") return skipped(NOT_SET_UP);
+  if (registration === "loaded") {
+    return { state: "skipped", detail: `${NOT_SET_UP}; the installed service stays and is still used`, manual: STILL_USED };
+  }
+  const detail = `remove the ${service.kind} definition at ${service.definitionPath()}, which is not loaded`;
+  return { state: "change", detail, notes: [ON_DEMAND] };
+}
+
 async function plan(ctx: InitContext): Promise<StepPlan> {
   const { service } = ctx;
-  if (!ctx.installService || service === null) return skipped("not set up by this run");
+  if (!ctx.installService || service === null) return planWithout(ctx);
   const blocker = await service.blocker();
   if (blocker !== null) return skipped(blockedDetail(blocker));
   if (await isUp(ctx, service)) return { state: "present", detail: `${service.kind} runs the daemon` };
@@ -33,12 +46,50 @@ async function plan(ctx: InitContext): Promise<StepPlan> {
     : { state: "change", detail: `restart the ${service.kind} service` };
 }
 
+/** `stopDaemon`, with what it could not do returned: the start that follows shows whether it matters. */
+async function stopFailure(ctx: InitContext): Promise<StepFailure | null> {
+  try {
+    await stopDaemon(ctx);
+    return null;
+  } catch (error) {
+    if (!(error instanceof StepFailure)) throw error;
+    return error;
+  }
+}
+
+/** For a daemon the service does not run: the service's can only take the lock once that one is gone. */
+async function stopThenStart(ctx: InitContext, service: ServiceManager): Promise<void> {
+  const unstopped = await stopFailure(ctx);
+  try {
+    await installAndStart(ctx, service);
+  } catch (error) {
+    if (unstopped === null || !(error instanceof DaemonStartError)) throw error;
+    throw new DaemonStartError(error.message, ctx.paths.daemonLog, unstopped.manual);
+  }
+}
+
+/**
+ * For the service's own daemon: the restart replaces it. A separate stop would let KeepAlive start
+ * another, which the restart then kills.
+ */
+async function replaceOwn(ctx: InitContext, service: ServiceManager): Promise<void> {
+  try {
+    await installAndStart(ctx, service);
+  } catch (error) {
+    // Registered and restarted, yet a daemon of another version still answers: it was not the service's after all.
+    const registered = await service.isCurrent(serviceSpec(ctx.platform, ctx.paths));
+    const running = await runningVersion(ctx);
+    if (!(error instanceof DaemonStartError) || !registered || running === null || running === ctx.version) throw error;
+    await stopThenStart(ctx, service);
+  }
+}
+
 async function apply(ctx: InitContext): Promise<void> {
-  if (ctx.service === null) return;
-  // Whoever started it: the service's daemon can only take the lock once this one is gone. A daemon
-  // that will not stop fails the wait below, or is the service's own, which the restart ends.
-  await stopDaemon(ctx).catch(() => undefined);
-  await installAndStart(ctx, ctx.service);
+  const { service } = ctx;
+  if (service === null) return;
+  if (!ctx.installService) return service.uninstall();
+  if ((await service.state()) === "running") return replaceOwn(ctx, service);
+  await stopThenStart(ctx, service);
 }
 
 export const service: InitStep = { name: "service", plan, apply };

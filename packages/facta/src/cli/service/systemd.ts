@@ -1,8 +1,8 @@
 import { posix } from "node:path";
-import { blockedError, mustRun, notInstalled, readDefinition } from "./definition.ts";
+import { blockedError, mustRun, notInstalled, orUndo, putBack, readDefinition } from "./definition.ts";
 import { homeInUnit, renderSystemd } from "./render-systemd.ts";
 import { SYSTEMD_UNIT } from "./spec.ts";
-import type { ServiceBlocker, ServiceDeps, ServiceManager, ServiceSpec, ServiceState } from "./types.ts";
+import type { Registration, ServiceBlocker, ServiceDeps, ServiceManager, ServiceSpec, ServiceState } from "./types.ts";
 
 /*
  * Linux: a `systemd --user` unit. The user manager does not follow HOME, so nothing here changes a
@@ -46,14 +46,33 @@ async function install(unit: Systemd, deps: ServiceDeps, spec: ServiceSpec): Pro
   const blocker = await blockerOf(unit);
   if (blocker !== null) throw blockedError(blocker);
   const content = renderSystemd(spec);
-  const changed = (await deps.fs.read(unit.path)) !== content;
-  if (changed) {
-    await deps.fs.mkdir(spec.logDir);
-    await deps.fs.write(unit.path, content);
-    await unit.systemctl("daemon-reload");
-  }
-  if (changed || !(await unit.succeeds("is-enabled", SYSTEMD_UNIT))) await unit.systemctl("enable", SYSTEMD_UNIT);
+  const previous = await deps.fs.read(unit.path);
+  const changed = previous !== content;
+  if (changed) await deps.fs.mkdir(spec.logDir);
+  await orUndo(
+    async () => {
+      if (changed) {
+        await deps.fs.write(unit.path, content);
+        await unit.systemctl("daemon-reload");
+      }
+      if (changed || !(await unit.succeeds("is-enabled", SYSTEMD_UNIT))) await unit.systemctl("enable", SYSTEMD_UNIT);
+    },
+    // An unchanged file stays: the next `install` sees that the unit is not enabled.
+    async () => {
+      if (!changed) return;
+      // `disable` needs the file, to know which links `enable` made.
+      if (previous === null) await unit.succeeds("disable", SYSTEMD_UNIT);
+      await putBack(deps.fs, unit.path, previous);
+      await unit.succeeds("daemon-reload");
+    },
+  );
   return { changed, started: false };
+}
+
+async function registration(unit: Systemd): Promise<Registration> {
+  if ((await unit.definition()).owner !== "this") return "none";
+  const loaded = (await unit.succeeds("is-enabled", SYSTEMD_UNIT)) || (await unit.succeeds("is-active", SYSTEMD_UNIT));
+  return loaded ? "loaded" : "idle";
 }
 
 async function state(unit: Systemd, deps: ServiceDeps): Promise<ServiceState> {
@@ -89,6 +108,7 @@ export function systemdManager(deps: ServiceDeps): ServiceManager {
       await deps.fs.remove(unit.path);
       await unit.succeeds("daemon-reload");
     },
+    registration: () => registration(unit),
     state: () => state(unit, deps),
   };
 }

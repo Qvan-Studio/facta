@@ -22,7 +22,7 @@ delete process.env.FACTA_HOME;
 const load = (file) => import(pathToFileURL(join(installedPackage(home), "dist", file)).href);
 let modules;
 try {
-  modules = await Promise.all(["cli/wire.js", "home/paths.js"].map(load));
+  modules = await Promise.all(["cli/service-access.js", "home/paths.js"].map(load));
 } catch (error) {
   if (error.code !== "ERR_MODULE_NOT_FOUND") throw error;
 }

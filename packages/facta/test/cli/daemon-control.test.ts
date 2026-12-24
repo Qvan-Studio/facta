@@ -62,6 +62,16 @@ describe("what a service manager asks of the daemon", () => {
     await expect(serviceDaemon(paths).shutdownAndWait(200)).rejects.toThrow("did not exit");
   });
 
+  it("says which daemon to stop, and nothing of its advice, when it refuses this version", async () => {
+    const { paths, child } = await world(() => undefined);
+    const refusing = new FakeDaemon({ mismatch: true, token: await ensureToken(paths), socketPath: paths.socket });
+    await refusing.start();
+    cleanups.push(() => refusing.stop());
+    const stopped = serviceDaemon(paths).shutdownAndWait(5_000);
+    await expect(stopped).rejects.toThrow(`(pid ${child.pid})`);
+    await expect(stopped).rejects.not.toThrow("facta upgrade");
+  });
+
   it("returns at once when no daemon runs", async () => {
     const { paths } = await world(() => undefined);
     await expect(serviceDaemon(paths).shutdownAndWait(5_000)).resolves.toBeUndefined();
