@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, readlink, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readCurrent, switchCurrent, type CurrentLinkDeps } from "../../../src/cli/install/current-link.ts";
@@ -111,6 +111,30 @@ describe("switchCurrent", () => {
 
 describe("readCurrent", () => {
   const makeDir = useTempDirs();
+
+  /** A home with 0.1.0 current, and a second path that leads to the same home. */
+  async function aliased() {
+    const home = await makeDir();
+    const layout = installLayout(home);
+    await mkdir(layout.versionDir("0.1.0"), { recursive: true });
+    await writeFile(join(layout.versionDir("0.1.0"), ".complete"), "");
+    await switchCurrent(layout, "0.1.0");
+    const alias = join(await makeDir(), "alias");
+    await symlink(home, alias, "junction");
+    return { layout, alias: installLayout(alias) };
+  }
+
+  it("reads the version when the home is reached by another path", async () => {
+    const { alias } = await aliased();
+    expect(await readCurrent(alias)).toBe("0.1.0");
+  });
+
+  it("reads it even when the version folder was deleted by hand, as by the same path", async () => {
+    const { layout, alias } = await aliased();
+    await rm(layout.versionDir("0.1.0"), { recursive: true });
+    expect(await readCurrent(layout)).toBe("0.1.0");
+    expect(await readCurrent(alias)).toBe("0.1.0");
+  });
 
   it("is null when current is a plain directory", async () => {
     const layout = installLayout(await makeDir());
