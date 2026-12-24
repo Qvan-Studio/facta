@@ -8,7 +8,7 @@ const SHIM_ONLY = new Set(["cwd", "userRequested"]);
 const SAMPLES: Record<string, Record<string, unknown>> = {
   remember: { text: "Use pnpm in this repo", scope: "repo", kind: "convention", tags: ["tooling"], userRequested: true, cwd: "/work/widgets" },
   recall: { query: "package manager", limit: 5, scope: "all", cwd: "/work/widgets" },
-  update: { id: "01939c4e-7a2b-7000-8000-000000000001", text: "Use pnpm", kind: "convention", tags: ["tooling"] },
+  update: { id: "01939c4e-7a2b-7000-8000-000000000001", text: "Use pnpm", kind: "convention", tags: ["tooling"], userRequested: true },
   forget: { id: "01939c4e-7a2b-7000-8000-000000000001" },
   pin: { id: "01939c4e-7a2b-7000-8000-000000000001", pinned: true },
   context: { cwd: "/work/widgets" },

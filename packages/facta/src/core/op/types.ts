@@ -11,7 +11,7 @@ import type { DeviceId, MemoryId, OpId } from "./ids.ts";
 /** `global`, or `repo:` and 2..20 path segments (`repo:acme/widgets`, `repo:acme/platform/widgets`). */
 export type MemoryScope = "global" | `repo:${string}/${string}`;
 export type MemoryKind = "fact" | "preference" | "convention" | "decision" | "gotcha";
-/** manual: the user explicitly asked (CLI, viewer, MCP `remember` with userRequested: true).
+/** manual: the user explicitly asked (CLI, viewer, MCP `remember` or `update` with userRequested: true).
  *  agent: the default for MCP `remember`. extracted: transcript extraction.
  *  Only `manual` makes a chain a keeper. */
 export type MemorySource = "manual" | "agent" | "extracted";

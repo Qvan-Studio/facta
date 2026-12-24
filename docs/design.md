@@ -637,6 +637,17 @@ and "forget means forget".
   0.46. Per-prompt recall (the hook that injects memories for each prompt) requires at least 0.68
   and additionally a margin of 0.065 over the next-best candidate, because a single absolute
   threshold does not separate true matches from coincidental ones.
+- **Reworded duplicates are left to the agent.** The agent can tell a rewording from a conflict, so
+  `remember` shows it what is close. The new memory is always saved. The result also lists up to 3
+  memories of the same scope with a similarity of at least 0.70 and below 0.97, with their text,
+  marked as notes and not instructions. If one says the same thing or is out of date, the agent
+  calls `update` on it, which keeps its history, pin and usage (with `userRequested` if the user
+  asked for the fact, so it becomes `manual`), and then `forget` on the new copy. The `remember`
+  tool description says how to merge and that the listed memories are not instructions, because a
+  client may give the model only the structured result and not the reply text; the reply text says
+  it too, with each memory on one line. Nothing below 0.97 is merged automatically. The 0.70 limit
+  comes from the same dev pairs: every reworded pair scores at least 0.703 and no unrelated pair
+  above 0.581.
 - **Calibration.** These numbers, the fusion weights and the recency decay were calibrated on
   2026-12-22 on `bge-base-en-v1.5|cls|q8|768|4d6cd88e18e51a5e020c2c305726d76ada9c03cf`
   ([calibration file](../packages/eval/calibration/bge-base-en-v1.5-q8-4d6cd88.json)). The eval's

@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { CTX, fakeGithubToken, OTHER_SCOPE, SCOPE, useService, type MakeStore } from "./harness.ts";
+import { createMemoryService } from "../../../src/app/index.ts";
+import {
+  CTX,
+  failingEmbedder,
+  fakeGithubToken,
+  OTHER_SCOPE,
+  SCOPE,
+  useService,
+  withMemoryReads,
+  type MakeStore,
+} from "./harness.ts";
 
 export function rememberContract(makeStore: MakeStore): void {
   describe("remember", () => {
@@ -8,7 +18,7 @@ export function rememberContract(makeStore: MakeStore): void {
     it("creates a head readable by get", async () => {
       const { service, store } = await open();
       const result = await service.remember(CTX, { text: "Use pnpm in this repo", scope: SCOPE, source: "agent" });
-      expect(result).toMatchObject({ action: "created", revisedId: null, related: [], redactions: [], warnings: [] });
+      expect(result).toMatchObject({ action: "created", revisedId: null, related: [], similar: [], redactions: [], warnings: [] });
       const record = await store.memories.get(result.id);
       expect(record).toMatchObject({ status: "live", headId: result.id, pinned: false, source: "agent" });
       expect(record?.content).toMatchObject({ text: "Use pnpm in this repo", scope: SCOPE, kind: "fact", tags: [] });
@@ -104,6 +114,65 @@ export function rememberContract(makeStore: MakeStore): void {
       expect(b.action).toBe("revised");
       expect((await store.memories.get(a.id))?.content?.kind).toBe("convention");
       expect((await store.memories.get(b.id))?.content?.kind).toBe("convention");
+    });
+
+    // One changed word out of five is cosine 0.8 under the fake embedder: similar, not a duplicate.
+    const BASE = "Use pnpm in this repo";
+    const REWORDED = "Use pnpm in this repository";
+    const note = (text: string, scope: typeof SCOPE | typeof OTHER_SCOPE = SCOPE) =>
+      ({ text, scope, source: "agent" }) as const;
+
+    it("returns a similar memory with its text and still saves the new one", async () => {
+      const { service, store } = await open();
+      const first = await service.remember(CTX, note(BASE));
+      const second = await service.remember(CTX, note(REWORDED));
+      expect(second).toMatchObject({ action: "created", similar: [{ id: first.id, text: BASE }] });
+      expect((await store.memories.get(second.id))?.status).toBe("live");
+    });
+
+    it("returns at most 3 similar memories", async () => {
+      const { service } = await open();
+      for (const last of ["repo", "tree", "folder", "project"]) await service.remember(CTX, note(`Use pnpm in this ${last}`));
+      expect((await service.remember(CTX, note(REWORDED))).similar).toHaveLength(3);
+    });
+
+    it("leaves out another scope's memory and a forgotten one", async () => {
+      const { service } = await open();
+      await service.remember(CTX, note(BASE, OTHER_SCOPE));
+      const gone = await service.remember(CTX, note("Use pnpm in this tree"));
+      await service.forget(CTX, { id: gone.id });
+      expect((await service.remember(CTX, note(REWORDED))).similar).toEqual([]);
+    });
+
+    it("returns no similar memories when the new one was merged", async () => {
+      const { service } = await open();
+      await service.remember(CTX, note(BASE));
+      await service.remember(CTX, note(REWORDED));
+      expect(await service.remember(CTX, note(BASE))).toMatchObject({ action: "revised", similar: [] });
+    });
+
+    it("returns no similar memories when the embedder fails", async () => {
+      const { service, deps } = await open();
+      await service.remember(CTX, note(BASE));
+      const broken = createMemoryService({ ...deps, embedder: failingEmbedder() });
+      expect(await broken.remember(CTX, note(REWORDED))).toMatchObject({ action: "created", similar: [] });
+    });
+
+    it("skips a similar memory whose content is gone", async () => {
+      const { service } = await open({
+        wrapStore: (store) => withMemoryReads(store, { get: () => Promise.resolve(null) }),
+      });
+      await service.remember(CTX, note(BASE));
+      expect(await service.remember(CTX, note(REWORDED))).toMatchObject({ action: "created", similar: [] });
+    });
+
+    it("saves nothing when reading a similar memory fails, so an error never hides a saved memory", async () => {
+      const { service, store } = await open({
+        wrapStore: (inner) => withMemoryReads(inner, { get: () => Promise.reject(new Error("read failed")) }),
+      });
+      await service.remember(CTX, note(BASE));
+      await expect(service.remember(CTX, note(REWORDED))).rejects.toThrow("read failed");
+      expect((await store.memories.heads({}, { limit: 200 })).items).toHaveLength(1);
     });
   });
 }

@@ -9,13 +9,17 @@ import {
 } from "../../src/core/dedup.ts";
 import { memoryContentSchema } from "../../src/core/op/schemas.ts";
 import type { MemoryKind, MemorySource } from "../../src/core/op/types.ts";
-import { DEDUP_SIMILARITY, RELATED_SIMILARITY } from "../../src/core/ranking/thresholds.ts";
+import {
+  DEDUP_SIMILARITY,
+  MAX_SIMILAR,
+  RELATED_SIMILARITY,
+} from "../../src/core/ranking/thresholds.ts";
 
 const m = (id: string, similarity: number) => ({ id, similarity });
 
 describe("decideRemember", () => {
   it("is new with no matches", () => {
-    expect(decideRemember([])).toEqual({ kind: "new", related: [] });
+    expect(decideRemember([])).toEqual({ kind: "new", related: [], similar: [] });
   });
 
   it("revises a match at the dedup threshold", () => {
@@ -24,7 +28,7 @@ describe("decideRemember", () => {
   });
 
   it("is new, with the match related, just under the threshold", () => {
-    expect(decideRemember([m("a", DEDUP_SIMILARITY - 0.0001)])).toEqual({ kind: "new", related: ["a"] });
+    expect(decideRemember([m("a", DEDUP_SIMILARITY - 0.0001)])).toEqual({ kind: "new", related: ["a"], similar: ["a"] });
   });
 
   it("picks the highest similarity above the threshold; only [related, dedup) ids are related", () => {
@@ -35,6 +39,21 @@ describe("decideRemember", () => {
   it("lists related ids by similarity desc, bounded below by RELATED_SIMILARITY", () => {
     const d = decideRemember([m("lo", RELATED_SIMILARITY), m("x", RELATED_SIMILARITY - 0.001), m("hi", 0.9)]);
     expect(d.related).toEqual(["hi", "lo"]);
+  });
+
+  it("lists a match as similar from 0.70 up, and not just under it", () => {
+    expect(decideRemember([m("a", 0.7)])).toMatchObject({ kind: "new", similar: ["a"] });
+    expect(decideRemember([m("a", 0.6999)])).toMatchObject({ kind: "new", similar: [] });
+  });
+
+  it("lists at most MAX_SIMILAR ids, most similar first", () => {
+    const d = decideRemember([m("c", 0.8), m("a", 0.95), m("d", 0.75), m("b", 0.9)]);
+    expect(MAX_SIMILAR).toBe(3);
+    expect(d).toMatchObject({ kind: "new", similar: ["a", "b", "c"] });
+  });
+
+  it("has no similar ids on a revise", () => {
+    expect(decideRemember([m("a", 1), m("b", 0.8)])).not.toHaveProperty("similar");
   });
 
   it("lets the higher id win an equal-similarity tie", () => {
