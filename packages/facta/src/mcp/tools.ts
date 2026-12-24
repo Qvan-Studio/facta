@@ -81,7 +81,7 @@ export const TOOLS: readonly ToolDef[] = [
     name: "remember",
     title: "Remember a fact",
     description:
-      'Save one durable fact so future sessions, in any agent tool and on any of the user\'s devices, can recall it. Good memories: a convention this repository follows, a decision and its reason, a command that works, an approach that was tried and failed, a user preference. Write one self-contained fact per call, in one or two sentences that make sense without this conversation. Do not save secrets, credentials, temporary task state, or facts already written in the repository\'s docs. A near-duplicate of an existing memory updates it instead of adding a copy. Scope "repo" (the default inside a git repository) applies to this repository only; "global" applies everywhere and suits the user\'s personal preferences. Set userRequested to true only when the user explicitly asked you to remember this; such memories are never pruned automatically. Leave it false when you decide on your own that a fact is worth saving.',
+      'Save one durable fact so future sessions, in any agent tool and on any of the user\'s devices, can recall it. Good memories: a convention this repository follows, a decision and its reason, a command that works, an approach that was tried and failed, a user preference. Write one self-contained fact per call, in one or two sentences that make sense without this conversation. Do not save secrets, credentials, temporary task state, or facts already written in the repository\'s docs. Text that is nearly identical to an existing memory updates it. If the reply lists similar memories, merge them as it explains. Scope "repo" (the default inside a git repository) applies to this repository only; "global" applies everywhere and suits the user\'s personal preferences. Set userRequested to true only when the user explicitly asked you to remember this; such memories are never pruned automatically. Leave it false when you decide on your own that a fact is worth saving.',
     inputSchema: z.object({
       text: textArg,
       scope: z.enum(["repo", "global"]).optional().describe('"repo" for this repository only, "global" for everywhere.'),
@@ -128,7 +128,7 @@ export const TOOLS: readonly ToolDef[] = [
     title: "Correct a memory",
     description:
       "Replace the text of a memory that is wrong or out of date, optionally with a new kind or tags. The old version stays in history. Get the id from recall. To remove a memory completely, use forget.",
-    inputSchema: z.object({ id: idArg, text: textArg, kind: kindArg, tags: tagsArg }),
+    inputSchema: z.object({ id: idArg, text: textArg, kind: kindArg, tags: tagsArg, userRequested: userRequestedArg }),
     method: "memory.update",
     annotations: { destructiveHint: false, idempotentHint: true },
     params: (input, ctx) => ({
@@ -137,7 +137,7 @@ export const TOOLS: readonly ToolDef[] = [
       text: input.text,
       ...optional("kind", input.kind),
       ...optional("tags", input.tags),
-      source: "agent",
+      source: input.userRequested === true ? "manual" : "agent",
     }),
     render: (result) => renderUpdate(result),
   }),
@@ -145,7 +145,7 @@ export const TOOLS: readonly ToolDef[] = [
     name: "forget",
     title: "Forget a memory",
     description:
-      "Permanently delete a memory and all its earlier versions on every device the user syncs. Use it only when the user asks, or when the memory is wrong and must not survive even as history. To correct a memory, use update.",
+      "Permanently delete a memory and all its earlier versions on every device the user syncs. Use it only when the user asks, when the memory is wrong and must not survive even as history, or to remove a copy you just saved. To correct a memory, use update.",
     inputSchema: z.object({ id: idArg }),
     method: "memory.forget",
     annotations: { destructiveHint: true, idempotentHint: true },

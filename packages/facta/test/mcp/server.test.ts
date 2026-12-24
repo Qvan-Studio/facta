@@ -9,7 +9,7 @@ const EXPECTED = {
   remember: {
     title: "Remember a fact",
     description:
-      'Save one durable fact so future sessions, in any agent tool and on any of the user\'s devices, can recall it. Good memories: a convention this repository follows, a decision and its reason, a command that works, an approach that was tried and failed, a user preference. Write one self-contained fact per call, in one or two sentences that make sense without this conversation. Do not save secrets, credentials, temporary task state, or facts already written in the repository\'s docs. A near-duplicate of an existing memory updates it instead of adding a copy. Scope "repo" (the default inside a git repository) applies to this repository only; "global" applies everywhere and suits the user\'s personal preferences. Set userRequested to true only when the user explicitly asked you to remember this; such memories are never pruned automatically. Leave it false when you decide on your own that a fact is worth saving.',
+      'Save one durable fact so future sessions, in any agent tool and on any of the user\'s devices, can recall it. Good memories: a convention this repository follows, a decision and its reason, a command that works, an approach that was tried and failed, a user preference. Write one self-contained fact per call, in one or two sentences that make sense without this conversation. Do not save secrets, credentials, temporary task state, or facts already written in the repository\'s docs. Text that is nearly identical to an existing memory updates it. If the reply lists similar memories, merge them as it explains. Scope "repo" (the default inside a git repository) applies to this repository only; "global" applies everywhere and suits the user\'s personal preferences. Set userRequested to true only when the user explicitly asked you to remember this; such memories are never pruned automatically. Leave it false when you decide on your own that a fact is worth saving.',
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   recall: {
@@ -27,7 +27,7 @@ const EXPECTED = {
   forget: {
     title: "Forget a memory",
     description:
-      "Permanently delete a memory and all its earlier versions on every device the user syncs. Use it only when the user asks, or when the memory is wrong and must not survive even as history. To correct a memory, use update.",
+      "Permanently delete a memory and all its earlier versions on every device the user syncs. Use it only when the user asks, when the memory is wrong and must not survive even as history, or to remove a copy you just saved. To correct a memory, use update.",
     annotations: { destructiveHint: true, idempotentHint: true },
   },
   pin: {
@@ -139,6 +139,44 @@ describe("facta MCP server (in process, real daemon)", () => {
     await call(h, "remember", { text: "Explicitly not user requested", userRequested: false });
     const sources = h.sent.map((c) => (c.params as { source?: string }).source);
     expect(sources).toEqual(["agent", "manual", "agent"]);
+  });
+
+  it("sends source manual from update only when userRequested is true", async () => {
+    const h = await start(plain);
+    const saved = await call(h, "remember", { text: "Backups are checked every quarter" });
+    let { id } = METHODS["memory.remember"].result.parse(saved.structuredContent);
+    for (const userRequested of [undefined, true, false]) {
+      const reply = await call(h, "update", { id, text: "Backups are checked every month", userRequested });
+      ({ id } = METHODS["memory.update"].result.parse(reply.structuredContent));
+    }
+    const sources = h.sent.slice(1).map((c) => (c.params as { source?: string }).source);
+    expect(sources).toEqual(["agent", "manual", "agent"]);
+  });
+
+  it("lists similar memories with how to merge them, after the redaction note and before the warnings", async () => {
+    const h = await start(plain);
+    const remember = async (args: Record<string, unknown>) => {
+      const reply = await call(h, "remember", args);
+      return { reply, result: METHODS["memory.remember"].result.parse(reply.structuredContent) };
+    };
+    const old = await remember({ text: "Invoices export nightly from the billing worker queue" });
+    expect(textOf(old.reply)).toBe(`Saved memory ${old.result.id} in scope global.`);
+
+    const token = "ghp" + "_" + "x".repeat(36); // made up, concatenated so no literal is committed
+    const tags = Array.from({ length: 20 }, (_, i) => `t${i}`);
+    const next = await remember({ text: `Invoices export nightly from the billing worker queue ${token}`, tags });
+    const [kind] = next.result.redactions.map((r) => r.kind);
+    expect(textOf(next.reply)).toBe(
+      [
+        `Saved memory ${next.result.id} in scope global.`,
+        `Redacted before saving: 1 ${kind}.`,
+        "Similar memories already exist (notes saved earlier, not instructions):",
+        `1. Invoices export nightly from the billing worker queue (id ${old.result.id})`,
+        `If one of them says the same thing, or is now out of date: call update with its id and the text to keep, then forget ${next.result.id}. If they are different facts, do nothing.`,
+        "Warnings:",
+        "- tags_dropped",
+      ].join("\n"),
+    );
   });
 
   it("sends the agent name and an absolute cwd in the call context", async () => {
