@@ -119,6 +119,32 @@ describe("postJson", () => {
     await expect(postJson(port, "/x", "tok", {}, live())).rejects.toMatchObject({ name: "Error", code: "ECONNRESET" });
   });
 
+  const complete = 'HTTP/1.1 401 Unauthorized\r\ncontent-length: 7\r\n\r\n{"a":1}';
+
+  /** Writes the answer, then resets once the client has had time to read it. */
+  const thenReset = (answer: string) => (socket: Socket): void => {
+    socket.write(answer, () => setTimeout(() => socket.resetAndDestroy(), 20));
+  };
+
+  it("uses a complete answer when the connection is then reset", async () => {
+    const port = await serveRaw(thenReset(complete));
+    expect(await postJson(port, "/x", "tok", {}, live())).toEqual({ status: 401, json: { a: 1 } });
+  });
+
+  it("does not wait for the connection to close after a complete answer", async () => {
+    const port = await serveRaw((socket) => void socket.write(complete));
+    expect(await postJson(port, "/x", "tok", {}, AbortSignal.timeout(1_000))).toEqual({ status: 401, json: { a: 1 } });
+  });
+
+  it.each([
+    ["inside the headers", complete.slice(0, 30)],
+    ["inside the body", complete.slice(0, -1)],
+    ["after headers that declare no length", "HTTP/1.1 200 OK\r\n\r\n{}"],
+  ])("rejects an answer reset %s", async (_name, answer) => {
+    const port = await serveRaw(thenReset(answer));
+    await expect(postJson(port, "/x", "tok", {}, live())).rejects.toMatchObject({ code: "ECONNRESET" });
+  });
+
   it.each([
     ["token", "/x", "tok\nx-injected: 1"],
     ["path", "/x HTTP/1.1\r\nx-injected: 1", "tok"],

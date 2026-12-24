@@ -27,7 +27,17 @@ function parseJson(text: string): unknown {
 /** With the code `node:http` gave it, which is what `FACTA_HOOK_DEBUG` prints. */
 const cutOff = (): Error => Object.assign(new Error("response cut off"), { code: "ECONNRESET" });
 
-/** The whole answer, once the daemon has closed the connection. */
+const declaredLength = (head: string): string | undefined => /^content-length:[ \t]*(\d+)[ \t]*$/im.exec(head)?.[1];
+
+/** Whether the headers and the declared bytes of body are all in, so there is nothing to wait for. */
+function isComplete(answer: Buffer): boolean {
+  const end = answer.indexOf(HEADER_END);
+  if (end === -1) return false;
+  const declared = declaredLength(answer.toString("latin1", 0, end));
+  return Number(declared) === answer.length - end - HEADER_END.length;
+}
+
+/** A complete answer, or all there was when the daemon closed the connection. */
 function parseAnswer(answer: Buffer): PostResult {
   const end = answer.indexOf(HEADER_END);
   if (end === -1) throw cutOff();
@@ -36,7 +46,7 @@ function parseAnswer(answer: Buffer): PostResult {
   if (status === undefined) throw new Error("not an HTTP response");
   const body = answer.subarray(end + HEADER_END.length);
   if (body.length > MAX_RESPONSE_BYTES) throw new RangeError("response too large");
-  const declared = /^content-length:[ \t]*(\d+)[ \t]*$/im.exec(head)?.[1];
+  const declared = declaredLength(head);
   if (declared === undefined) return { status: Number(status), json: undefined };
   if (body.length !== Number(declared)) throw cutOff();
   return { status: Number(status), json: parseJson(body.toString("utf8")) };
@@ -61,21 +71,29 @@ function exchange(port: number, text: string, signal: AbortSignal): Promise<Post
     const socket = new Socket({ signal });
     const chunks: Buffer[] = [];
     let size = 0;
-    socket.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size <= MAX_RESPONSE_BYTES + MAX_HEADER_BYTES) return void chunks.push(chunk);
-      reject(new RangeError("response too large"));
-      socket.destroy();
-    });
-    socket.on("end", () => {
+    const settle = (answer: Buffer): void => {
       try {
-        resolve(parseAnswer(Buffer.concat(chunks)));
+        resolve(parseAnswer(answer));
       } catch (error) {
         reject(error);
       }
+    };
+    socket.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_RESPONSE_BYTES + MAX_HEADER_BYTES) {
+        reject(new RangeError("response too large"));
+        return void socket.destroy();
+      }
+      chunks.push(chunk);
+      // Not left to `end`: a reset may come instead, when the daemon did not read the request.
+      const answer = Buffer.concat(chunks);
+      if (!isComplete(answer)) return;
+      settle(answer);
+      socket.destroy();
     });
+    socket.on("end", () => settle(Buffer.concat(chunks)));
     socket.on("error", reject);
-    // After `end` this is a no-op; before it, the answer was cut off.
+    // Once the answer is settled this is a no-op; before that, it was cut off.
     socket.on("close", () => reject(cutOff()));
     socket.connect(port, "127.0.0.1");
     socket.write(text); // no `end`: the daemon closes the connection after its answer
