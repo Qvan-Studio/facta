@@ -2,6 +2,8 @@ import type { IncomingMessage } from "node:http";
 import { RelayError } from "../errors.ts";
 
 const tooLarge = (): RelayError => new RelayError("payload-too-large", "The request body is too large");
+// The client went away: its doing, not a relay failure.
+const cutOff = (): RelayError => new RelayError("invalid-request", "The request body was cut off");
 
 /** The raw bytes, at most `cap`. Over the cap it rejects and stops reading. */
 export function readBody(req: IncomingMessage, cap: number): Promise<Uint8Array> {
@@ -21,9 +23,9 @@ export function readBody(req: IncomingMessage, cap: number): Promise<Uint8Array>
     };
     req.on("data", onData);
     req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
+    req.on("error", () => reject(cutOff())); // ECONNRESET, emitted before "close"
     req.on("close", () => {
-      if (!req.complete) reject(new RelayError("invalid-request", "The request body was cut off"));
+      if (!req.complete) reject(cutOff());
     });
   });
 }

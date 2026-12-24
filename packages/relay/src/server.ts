@@ -19,34 +19,46 @@ import { openStore } from "./services/store.ts";
 export interface RunningRelay {
   readonly url: string;
   readonly port: number;
+  /** Open sockets, whatever their state: a way to see that refused clients are let go. */
+  connections(): Promise<number>;
   close(): Promise<void>;
 }
 
 export interface RelayDeps {
   readonly now?: Now;
   readonly log?: (line: string) => void;
+  /** Shorter in tests. */
+  readonly timeouts?: Partial<Timeouts>;
 }
 
-const HEADERS_TIMEOUT_MS = 10_000;
-const REQUEST_TIMEOUT_MS = 60_000;
+export interface Timeouts {
+  readonly headersMs: number;
+  readonly requestMs: number;
+  /** How often node:http looks for timed-out requests: the two above can be this much late. */
+  readonly checkEveryMs: number;
+  /** How long a refused upload is still read before the socket is dropped. */
+  readonly lingerMs: number;
+}
+
+const TIMEOUTS: Timeouts = { headersMs: 10_000, requestMs: 60_000, checkEveryMs: 30_000, lingerMs: 2_000 };
 const PURGE_EVERY_MS = 60_000;
 const CLOSE_GRACE_MS = 5_000;
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 
-function createHttpServer(handle: Handler): { server: Server; inFlight: Set<Promise<void>> } {
+function createHttpServer(handle: Handler, timeouts: Timeouts): { server: Server; inFlight: Set<Promise<void>> } {
   const inFlight = new Set<Promise<void>>();
-  const server = createServer({ requireHostHeader: false }, (req, res) => {
+  const server = createServer({ requireHostHeader: false, connectionsCheckingInterval: timeouts.checkEveryMs }, (req, res) => {
     applyBaseHeaders(res);
     const running = handle(req, res).catch(() => void res.destroy());
     inFlight.add(running);
     void running.finally(() => inFlight.delete(running));
   });
-  server.headersTimeout = HEADERS_TIMEOUT_MS;
-  server.requestTimeout = REQUEST_TIMEOUT_MS;
+  server.headersTimeout = timeouts.headersMs;
+  server.requestTimeout = timeouts.requestMs;
   server.on("checkExpectation", (_req, res: ServerResponse) => {
     applyBaseHeaders(res);
-    sendError(res, new RelayError("invalid-request", "Unsupported Expect header"), 417);
+    sendError(res, new RelayError("invalid-request", "Unsupported Expect header"), timeouts.lingerMs, 417);
   });
   server.on("clientError", (error: NodeJS.ErrnoException, socket) => {
     refuseSocket(socket, error.code === "ERR_HTTP_REQUEST_TIMEOUT" ? 408 : 400);
@@ -91,7 +103,9 @@ export async function startRelay(config: RelayConfig, deps: RelayDeps = {}): Pro
   const context: RelayContext = { ...config, db, blobs, now };
   const limiter = createRateLimiter(config.requestsPerMinute, now);
   const routes = [groupRoutes, headerRoutes, deleteRoutes, bodyRoutes].flatMap((build) => build(context));
-  const { server, inFlight } = createHttpServer(createRouter(routes, { ...context, limiter, log }));
+  const timeouts = { ...TIMEOUTS, ...deps.timeouts };
+  const router = createRouter(routes, { ...context, limiter, log, lingerMs: timeouts.lingerMs });
+  const { server, inFlight } = createHttpServer(router, timeouts);
   let port: number;
   try {
     port = await listen(server, config.host, config.port);
@@ -109,6 +123,7 @@ export async function startRelay(config: RelayConfig, deps: RelayDeps = {}): Pro
   return {
     url: `http://${host}:${port}`,
     port,
+    connections: () => new Promise((resolve, reject) => server.getConnections((error, n) => (error ? reject(error) : resolve(n)))),
     close: () =>
       (closing ??= (async () => {
         clearInterval(timer);

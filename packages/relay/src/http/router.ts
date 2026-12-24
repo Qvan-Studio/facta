@@ -28,6 +28,8 @@ export interface Route {
 export interface RouterDeps extends PushDeps {
   readonly limiter: RateLimiter;
   readonly log: Log;
+  /** How long a refused upload is still read. */
+  readonly lingerMs: number;
 }
 
 interface Match {
@@ -72,7 +74,7 @@ function fail(deps: RouterDeps, res: ServerResponse, error: unknown): void {
     deps.log("error", "request failed", { errName: error instanceof Error ? error.name : "unknown" });
   }
   if (res.headersSent) res.destroy();
-  else sendError(res, error instanceof RelayError ? error : new RelayError("internal", "Internal error"));
+  else sendError(res, error instanceof RelayError ? error : new RelayError("internal", "Internal error"), deps.lingerMs);
 }
 
 export function createRouter(routes: readonly Route[], deps: RouterDeps) {

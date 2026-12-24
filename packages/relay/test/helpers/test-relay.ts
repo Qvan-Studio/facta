@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { OpHeader } from "@qvan-studio/facta-protocol";
 import { afterEach, expect } from "vitest";
 import { parseRelayConfig, type RelayConfig } from "../../src/config.ts";
-import { startRelay, type RunningRelay } from "../../src/server.ts";
+import { startRelay, type RelayDeps, type RunningRelay } from "../../src/server.ts";
 import { groupId, makeGenesis, makeHeader, signRequest, testKey, type TestKey } from "./signer.ts";
 
 export interface Reply {
@@ -78,12 +78,13 @@ export const encodeBody = (body: unknown): Uint8Array =>
 export async function startTestRelay(
   overrides: Partial<RelayConfig> = {},
   dataDir?: string,
+  deps: Pick<RelayDeps, "timeouts"> = {},
 ): Promise<TestRelay> {
   const dir = dataDir ?? (await tempDir());
   const config = { ...parseRelayConfig(["--port", "0", "--data-dir", dir], {}), ...overrides };
   const logs: string[] = [];
   let clock = 1_767_225_660_000;
-  const relay = await startRelay(config, { now: () => clock, log: (line) => logs.push(line) });
+  const relay = await startRelay(config, { ...deps, now: () => clock, log: (line) => logs.push(line) });
   const test: TestRelay = {
     relay,
     dataDir: dir,

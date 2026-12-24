@@ -29,16 +29,47 @@ const errorBody = (error: RelayError): ErrorResponse => ({
 
 function sendJson(res: ServerResponse, status: number, json: unknown): void {
   const body = JSON.stringify(json);
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(body) });
+  writeJsonHead(res, status, body);
   res.end(body);
 }
 
-export function sendError(res: ServerResponse, error: RelayError, status: number = STATUS_OF[error.code]): void {
+function writeJsonHead(res: ServerResponse, status: number, body: string): void {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(body) });
+}
+
+/*
+ * Closing while upload bytes are still unread makes the kernel reset the connection, and the client
+ * may lose the answer with it. So the answer is written whole first, what still arrives is thrown
+ * away, up to a limit in bytes and in time, and only ending the response closes the socket.
+ */
+const LINGER_MAX_BYTES = 8_388_608;
+
+function writeThenLinger(res: ServerResponse, body: string, lingerMs: number): void {
+  const { req } = res;
+  res.write(body);
+  let left = LINGER_MAX_BYTES;
+  const finish = (): void => {
+    clearTimeout(timer);
+    req.off("data", discard).off("end", finish).off("close", finish).pause();
+    res.end();
+  };
+  const discard = (chunk: Buffer): void => {
+    left -= chunk.length;
+    if (left < 0) finish();
+  };
+  const timer = setTimeout(finish, lingerMs);
+  req.on("data", discard).on("end", finish).on("close", finish).resume();
+}
+
+export function sendError(res: ServerResponse, error: RelayError, lingerMs: number, status: number = STATUS_OF[error.code]): void {
   const { retryAfterSeconds } = error.detail;
   if (retryAfterSeconds !== undefined) res.setHeader("retry-after", String(retryAfterSeconds));
-  // What the client is still sending is not read: close once the answer is out.
-  if (!res.req.complete) res.setHeader("connection", "close");
-  sendJson(res, status, errorBody(error));
+  if (res.req.complete || res.req.destroyed) return sendJson(res, status, errorBody(error));
+  // What the client is still sending is not kept: close once it has had the answer.
+  res.setHeader("connection", "close");
+  const body = JSON.stringify(errorBody(error));
+  writeJsonHead(res, status, body);
+  writeThenLinger(res, body, lingerMs);
 }
 
 export async function send(res: ServerResponse, response: RelayResponse): Promise<void> {
@@ -47,7 +78,13 @@ export async function send(res: ServerResponse, response: RelayResponse): Promis
   await pipeline(response.file.createReadStream(), res); // closes the file
 }
 
-/** For requests node:http refuses before there is a response object. */
+/** How long a refused socket may take to accept its answer before it is dropped anyway. */
+const REFUSAL_FLUSH_MS = 1_000;
+
+/**
+ * For requests node:http refuses or times out, answered on the bare socket. It is destroyed, not
+ * only ended: node no longer times it, so a peer that keeps its side open would hold it for good.
+ */
 export function refuseSocket(socket: Duplex, status: number): void {
   if (!socket.writable) {
     socket.destroy();
@@ -61,5 +98,7 @@ export function refuseSocket(socket: Duplex, status: number): void {
     connection: "close",
   };
   const lines = Object.entries(headers).map(([name, value]) => `${name}: ${value}`);
-  socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status] ?? ""}\r\n${lines.join("\r\n")}\r\n\r\n${body}`);
+  const fallback = setTimeout(() => socket.destroy(), REFUSAL_FLUSH_MS);
+  socket.once("close", () => clearTimeout(fallback));
+  socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status] ?? ""}\r\n${lines.join("\r\n")}\r\n\r\n${body}`, () => socket.destroy());
 }
