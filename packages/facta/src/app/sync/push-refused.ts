@@ -1,5 +1,6 @@
 import { TransportError, type OutboxEntry } from "../../core/ports/index.ts";
 import { reduceGroup } from "../../core/reduce/reduce-group.ts";
+import { replayKeyEpochs } from "../key-epochs.ts";
 import { discardRefused } from "./discard.ts";
 import { isTrust } from "./push-cut.ts";
 import type { SyncDeps } from "./types.ts";
@@ -55,16 +56,15 @@ async function drop(deps: SyncDeps, opId: string): Promise<void> {
  * The KeyEpochs ahead of any DeviceRemove that a full group may do without, since the relay keeps no
  * room for them and `rekeyIfNeeded` makes them again: wraps of epochs that an op outside this request
  * introduced, and, while a DeviceRemove waits behind them, an automatic re-key's own new epoch too.
+ * The wrap of an orphaned epoch introduces it (no op the replay accepts does), so it stays with the
+ * new epoch behind it: given up alone, every cycle would repair it and make another epoch.
  * Not in a request with a RecoveryRotate: its epoch is part of the rotation.
  */
 async function dispensable(deps: SyncDeps, request: readonly OutboxEntry[]): Promise<readonly string[]> {
   const { store, localDeviceId } = deps;
   const sending = new Set(request.map((entry) => entry.opId));
-  const known = new Set(
-    (await store.ops.groupOps()).flatMap((op) =>
-      op.structure.type === "key-epoch/v1" && !sending.has(op.opId) ? [op.structure.epochId] : [],
-    ),
-  );
+  const views = (await replayKeyEpochs(deps))?.views ?? [];
+  const known = new Set(views.filter((view) => !sending.has(view.opId)).map((view) => view.epochId));
   const waiting = await store.sync.outbox(localDeviceId, Math.max(1, await store.sync.outboxCount(localDeviceId)));
   const rotating = request.some((entry) => entry.op.structure.type === "recovery-rotate/v1");
   const removing = !rotating && waiting.some((entry) => entry.op.structure.type === "device-remove/v1");

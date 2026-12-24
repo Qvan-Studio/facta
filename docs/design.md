@@ -1100,6 +1100,9 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   group is not registered yet, in a dry run, or after an incomplete pull. It does not wait for a
   held op. It does count what held trust headers say, replayed with the stored ops: a device or
   recovery key they bring in is not a reason to re-key.
+  When the replay ignores the earliest `KeyEpoch` that names an epoch, that one's author and
+  recipients count as holders of it. Only the earliest: counting every ignored one would let a
+  removed device cause re-key after re-key.
 - **Repair.** In the same step the device wraps every epoch it holds to each other trusted device,
   and to the current recovery key, that has no wrap of it. Only a wrap counts. A later `DeviceAdd`
   does not show that the device was given the key, and an epoch made while a device was joining,
@@ -1107,6 +1110,13 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   The repair waits while the device has unsent ops, because a wrap has no quota reserve. A device
   or recovery key that held trust headers say is removed or replaced gets no wrap, from the repair
   or from any new epoch, although the `DeviceRemove` or `RecoveryRotate` has not applied yet.
+- **Orphaned epochs.** A removal that arrives late makes the replay ignore every `KeyEpoch` its
+  subject made since, although trusted devices may have sealed ops with those epochs. The repair
+  wraps such an epoch again, to every trusted device (the emitting one too) and the recovery key.
+  The removed device holds it, so a new epoch follows in the same transaction. A device never
+  unwraps from an ignored op: a bad key under a real epoch id would block the right one. In a full
+  group the relay may refuse this pair; it then waits to be sent, ahead of later ops, until there
+  is room.
 - **Epochs dated ahead.** While an accepted `KeyEpoch` is dated beyond the drift cap, this device's
   clock would stamp a new epoch before it, and the old one would stay current. So it makes none:
   the re-key and the repair are skipped and logged, and `remove`, `reset` and `rotate` refuse.

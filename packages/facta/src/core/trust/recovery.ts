@@ -31,6 +31,18 @@ export function recipientsByEpoch(ops: readonly Op[], trust: TrustState): Readon
   return epochs;
 }
 
+/**
+ * Epochs a stored KeyEpoch names and no accepted one does, in introduction order: a removal that
+ * arrived late made the replay ignore them, after other devices may have sealed with them.
+ */
+export function orphanedEpochs(ops: readonly Op[], trust: TrustState): readonly string[] {
+  const accepted = recipientsByEpoch(ops, trust);
+  const named = sortByOrderKey(ops).flatMap((op) =>
+    op.structure.type === "key-epoch/v1" && !accepted.has(op.structure.epochId) ? [op.structure.epochId] : [],
+  );
+  return [...new Set(named)];
+}
+
 /** Accepted epochs with no accepted wrap to `recoveryKey`, in introduction order. */
 export function epochsWithoutWrap(ops: readonly Op[], trust: TrustState, recoveryKey: string): readonly string[] {
   return [...recipientsByEpoch(ops, trust)].flatMap(([epochId, to]) => (to.has(recoveryKey) ? [] : [epochId]));

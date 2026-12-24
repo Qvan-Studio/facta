@@ -94,6 +94,27 @@ describe("holders of an epoch", () => {
   });
 });
 
+describe("holders of an epoch whose first KeyEpoch the replay ignores", () => {
+  // C was never trusted, so its KeyEpoch at 3 is ignored; A wraps the same epoch again at 5.
+  const repaired = [
+    addOp(1, DEVICE_A, RECOVERY),
+    addOp(2, DEVICE_B, DEVICE_A),
+    epochOp(3, DEVICE_C, E1, [DEVICE_D]),
+    epochOp(5, DEVICE_A, E1, [DEVICE_A, DEVICE_B, RECOVERY]),
+  ];
+
+  it("include that KeyEpoch's author and recipients, so the epoch needs a re-key", () => {
+    expect(holdersOf(repaired, E1)).toEqual([DEVICE_A, DEVICE_B, DEVICE_C, DEVICE_D, RECOVERY].sort());
+    expect(dirty(repaired, E1)).toBe(true);
+  });
+
+  it("leave out every later ignored KeyEpoch, which any device that reaches a relay could write", () => {
+    const ops = [...base, epochOp(5, DEVICE_C, E1, [DEVICE_D])];
+    expect(holdersOf(ops, E1)).toEqual([DEVICE_A]);
+    expect(dirty(ops, E1)).toBe(false);
+  });
+});
+
 describe("needsRekey", () => {
   const three = [
     addOp(1, DEVICE_A, RECOVERY),

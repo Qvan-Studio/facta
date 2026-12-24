@@ -4,7 +4,7 @@ import type { DeviceAddStructure, KeyEpochStructure, Op, Structure } from "../co
 import { ClockAheadError, CryptoError, type Clock, type Crypto, type RecoveryPublicKeys, type Store } from "../core/ports/index.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
 import { deviceDirectory, type DeviceEntry } from "../core/trust/directory.ts";
-import { currentRecovery, epochsWithoutWrap, recipientsByEpoch } from "../core/trust/recovery.ts";
+import { currentRecovery, epochsWithoutWrap, orphanedEpochs, recipientsByEpoch } from "../core/trust/recovery.ts";
 import type { TrustState } from "../core/trust.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
 import { buildOp } from "./build-op.ts";
@@ -119,27 +119,31 @@ export function recoveryWraps(crypto: Crypto, ops: readonly Op[], recovery: Reco
     });
 }
 
+export interface MissingWraps {
+  /** Epochs no accepted KeyEpoch names. A removed device holds them, so a new epoch has to follow. */
+  readonly orphaned: readonly KeyEpochStructure[];
+  readonly others: readonly KeyEpochStructure[];
+}
+
 /**
- * One KeyEpoch per accepted epoch this device holds that another trusted device or the current
- * recovery key has no wrap of. Only a wrap counts: a DeviceAdd does not show what its signer handed over, and
- * an epoch made while a device was joining, restoring or resetting was never wrapped to it. None of
- * `leaving` gets one.
+ * One KeyEpoch per epoch this device holds that another trusted device or the current recovery key
+ * has no wrap of. Only a wrap counts: a DeviceAdd does not show what its signer handed over, and an
+ * epoch made while a device was joining, restoring or resetting was never wrapped to it. An orphaned
+ * epoch has no accepted wrap at all, so this device gets one of it too. None of `leaving` gets one.
  */
 export function missingWraps(
   deps: Pick<EpochOpDeps, "crypto" | "log">,
   ops: readonly Op[],
   self: string,
   leaving: ReadonlySet<string> = NONE,
-): readonly KeyEpochStructure[] {
+): MissingWraps {
   const { trust, given } = replay(deps.crypto, ops);
-  const others = deviceDirectory(ops, trust).filter(
-    (d) => d.status === "trusted" && d.deviceId !== self && !leaving.has(d.deviceId),
-  );
+  const devices = deviceDirectory(ops, trust).filter((d) => d.status === "trusted" && !leaving.has(d.deviceId));
   const recovery = currentRecovery(ops, trust, given);
   const held = new Set(deps.crypto.epochIds());
-  return [...recipientsByEpoch(ops, trust)].flatMap(([epochId, to]) => {
+  const wrapsOf = (epochId: string, to: ReadonlySet<string>, targets: readonly DeviceEntry[]) => {
     if (!held.has(epochId)) return [];
-    const wrappedKeys = others
+    const wrappedKeys = targets
       .filter((device) => !to.has(device.deviceId))
       .flatMap((device) => wrapFor(deps, epochId, device) ?? []);
     if (!to.has(recovery.signPublicKey) && !leaving.has(recovery.signPublicKey)) {
@@ -147,5 +151,10 @@ export function missingWraps(
       wrappedKeys.push({ recipient: recovery.signPublicKey, wrapped });
     }
     return wrappedKeys.length === 0 ? [] : [{ type: "key-epoch/v1" as const, epochId, wrappedKeys }];
-  });
+  };
+  const others = devices.filter((device) => device.deviceId !== self);
+  return {
+    orphaned: orphanedEpochs(ops, trust).flatMap((epochId) => wrapsOf(epochId, NONE, devices)),
+    others: [...recipientsByEpoch(ops, trust)].flatMap(([epochId, to]) => wrapsOf(epochId, to, others)),
+  };
 }

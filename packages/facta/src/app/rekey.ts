@@ -6,12 +6,14 @@ import { applyOpsInTx } from "./apply-ops.ts";
 import { WritesBlockedError } from "./errors.ts";
 import { replayKeyEpochs, type KeyEpochDeps, type KeyEpochReplay } from "./key-epochs.ts";
 import { clockBeforeUnsent } from "./trust-stamp.ts";
-import { buildTrustOp, keyEpochStructure, pendingChanges, missingWraps } from "./trust-ops.ts";
+import { buildTrustOp, keyEpochStructure, pendingChanges, missingWraps, type MissingWraps } from "./trust-ops.ts";
 
 /*
  * The automatic re-key and the repair (docs/design.md, "Devices and keys"): when the current epoch can
  * be opened by a key that has no say any more, this device introduces a new one, and it wraps every
- * epoch it holds to whoever should have it and does not. A change held for its body counts too: else
+ * epoch it holds to whoever should have it and does not. Wrapping an orphaned epoch again (one the
+ * replay stopped accepting) makes it known once more, so a new epoch follows it: the removed device
+ * holds the orphan. A change held for its body counts too: else
  * this device wraps to a key that the others see on its way out, they re-key, and it wraps again.
  */
 
@@ -19,6 +21,8 @@ export interface RekeyDeps extends KeyEpochDeps {
   readonly clock: Clock;
   readonly joinPending: () => boolean | Promise<boolean>;
 }
+
+const NO_WRAPS: MissingWraps = { orphaned: [], others: [] };
 
 /** The current epoch, if some holder of it is neither trusted nor the recovery key; else null. */
 function dirtyEpoch(deps: RekeyDeps, { views, trust }: KeyEpochReplay): string | null {
@@ -64,16 +68,17 @@ export async function rekeyIfNeeded(deps: RekeyDeps): Promise<readonly string[]>
   // A wrap has no quota reserve: behind unsent ops it could hold them back in a full group, and a
   // removal behind it. So the repair waits until they have left.
   const idle = (await store.sync.outboxCount(deps.localDeviceId)) === 0;
-  const wraps = idle ? missingWraps(deps, ops, deps.localDeviceId, leaving) : [];
-  if (dirty === null && wraps.length === 0) return [];
+  const { orphaned, others } = idle ? missingWraps(deps, ops, deps.localDeviceId, leaving) : NO_WRAPS;
+  if (dirty === null && orphaned.length === 0 && others.length === 0) return [];
   // Asked before an epoch key is made: skipped every cycle, they would pile up in the key file.
   if (newEpochWouldNotCount(ops, genesisKey, deps.localDeviceId, deps.clock.wallMs())) {
     deps.log({ event: "rekey-skipped", why: "clock-ahead" });
     return [];
   }
-  const epochId = dirty === null ? null : await crypto.createEpoch();
+  const epochId = dirty === null && orphaned.length === 0 ? null : await crypto.createEpoch();
   const introduced = epochId === null ? [] : [keyEpochStructure(deps, ops, epochId, leaving)];
-  const structures = [...introduced, ...wraps];
+  // The new epoch comes after the orphans, whose wraps introduce them again: it stays current.
+  const structures = [...orphaned, ...introduced, ...others];
   const built = await buildOps(deps, structures, group.syncGroupId);
   if (built === null) return [];
   await store.transact((tx) => applyOpsInTx(tx, built));
