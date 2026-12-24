@@ -17,9 +17,9 @@ import { runStep, snapshot, useWorlds, type FakeWorld } from "../init-steps/cont
 const posix = process.platform !== "win32";
 
 function ioFor(world: FakeWorld, out: string[], err: string[] = []): StatusIo {
-  const { paths, env, userHome, platform, nodePath } = world.ctx;
+  const { paths, env, userHome, platform, nodePath, service } = world.ctx;
   return {
-    facts: { paths, env, userHome, platform, nodePath },
+    facts: { paths, env, userHome, platform, nodePath, service },
     out: (line) => out.push(line),
     err: (line) => err.push(line),
   };
@@ -86,7 +86,7 @@ describe("facta status", () => {
     });
     const shown = await text(world);
     expect(shown).toContain(`daemon       not running; log: ${world.ctx.paths.daemonLog}`);
-    for (const name of ["service", "held ops", "sync"]) expect(shown).toMatch(new RegExp(`^${name} +n/a$`, "m"));
+    for (const name of ["held ops", "sync"]) expect(shown).toMatch(new RegExp(`^${name} +n/a$`, "m"));
     expect(shown).not.toContain("\u001b");
     expect(await snapshot(world.root)).toEqual(before);
   });
@@ -123,6 +123,24 @@ describe("facta status", () => {
     await initialised(gone);
     expect((await report(gone)).install.nodePathExists).toBe(false);
     expect(await text(gone)).toContain("node path missing: run npx @qvan-studio/facta init again");
+  });
+
+  it("shows the service's kind, state and definition", async () => {
+    const world = await makeWorld();
+    const definitionPath = world.ctx.service?.definitionPath() as string;
+    expect((await report(world)).service).toEqual({ kind: "launchd", state: "not-installed", definitionPath });
+    expect(await text(world)).toMatch(/^service +launchd not-installed$/m);
+    world.fake.service.installed = true;
+    expect((await report(world)).service?.state).toBe("stopped");
+    expect(await text(world)).toContain(`service      launchd stopped; ${definitionPath}`);
+  });
+
+  it("says so on a platform without a service manager, and when the state cannot be read", async () => {
+    const world = await makeWorld();
+    const none = { ...world, ctx: { ...world.ctx, service: null } };
+    expect((await report(none)).service).toEqual({ kind: "none", state: "not-installed", definitionPath: null });
+    const broken = { ...world.ctx.service!, state: () => Promise.reject(new Error("made up")) };
+    expect((await report({ ...world, ctx: { ...world.ctx, service: broken } })).service?.state).toBe("unavailable");
   });
 
   it("lists only finished versions", async () => {

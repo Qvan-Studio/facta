@@ -21,6 +21,7 @@ import { compareVersions, isVersion } from "./install/compare-versions.ts";
 import { isComplete, readInstallJson } from "./install/copy-version.ts";
 import { readCurrent } from "./install/current-link.ts";
 import { installLayout, type InstallLayout } from "./install/layout.ts";
+import type { ServiceManager } from "./service/types.ts";
 import type { AgentState, StatusReport } from "./status-schema.ts";
 
 /*
@@ -34,6 +35,8 @@ export interface StatusFacts {
   readonly platform: NodeJS.Platform;
   /** What an install made now would register; used when none is recorded. */
   readonly nodePath: string;
+  /** Null on a platform without a service manager. */
+  readonly service: ServiceManager | null;
 }
 
 type Daemon = StatusReport["daemon"];
@@ -137,6 +140,12 @@ async function codexFacts(facts: StatusFacts, { nodePath, entry }: ClaudeMcpServ
   }
 }
 
+async function serviceFacts(service: ServiceManager | null): Promise<StatusReport["service"]> {
+  if (service === null) return { kind: "none", state: "not-installed", definitionPath: null };
+  const state = await service.state().catch(() => "unavailable" as const);
+  return { kind: service.kind, state, definitionPath: service.definitionPath() };
+}
+
 export async function gatherStatus(facts: StatusFacts): Promise<StatusReport> {
   const { paths } = facts;
   const layout = installLayout(paths.home);
@@ -154,6 +163,7 @@ export async function gatherStatus(facts: StatusFacts): Promise<StatusReport> {
     daemon,
     install,
     memories,
+    service: await serviceFacts(facts.service),
     agents: { claudeCode: await claudeFacts(facts, server), codex: await codexFacts(facts, server) },
   };
 }

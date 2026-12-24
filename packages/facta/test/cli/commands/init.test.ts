@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInit, type InitIo } from "../../../src/cli/commands/init.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
 import { chooseNode } from "../../../src/cli/install/node-path.ts";
+import { ServiceRefusedError } from "../../../src/cli/service/index.ts";
 import { nodeIn } from "../../../src/home/install-paths.ts";
 import { factaPaths } from "../../../src/home/paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
@@ -531,5 +532,107 @@ describe("facta init, when an agent cannot be set up", () => {
     expect(run.out).toContain("[mcp_servers.facta]");
     expect(existsSync(join(world.userHome, ".claude"))).toBe(false);
     expect(existsSync(join(world.userHome, ".codex"))).toBe(false);
+  });
+});
+
+describe("facta init and the service", () => {
+  const makeWorld = useWorlds();
+  const withService = (world: FakeWorld): FakeWorld => ({ ...world, ctx: { ...world.ctx, installService: true } });
+
+  /** The same world with a newer package to run. */
+  async function newer(world: FakeWorld, version: string): Promise<FakeWorld> {
+    const manifest = join(world.root, "pkg", "node_modules", "@qvan-studio", "facta", "package.json");
+    await writeFile(manifest, JSON.stringify({ name: "@qvan-studio/facta", version, dependencies: { a: "1" } }));
+    return { ...world, ctx: { ...world.ctx, version } };
+  }
+
+  it("asks for no service with --no-service, and for one without it", async () => {
+    const world = await makeWorld();
+    const seen: boolean[] = [];
+    const createContext: InitIo["createContext"] = ({ print, progress }, { noService }) => {
+      seen.push(noService);
+      return Promise.resolve({ ...world.ctx, print, progress });
+    };
+    await init(world, ["--yes", "--no-service"], { createContext });
+    await init(world, ["--yes"], { createContext });
+    expect(seen).toEqual([true, false]);
+  });
+
+  it("installs and starts the service, and does nothing the second time", async () => {
+    const world = withService(await makeWorld());
+    const run = await init(world);
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(run.out).toMatch(/^→ service /m);
+    expect(world.fake.daemonVersion).toBe(FACTA_VERSION);
+    world.fake.service.calls.length = 0;
+    const again = await init(world);
+    expect(again.out).not.toMatch(/^→/m);
+    expect(world.fake.service.calls).toEqual([]);
+  });
+
+  it("warns and exits 0 without a user service manager", async () => {
+    const world = withService(await makeWorld());
+    world.fake.service.blocker = { kind: "unavailable" };
+    const run = await init(world);
+    expect(run.code).toBe(0);
+    expect(run.out).toContain("no user service manager; the daemon will start on demand");
+    expect(world.fake.service.calls).toEqual([]);
+  });
+
+  it("keeps the new version and exits 0 when the account may not have the service", async () => {
+    const world = withService(await makeWorld());
+    await init(world);
+    world.fake.service.installed = false;
+    world.fake.service.installError = new ServiceRefusedError("made-up refusal");
+    const run = await init(await newer(world, "9.0.0"));
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(run.out).toMatch(/^- service +the service cannot be set up on this account: made-up refusal/m);
+    expect(run.out).not.toContain("Switched current back");
+    expect(await readlink(installLayout(world.ctx.paths.home).current)).toContain("9.0.0");
+  });
+
+  it("exits 1 with the log path when the daemon does not come up", async () => {
+    const world = withService(await makeWorld());
+    world.fake.service.broken = [FACTA_VERSION];
+    const run = await init(world);
+    expect(run.code).toBe(1);
+    expect(run.out).toContain(world.ctx.paths.daemonLog);
+    expect(run.out).not.toContain("Switched current back");
+    expect(run.out).toMatch(/^→ codex /m);
+  });
+
+  it("restarts the service from a newer package", async () => {
+    const world = withService(await makeWorld());
+    await init(world);
+    world.fake.service.calls.length = 0;
+    const run = await init(await newer(world, "9.0.0"));
+    expect(run.code).toBe(0);
+    expect(world.fake.service.calls).toEqual(["restart"]);
+    expect(world.fake.daemonVersion).toBe("9.0.0");
+  });
+
+  it("goes back to the old version when the new daemon does not come up, with its Node", async () => {
+    const world = withService(await makeWorld());
+    await init(world);
+    world.fake.service.broken = ["9.0.0"];
+    const next = await newer(world, "9.0.0");
+    // The newer version would register another Node: the old one must be registered again.
+    const nodePath = join(world.root, "made-up", "node");
+    await mkdir(join(nodePath, ".."));
+    await writeFile(nodePath, "");
+    const run = await init({ ...next, ctx: { ...next.ctx, nodePath } });
+    expect(run.code).toBe(1);
+    expect(run.out).toContain(world.ctx.paths.daemonLog);
+    expect(run.out).toContain("Switched current back to 0.1.0");
+    expect(await readlink(installLayout(world.ctx.paths.home).current)).toContain(FACTA_VERSION);
+    expect(world.fake.daemonVersion).toBe(FACTA_VERSION);
+    const inFile = (path: string): string => JSON.stringify(path).slice(1, -1); // Windows paths are escaped
+    const settings = await readFile(settingsOf(world), "utf8");
+    expect(settings).toContain(inFile(world.ctx.nodePath));
+    expect(settings).not.toContain(inFile(nodePath));
+    const codex = parse(await readFile(codexOf(world), "utf8")) as { mcp_servers: { facta: { command: string } } };
+    expect(codex.mcp_servers.facta.command).toBe(world.ctx.nodePath);
+    const state = JSON.parse(await readFile(join(world.userHome, ".claude.json"), "utf8")) as { mcpServers: { facta: { command: string } } };
+    expect(state.mcpServers.facta.command).toBe(world.ctx.nodePath);
   });
 });

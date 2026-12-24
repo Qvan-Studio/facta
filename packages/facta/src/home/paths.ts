@@ -6,7 +6,7 @@ export interface FactaPaths {
   home: string; // $FACTA_HOME or ~/.facta
   db: string; // facta.db
   token: string; // token (0600)
-  socket: string; // Unix: <home>/daemon.sock; Windows: \\.\pipe\facta-<user>[-<hash>]
+  socket: string; // Unix: <home>/daemon.sock; Windows: \\.\pipe\facta-<user>-<hash>
   lock: string; // daemon.lock
   daemonInfo: string; // daemon.json
   config: string; // config.json
@@ -36,14 +36,12 @@ function currentUser(env: NodeJS.ProcessEnv): string {
 }
 
 /**
- * The default home has no suffix, whether or not FACTA_HOME names it; any other home adds a hash.
- * Windows paths ignore case, so both the comparison and the hash do.
+ * Named after the home alone: a service may see another USERPROFILE than the user's terminal, and
+ * both must reach the same daemon. Windows paths ignore case, so the hash does too.
  */
-function pipeName(home: string, defaultHome: string, env: NodeJS.ProcessEnv): string {
-  const base = `${PIPE_PREFIX}${sanitizePipeUser(currentUser(env))}`;
-  const key = home.toLowerCase();
-  if (key === defaultHome.toLowerCase()) return base;
-  return `${base}-${createHash("sha256").update(key).digest("hex").slice(0, PIPE_HASH_CHARS)}`;
+function pipeName(home: string, env: NodeJS.ProcessEnv): string {
+  const hash = createHash("sha256").update(home.toLowerCase()).digest("hex").slice(0, PIPE_HASH_CHARS);
+  return `${PIPE_PREFIX}${sanitizePipeUser(currentUser(env))}-${hash}`;
 }
 
 /**
@@ -62,7 +60,7 @@ export function factaPaths(
   const home = factaHome === undefined || factaHome === "" ? defaultHome : p.resolve(factaHome);
   const keysDir = p.join(home, "keys");
   const logsDir = p.join(home, "logs");
-  const socket = platform === "win32" ? pipeName(home, defaultHome, env) : p.join(home, "daemon.sock");
+  const socket = platform === "win32" ? pipeName(home, env) : p.join(home, "daemon.sock");
   const socketBytes = Buffer.byteLength(socket);
   if (platform !== "win32" && socketBytes > MAX_SOCKET_PATH_BYTES) {
     throw new Error(

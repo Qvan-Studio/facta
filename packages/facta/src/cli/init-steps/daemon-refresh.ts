@@ -1,57 +1,42 @@
-import { lstat } from "node:fs/promises";
-import { readDaemonInfo } from "../../home/daemon-info.ts";
-import { DaemonRefusedError, StepFailure, type InitContext, type InitStep, type StepPlan } from "./contract.ts";
+import { DaemonRefusedError, type InitContext, type InitStep, type StepPlan } from "./contract.ts";
+import { stopByHand } from "../stop-by-hand.ts";
+import { ownService, restartService, stopDaemon } from "./service-control.ts";
 
 /*
- * Stops a running daemon of another version, so the next agent connection starts the new one (#27
- * replaces this with a service restart).
+ * Replaces a running daemon of another version: through the service when this home has one, else by
+ * asking it to stop, so the next agent connection starts the new one. After the `service` step it has
+ * nothing left to do.
  */
 
-const STOP_WAIT_MS = 10_000;
-const STOP_POLL_MS = 100;
-
-const stopByHand = (pid: number | null): string =>
-  `Stop the running Facta daemon${pid === null ? "" : ` (pid ${pid})`}, then start a new agent session.`;
+/** True when the `service` step is going to (re)start the daemon. */
+async function serviceStepRestarts({ installService, service }: InitContext): Promise<boolean> {
+  return installService && service !== null && (await service.blocker()) === null;
+}
 
 async function plan(ctx: InitContext): Promise<StepPlan> {
   let running: string | null;
+  let refused: DaemonRefusedError | null = null;
   try {
     running = await ctx.daemon.version();
   } catch (error) {
     if (!(error instanceof DaemonRefusedError)) throw error;
-    return { state: "skipped", detail: "the running daemon does not answer this version", manual: stopByHand(error.pid) };
+    running = null;
+    refused = error;
   }
-  if (running === null) return { state: "present", detail: "no daemon running" };
-  return running === ctx.version
-    ? { state: "present", detail: `the daemon runs ${running}` }
-    : { state: "change", detail: `stop the running daemon (${running})` };
+  if (refused === null && running === null) return { state: "present", detail: "no daemon running" };
+  if (running === ctx.version) return { state: "present", detail: `the daemon runs ${running}` };
+  if (await serviceStepRestarts(ctx)) return { state: "present", detail: "the service step restarts it" };
+  if ((await ownService(ctx)) !== null) return { state: "change", detail: "restart the service's daemon" };
+  if (refused !== null) {
+    return { state: "skipped", detail: "the running daemon does not answer this version", manual: stopByHand(refused.pid) };
+  }
+  return { state: "change", detail: `stop the running daemon (${running})` };
 }
 
-const exists = (path: string): Promise<boolean> =>
-  lstat(path).then(
-    () => true,
-    () => false,
-  );
-
-async function apply({ daemon, paths, print }: InitContext): Promise<void> {
-  // Read first: a daemon that does stop, late, removes the file.
-  const pid = (await readDaemonInfo(paths))?.pid ?? null;
-  try {
-    await daemon.shutdown();
-  } catch (error) {
-    // `current` is already switched: the agents must still be registered.
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new StepFailure(`Could not stop the running daemon: ${reason}`, stopByHand(pid));
-  }
-  // The daemon removes daemon.json last but one, just before it releases its lock.
-  const deadline = Date.now() + STOP_WAIT_MS;
-  while (await exists(paths.daemonInfo)) {
-    if (Date.now() >= deadline) {
-      print(`The old daemon is still stopping after ${STOP_WAIT_MS / 1000} seconds.`);
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, STOP_POLL_MS));
-  }
+async function apply(ctx: InitContext): Promise<void> {
+  const service = await ownService(ctx);
+  if (service !== null) await restartService(ctx, service);
+  else await stopDaemon(ctx);
 }
 
 export const daemonRefresh: InitStep = { name: "daemon-refresh", plan, apply };

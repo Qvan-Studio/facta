@@ -258,17 +258,63 @@ however many agent tools are open.
     `--system-node` asks for the same. An installed version keeps the Node it was installed with.
   - The installed entry finds its home in the `install.json` of its own version when `FACTA_HOME`
     is not set: a hook run without a shell cannot set variables on Windows.
-  - On Windows the pipe name has no suffix for the default home, and a hash of the path for any
-    other, whether or not `FACTA_HOME` is set.
+  - On Windows the pipe is named after the user and a hash of the home's path, and nothing else: a
+    service may see another `USERPROFILE` than the user's terminal.
   - `init` changes Claude Code's MCP servers only through `claude mcp`. To see what is registered
     it reads Claude Code's state file (`~/.claude.json`, or under `CLAUDE_CONFIG_DIR`), because
     `claude mcp get` can start the server, and with it the daemon, before the user confirmed.
+  - The service sets `FACTA_HOME` (the Windows task runs the `.cmd` launcher, whose entry finds it
+    in `install.json`). There is one service per user and it belongs to one home: a definition
+    naming another counts as not installed, and `init` leaves it alone. `launchd`'s domain and the
+    `systemd` user manager do not follow `HOME`, so no command runs before this home's definition
+    has been found, and a job or unit that is loaded with no definition here is left alone too.
+  - A registering command that fails leaves the definition as it was before, or removes a new one
+    and what was partly registered. A home whose first registration failed therefore has no
+    service, and a changed definition is registered again by the next `init`. `init --no-service`
+    removes this home's definition when the service manager does not have it loaded; a loaded one
+    stays and is still used, and one whose manager cannot be reached from this session stays too,
+    since it may be loaded.
+  - Windows task names are shared by the whole machine, so the task is `\Facta-<user>-<hash>` in
+    the root folder (a folder that another account made may refuse this one): the user name with
+    every character outside `[A-Za-z0-9._-]` replaced by `_`, and 8 hex digits of the SHA-256 of
+    the lower-cased name.
+  - `schtasks` prints in the console's code page, so a path does not come back intact. The task's
+    description carries the SHA-256 of the lower-cased home, and that alone says whose it is: a
+    task under this user's name without it is someone else's. Another home is named only when the
+    path read back matches its hash. A failing `/Query` is checked against the task list by name.
+    When `/Create` is refused for a task that was not this home's, `init` says the service cannot
+    be set up on this account, skips it and exits 0.
+  - The Windows task runs `facta daemon --detach`, because a logon task that keeps a console
+    program running keeps its window open. Without a user service manager (containers, WSL
+    without systemd, a Mac with no GUI session) `init` says so and goes on. Lingering is never
+    enabled.
   - Upgrades (`facta upgrade`, or `init` from a newer version) install the new version, switch
-    `current`, and restart the daemon through the service manager (`launchctl kickstart`,
-    `systemctl --user restart`, `schtasks`). Nothing spawns a competing daemon.
+    `current`, set up the agents and the service again, and restart the daemon through the service
+    manager (`launchctl kickstart`, `systemctl --user restart`, `schtasks`). Nothing spawns a
+    competing daemon. When the new daemon does not report its version within 10 seconds, `current`
+    goes back, the agents and the service are set up again with the old version's Node, and the
+    command exits 1 with the log path. A restored daemon that refuses the newer package (another
+    protocol) counts as up when `daemon.json` names its version. Without a service the old daemon is only asked to stop, so
+    there is nothing to wait for and no rollback. `facta upgrade` run from the installed copy runs
+    the latest package with `npx`, and an older package refuses to downgrade without `--force`.
+    `--system-node` is per run: an upgrade does not remember it from the version before.
+    `npm` and `npx` start in the Facta home, so a project's own `.npmrc` does not apply.
+  - Windows searches the current directory, which may be a cloned repository, before `PATH`. So
+    Facta starts `schtasks`, `taskkill`, `cmd.exe`, `npm` and `npx` by their full paths, and sets
+    `NoDefaultCurrentDirectoryInExePath` for every batch file it runs, so that what the file
+    starts by name (`node`, in npm's shims) is not taken from that directory either.
+  - An old daemon that refuses the new version (another protocol) and that the service cannot
+    replace is no reason to go back, since it would block any version: the new one stays, the
+    command says which pid to stop, and exits 1.
+  - When the service runs this home's daemon, `init` and `upgrade` let the restart replace it
+    rather than stop it first: `launchd`'s `KeepAlive` would start another for the restart to kill.
+    A daemon the service does not run is asked to stop first.
   - `init` asks a daemon of another version to stop, also when it is slow to answer, and never
     kills it.
-  - If no service is installed or it is down, the shim starts the daemon itself under a lock file
+  - With a service installed for this home, the shim asks the service manager to start the daemon
+    and never spawns one of its own. It loads that code when it starts, because an upgrade may
+    later prune the version it runs from.
+  - If no service is installed, the shim starts the daemon itself under a lock file
     and waits up to 5 seconds, then fails with a clear message. The daemon must outlive the shim:
     on macOS and Linux it gets its own session; on Windows, where agent tools end the shim's whole
     process tree, the shim runs `facta daemon --detach`, which starts the daemon in a second

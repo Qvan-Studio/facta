@@ -3,6 +3,7 @@ import { readlink, realpath, rename, rmdir, symlink, unlink } from "node:fs/prom
 import { basename, dirname, resolve } from "node:path";
 import { isComplete } from "./copy-version.ts";
 import type { InstallLayout } from "./layout.ts";
+import { renameWhenFree } from "./rename-busy.ts";
 
 /*
  * `<home>/current`: a symlink on POSIX, a directory junction on Windows (no administrator rights or
@@ -26,10 +27,6 @@ const REAL_DEPS: CurrentLinkDeps = {
   unlink,
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
 };
-
-const BUSY_CODES: ReadonlySet<string> = new Set(["EPERM", "EBUSY", "EACCES"]);
-const RENAME_ATTEMPTS = 6;
-const RENAME_WAIT_MS = 100;
 
 const errorCode = (error: unknown): string => (error as NodeJS.ErrnoException).code ?? "";
 
@@ -66,15 +63,7 @@ async function replaceJunction(temp: string, current: string, deps: CurrentLinkD
   } catch (error) {
     if (errorCode(error) !== "ENOENT") throw error;
   }
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await deps.rename(temp, current);
-      return;
-    } catch (error) {
-      if (!BUSY_CODES.has(errorCode(error)) || attempt === RENAME_ATTEMPTS) throw error;
-      await deps.sleep(RENAME_WAIT_MS * attempt);
-    }
-  }
+  await renameWhenFree(temp, current, deps);
 }
 
 /** Points `current` at a complete version. */

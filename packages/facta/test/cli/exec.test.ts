@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { cmdCommandLine, exec } from "../../src/cli/exec.ts";
+import { cmdCommandLine, exec, spawnPlan } from "../../src/cli/exec.ts";
 import { isAlive, waitUntil } from "../helpers/process.ts";
 import { useTempDirs } from "../support/temp-dir.ts";
 
@@ -25,6 +25,13 @@ describe("exec", () => {
   it("gives the child no input to wait for", async () => {
     const result = await exec(node, script("process.stdin.on('end', () => process.stdout.write('eof')).resume()"), { timeoutMs: 10_000 });
     expect(result).toEqual({ code: 0, stdout: "eof", stderr: "" });
+  });
+
+  it("runs in the working directory and environment it is given", async () => {
+    const dir = await tempDir();
+    const code = "require('node:fs').writeFileSync('seen', process.env.MADE_UP)";
+    expect((await exec(node, script(code), { cwd: dir, env: { MADE_UP: "yes" } })).code).toBe(0);
+    expect(await readFile(join(dir, "seen"), "utf8")).toBe("yes");
   });
 
   it("resolves with a null code when the program does not exist", async () => {
@@ -111,5 +118,38 @@ describe("cmdCommandLine", () => {
   it.each(['say "hi"', "100%", "a^b", "wow!", "line\nbreak", "line\rbreak"])("refuses the argument %j", (argument) => {
     expect(cmdCommandLine("c.cmd", [argument])).toBeNull();
     expect(cmdCommandLine(argument, [])).toBeNull();
+  });
+});
+
+describe("how a program is started", () => {
+  const host = { SystemRoot: "D:\\Win" };
+
+  it("is started as it is, when it is not a batch file", () => {
+    expect(spawnPlan("win32", "C:\\t\\tool.exe", ["a"], { cwd: "C:\\h" }, host)).toEqual({
+      program: "C:\\t\\tool.exe",
+      args: ["a"],
+      options: { cwd: "C:\\h" },
+    });
+  });
+
+  // What a batch file starts by a bare name (`node`) must not come from the current directory.
+  it("goes through cmd.exe by its full path, which is told not to search the current directory", () => {
+    const env = { MADE_UP: "1" };
+    for (const hostEnv of [host, { ...host, ComSpec: "cmd.exe" }]) {
+      expect(spawnPlan("win32", "C:\\t\\npm.cmd", ["view"], { cwd: "C:\\h", env }, hostEnv)).toEqual({
+        program: "D:\\Win\\System32\\cmd.exe",
+        args: ["/d", "/s", "/c", '""C:\\t\\npm.cmd" "view""'],
+        options: { cwd: "C:\\h", env: { MADE_UP: "1", NoDefaultCurrentDirectoryInExePath: "1" }, windowsVerbatimArguments: true },
+      });
+    }
+  });
+
+  it("takes an absolute ComSpec", () => {
+    const plan = spawnPlan("win32", "c.cmd", [], {}, { ComSpec: "E:\\cmd.exe" });
+    expect(plan).toMatchObject({ program: "E:\\cmd.exe", options: { env: { ComSpec: "E:\\cmd.exe" } } });
+  });
+
+  it("refuses an argument a batch file cannot be passed", () => {
+    expect(spawnPlan("win32", "c.cmd", ["100%"], {}, host)).toMatch(/cannot pass/);
   });
 });

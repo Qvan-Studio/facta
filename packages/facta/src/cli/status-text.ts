@@ -38,6 +38,12 @@ function memoriesText({ memories }: StatusReport): string {
   return scopes === "" ? String(memories.total) : `${memories.total} (${scopes})`;
 }
 
+function serviceText({ service }: StatusReport): string {
+  if (service.kind === "none") return "none (this platform has no service manager)";
+  const where = service.state === "not-installed" ? "" : `; ${service.definitionPath}`;
+  return `${service.kind} ${service.state}${where}`;
+}
+
 export function renderStatus(report: StatusReport): string {
   const { agents, daemon } = report;
   const backlog = daemon.embedBacklog === null ? "n/a" : `${daemon.embedBacklog} to embed`;
@@ -52,7 +58,7 @@ export function renderStatus(report: StatusReport): string {
     row("memories", memoriesText(report)),
     row("claude code", `MCP ${agents.claudeCode.mcp}; hooks ${agents.claudeCode.hooks}`),
     row("codex", `MCP ${agents.codex.mcp}`),
-    row("service", "n/a"),
+    row("service", serviceText(report)),
     row("held ops", "n/a"),
     row("sync", "n/a"),
   ].join("\n");

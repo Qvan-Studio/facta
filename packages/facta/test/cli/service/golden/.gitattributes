@@ -1,0 +1,2 @@
+# Compared byte for byte with rendered text: a Windows checkout must not add CR.
+* text eol=lf

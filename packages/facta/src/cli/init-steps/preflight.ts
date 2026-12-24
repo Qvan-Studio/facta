@@ -25,12 +25,17 @@ export function unsupportedPlatformMessage(platform: NodeJS.Platform, arch: stri
   return `Facta does not support ${platform}/${arch}. Supported: macOS on Apple silicon, Linux x64 and arm64, Windows x64.`;
 }
 
+/** Null means new enough. */
+export function unsupportedNodeMessage(version: string): string | null {
+  if (compareVersions(version, MIN_NODE_VERSION) >= 0) return null;
+  return `Facta needs Node ${MIN_NODE_VERSION} or newer; this is ${version}.`;
+}
+
 async function check(ctx: InitContext): Promise<StepPlan> {
   const unsupported = unsupportedPlatformMessage(ctx.platform, ctx.arch);
   if (unsupported !== null) throw new Error(unsupported);
-  if (compareVersions(ctx.nodeVersion, MIN_NODE_VERSION) < 0) {
-    throw new Error(`Facta needs Node ${MIN_NODE_VERSION} or newer; this is ${ctx.nodeVersion}.`);
-  }
+  const tooOld = unsupportedNodeMessage(ctx.nodeVersion);
+  if (tooOld !== null) throw new Error(tooOld);
   await findPackageSource(ctx.entryPath); // throws for a source checkout or a linked install
   const current = await readCurrent(installLayout(ctx.paths.home));
   if (current !== null && compareVersions(current, ctx.version) > 0) {

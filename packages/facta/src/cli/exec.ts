@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { win32 } from "node:path";
+import { systemProgram } from "./system-program.ts";
 
 /*
  * Running another program (the `claude` CLI): no shell, no input, bounded output and time.
@@ -13,7 +14,19 @@ export interface ExecResult {
   readonly stderr: string;
 }
 
-export type Exec = (program: string, args: readonly string[], opts?: { timeoutMs?: number }) => Promise<ExecResult>;
+export interface WorkingContext {
+  readonly cwd?: string;
+  /** The whole environment of the child; this process's when not given. */
+  readonly env?: NodeJS.ProcessEnv;
+}
+
+export type Exec = (program: string, args: readonly string[], opts?: WorkingContext & { timeoutMs?: number }) => Promise<ExecResult>;
+
+export interface SpawnPlan {
+  readonly program: string;
+  readonly args: string[];
+  readonly options: WorkingContext & { readonly windowsVerbatimArguments?: boolean };
+}
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 1_048_576;
@@ -30,17 +43,35 @@ export function cmdCommandLine(program: string, args: readonly string[]): string
   return `"${words.map((word) => `"${word.replace(/\\+$/, "$&$&")}"`).join(" ")}"`;
 }
 
-function start(program: string, args: readonly string[]): ChildProcess | string {
-  const stdio: ["ignore", "pipe", "pipe"] = ["ignore", "pipe", "pipe"];
+/**
+ * What to hand to `spawn`, or why it cannot be. Node refuses to spawn batch files without a shell,
+ * so those go through cmd.exe, which is told not to look in the current directory for what they
+ * start by name (npm's shims start `node` that way).
+ */
+export function spawnPlan(
+  platform: NodeJS.Platform,
+  program: string,
+  args: readonly string[],
+  { cwd, env }: WorkingContext,
+  host: NodeJS.ProcessEnv = process.env,
+): SpawnPlan | string {
+  const context = { ...(cwd === undefined ? {} : { cwd }), ...(env === undefined ? {} : { env }) };
+  if (platform !== "win32" || !/\.(cmd|bat)$/i.test(program)) return { program, args: [...args], options: context };
+  const line = cmdCommandLine(program, args);
+  if (line === null) return 'cannot pass an argument containing " % ^ ! or a line break to a .cmd file';
+  const comSpec = host.ComSpec !== undefined && win32.isAbsolute(host.ComSpec) ? host.ComSpec : systemProgram("cmd.exe", host);
+  return {
+    program: comSpec,
+    args: ["/d", "/s", "/c", line],
+    options: { ...context, env: { ...(env ?? host), NoDefaultCurrentDirectoryInExePath: "1" }, windowsVerbatimArguments: true },
+  };
+}
+
+function start(program: string, args: readonly string[], context: WorkingContext): ChildProcess | string {
   try {
-    if (process.platform !== "win32" || !/\.(cmd|bat)$/i.test(program)) {
-      return spawn(program, [...args], { stdio, windowsHide: true });
-    }
-    // Node refuses to spawn batch files without a shell.
-    const line = cmdCommandLine(program, args);
-    if (line === null) return 'cannot pass an argument containing " % ^ ! or a line break to a .cmd file';
-    const comSpec = process.env.ComSpec ?? "cmd.exe";
-    return spawn(comSpec, ["/d", "/s", "/c", line], { stdio, windowsHide: true, windowsVerbatimArguments: true });
+    const plan = spawnPlan(process.platform, program, args, context);
+    if (typeof plan === "string") return plan;
+    return spawn(plan.program, plan.args, { ...plan.options, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   } catch (error) {
     return error instanceof Error ? error.message : "could not start the program";
   }
@@ -52,7 +83,7 @@ function killTree(child: ChildProcess): void {
     child.kill("SIGKILL");
     return;
   }
-  const taskkill = win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+  const taskkill = systemProgram("taskkill.exe", process.env);
   spawn(taskkill, ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", windowsHide: true }).on("error", () => child.kill());
 }
 
@@ -69,7 +100,7 @@ function collect(stream: NodeJS.ReadableStream | null): () => string {
 }
 
 export const exec: Exec = (program, args, opts) => {
-  const child = start(program, args);
+  const child = start(program, args, opts ?? {});
   if (typeof child === "string") return Promise.resolve({ code: null, stdout: "", stderr: child });
   const stdout = collect(child.stdout);
   const stderr = collect(child.stderr);

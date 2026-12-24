@@ -9,6 +9,7 @@ import { exec } from "./exec.ts";
 import { DaemonRefusedError, type InitContext } from "./init-steps/contract.ts";
 import { installLayout } from "./install/layout.ts";
 import { chooseNode } from "./install/node-path.ts";
+import { createServiceFor } from "./service-access.ts";
 
 /*
  * The CLI's composition root: the only CLI file that reaches an adapter. `commands/init.ts` imports
@@ -16,6 +17,8 @@ import { chooseNode } from "./install/node-path.ts";
  */
 
 const SHUTDOWN_WAIT_MS = 5_000;
+/** How long a started daemon has to report its version (#27). */
+const START_WAIT_MS = 10_000;
 
 function daemonAccess(paths: FactaPaths): InitContext["daemon"] {
   return {
@@ -32,7 +35,11 @@ function daemonAccess(paths: FactaPaths): InitContext["daemon"] {
       }
     },
     async shutdown() {
-      const client = await openDaemon(paths, SHUTDOWN_WAIT_MS);
+      // The refusing daemon's own message tells the user to run `facta upgrade`, which may be what runs here.
+      const client = await openDaemon(paths, SHUTDOWN_WAIT_MS).catch(async (error: unknown) => {
+        if (error instanceof DaemonHandshakeTimeoutError) throw error;
+        throw new DaemonRefusedError((await readDaemonInfo(paths))?.pid ?? null);
+      });
       if (client === null) return;
       try {
         await within(client.call("daemon.shutdown", {}), SHUTDOWN_WAIT_MS);
@@ -45,7 +52,7 @@ function daemonAccess(paths: FactaPaths): InitContext["daemon"] {
 
 export async function createInitContext(
   output: Pick<InitContext, "print" | "progress">,
-  { systemNode = false }: { readonly systemNode?: boolean } = {},
+  { systemNode = false, noService = false }: { readonly systemNode?: boolean; readonly noService?: boolean } = {},
 ): Promise<InitContext> {
   const paths = factaPaths();
   const layout = installLayout(paths.home);
@@ -77,6 +84,10 @@ export async function createInitContext(
       },
     },
     daemon: daemonAccess(paths),
+    service: createServiceFor(paths),
+    installService: !noService,
+    noService,
+    startTimeoutMs: START_WAIT_MS,
     ...output,
   };
 }

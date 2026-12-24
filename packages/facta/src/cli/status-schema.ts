@@ -20,7 +20,14 @@ const DaemonSchema = z.strictObject({
   problem: z.string().optional(),
 });
 
-/** Filled in by later work: #27 (service), #24 (extraction), #33 (sync). */
+const ServiceSchema = z.strictObject({
+  /** `none`: this platform has no service manager Facta knows. */
+  kind: z.enum(["launchd", "systemd", "schtasks", "none"]),
+  state: z.enum(["running", "stopped", "not-installed", "unavailable"]),
+  definitionPath: z.string().nullable(),
+});
+
+/** Filled in by later work: #24 (extraction), #33 (sync). */
 const LaterSectionSchema = z.record(z.string(), z.unknown()).optional();
 
 export const StatusReportJson = z.strictObject({
@@ -39,7 +46,7 @@ export const StatusReportJson = z.strictObject({
     claudeCode: z.strictObject({ mcp: AgentStateSchema, hooks: AgentStateSchema }),
     codex: z.strictObject({ mcp: AgentStateSchema }),
   }),
-  service: LaterSectionSchema,
+  service: ServiceSchema,
   extraction: LaterSectionSchema,
   sync: LaterSectionSchema,
 });

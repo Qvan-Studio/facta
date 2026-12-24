@@ -1,14 +1,18 @@
 import { mkdtemp, realpath } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import os from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DAEMON_PROBE_MS } from "../../src/cli/daemon-probe.ts";
 import { DaemonRefusedError } from "../../src/cli/init-steps/index.ts";
+import { createServiceFor } from "../../src/cli/service-access.ts";
 import { createInitContext } from "../../src/cli/wire.ts";
 import { installLayout } from "../../src/cli/install/layout.ts";
 import { isSelfContained, stableNodePath } from "../../src/cli/install/node-path.ts";
 import { nodeIn } from "../../src/home/install-paths.ts";
 import { writeDaemonInfo } from "../../src/home/daemon-info.ts";
+import { factaPaths } from "../../src/home/paths.ts";
 import { ensureToken } from "../../src/home/token.ts";
 import { encodeFrame } from "../../src/ipc/framing.ts";
 import { resultResponse } from "../../src/ipc/jsonrpc.ts";
@@ -95,6 +99,12 @@ describe("createInitContext", () => {
     expect(await ctx.daemon.version()).toBeNull();
   });
 
+  it("installs no service with --no-service, and says that it was asked", async () => {
+    await context(await emptyHome());
+    const ctx = await createInitContext({ print: () => undefined, progress: null }, { noService: true });
+    expect(ctx).toMatchObject({ installService: false, noService: true });
+  });
+
   // Which branch runs depends on how the Node running the tests was built.
   it("copies the running Node when it can be copied, and keeps it with --system-node", async () => {
     const ctx = await context(await emptyHome());
@@ -116,10 +126,33 @@ describe("createInitContext", () => {
     expect(await ctx.daemon.version()).toBeNull();
   });
 
+  it("refuses a shutdown of such a daemon without passing its advice on", async () => {
+    const daemon = await running({ protocolVersion: "2.0" });
+    const ctx = await context(daemon.home);
+    await expect(ctx.daemon.shutdown()).rejects.toThrow(DaemonRefusedError);
+    await expect(ctx.daemon.shutdown()).rejects.not.toThrow("facta upgrade");
+  });
+
   it("reports a daemon of another protocol as refusing, with its pid", async () => {
     const daemon = await running({ protocolVersion: "2.0" });
     const ctx = await context(daemon.home);
     await expect(ctx.daemon.version()).rejects.toThrow(DaemonRefusedError);
     await expect(ctx.daemon.version()).rejects.toMatchObject({ pid: process.pid });
+  });
+});
+
+// A container may run a uid without a passwd entry: `init` must still go on there.
+describe("createServiceFor without a user record", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    syncBuiltinESMExports();
+  });
+
+  it("still builds a manager", () => {
+    vi.spyOn(os, "userInfo").mockImplementation(() => {
+      throw new Error("uv_os_get_passwd returned ENOENT");
+    });
+    syncBuiltinESMExports();
+    expect(() => createServiceFor(factaPaths({ FACTA_HOME: join(os.tmpdir(), "f-none") }))).not.toThrow();
   });
 });

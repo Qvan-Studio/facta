@@ -1,0 +1,11 @@
+[Unit]
+Description=Facta memory daemon
+
+[Service]
+ExecStart="/home/alex/.facta/current/bin/facta" daemon
+Environment="FACTA_HOME=/home/alex/.facta"
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

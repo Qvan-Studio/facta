@@ -26,6 +26,27 @@ function entries(dir) {
   }
 }
 
+/** What `init` or an agent tool would have left behind: a home holding any of it is in use. */
+const IN_USE = [".claude", ".claude.json", ".codex"];
+
+/** The parts that register a real service must never run on a developer's machine. */
+export function assertServiceAllowed(env = process.env) {
+  if (env.GITHUB_ACTIONS !== "true") throw new Error("--service registers a real user service: it runs only in GitHub Actions");
+}
+
+/**
+ * For a dedicated user whose own home is the temporary one, as the systemd user manager needs: the
+ * home must be that user's, and hold nothing of Facta's but a cached model, nor of an agent's.
+ */
+export function assertFreshUserHome(home, userHome = homedir()) {
+  if (real(home) !== real(userHome)) throw new Error(`--user-home: ${home} is not the home of this user`);
+  const found = [
+    ...entries(home).filter((name) => IN_USE.includes(name)),
+    ...entries(join(home, ".facta")).filter((name) => name !== "models").map((name) => join(".facta", name)),
+  ];
+  if (found.length > 0) throw new Error(`--user-home: ${home} already holds ${found.join(", ")}`);
+}
+
 /** A missing or empty directory, or one holding only `.facta/models` (the workflow restores it from a cache). */
 export function assertUsableHome(home, realHome = homedir()) {
   const target = real(home);

@@ -1,22 +1,25 @@
 import type { FactaPaths } from "../../home/paths.ts";
 import type { Exec } from "../exec.ts";
+import type { ServiceManager } from "../service/types.ts";
 
 /*
  * What an init step is, and everything it may touch. All plans run first, then one prompt, then the
- * applies in step order. #27, #29 and #33 add steps against this.
+ * applies in step order. #29 and #33 add steps against this.
  */
 
 export type StepPlan =
   | { readonly state: "present"; readonly detail: string; readonly notes?: readonly string[] }
   | { readonly state: "change"; readonly detail: string; readonly notes?: readonly string[] }
-  | { readonly state: "skipped"; readonly detail: string; readonly manual: string; readonly notes?: readonly string[] };
+  | SkippedPlan;
+
+export type SkippedPlan = { readonly state: "skipped"; readonly detail: string; readonly manual: string; readonly notes?: readonly string[] };
 
 export interface InitStep {
   readonly name: string;
   /** Read-only, and works before the earlier steps have run: there may be no home yet. */
   plan(ctx: InitContext): Promise<StepPlan>;
-  /** Called only when `plan` said "change". */
-  apply(ctx: InitContext): Promise<void>;
+  /** Called only when `plan` said "change". Returns a plan when it found it had to skip after all. */
+  apply(ctx: InitContext): Promise<void | SkippedPlan>;
 }
 
 export interface InitContext {
@@ -49,6 +52,14 @@ export interface InitContext {
     version(): Promise<string | null>;
     shutdown(): Promise<void>;
   };
+  /** The user service of this home; null on a platform without a service manager. */
+  readonly service: ServiceManager | null;
+  /** False when this run sets up no service. An installed one is still restarted. */
+  readonly installService: boolean;
+  /** `--no-service`: a definition of this home that is not loaded is removed. */
+  readonly noService: boolean;
+  /** How long a started or restarted daemon has to report its version. */
+  readonly startTimeoutMs: number;
   /** A line of output about the step that is running. */
   readonly print: (line: string) => void;
   /** Overwrites a progress line, "" erases it; null without a terminal. */
