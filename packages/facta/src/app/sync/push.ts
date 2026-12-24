@@ -1,4 +1,4 @@
-import type { OpHeader } from "../../core/op/header.ts";
+import { trustFieldsFor, type OpHeader } from "../../core/op/header.ts";
 import { isMemoryOp, type OpType } from "../../core/op/types.ts";
 import { TransportError, type OutboxEntry, type PushResult } from "../../core/ports/index.ts";
 import { NEVER_UPLOADED } from "../retention.ts";
@@ -61,6 +61,15 @@ async function pushHeaderBatch(deps: SyncDeps, headers: readonly OpHeader[]): Pr
   return new Set([...result.accepted, ...result.duplicate]);
 }
 
+/** A trust op needs no content: a full group, which refuses it, has no say over the op. */
+async function putContent(deps: SyncDeps, opId: string, op: Sealed["op"], bytes: Uint8Array): Promise<void> {
+  try {
+    await deps.transport.putBody(opId, "content", bytes);
+  } catch (error) {
+    if (!isOverQuota(error) || trustFieldsFor(op.structure).trustType === undefined) throw error;
+  }
+}
+
 /** False when the relay lost the header: it is pushed again next time. */
 async function upload(deps: SyncDeps, { opId, op, envelope }: Sealed): Promise<boolean> {
   const { structureCiphertext, contentCiphertext } = envelope;
@@ -70,7 +79,7 @@ async function upload(deps: SyncDeps, { opId, op, envelope }: Sealed): Promise<b
     // Content dropped since it was sealed, even since the outbox was read, never leaves: the
     // queued relay delete makes readers get `gone` for it.
     withheld = contentCiphertext === null || ((await deps.store.ops.header(opId))?.contentDropped ?? false);
-    if (!withheld && contentCiphertext !== null) await deps.transport.putBody(opId, "content", contentCiphertext);
+    if (!withheld && contentCiphertext !== null) await putContent(deps, opId, op, contentCiphertext);
   } catch (error) {
     if (!(error instanceof TransportError)) throw error;
     if (error.kind === "not-found") {
