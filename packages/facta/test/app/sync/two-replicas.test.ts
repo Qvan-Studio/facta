@@ -1,8 +1,10 @@
 import { headerSigningInput, type OpHeader, type UnsignedOpHeader } from "@qvan-studio/facta-protocol";
 import { beforeEach, describe, expect, it } from "vitest";
+import { createMemoryStore } from "../../../src/adapters/memory/index.ts";
 import { createMemoryRelay, type MemoryRelay } from "../../../src/adapters/transport-memory/index.ts";
 import { buildOp } from "../../../src/app/build-op.ts";
 import { commitOps } from "../../../src/app/commit.ts";
+import { createSyncService } from "../../../src/app/sync/index.ts";
 import { TransportError, type Transport } from "../../../src/core/ports/index.ts";
 import { makeKey } from "../../contract/transport-world.ts";
 import { hlcAt, remember, revise, testDeviceId } from "../../support/ops.ts";
@@ -151,6 +153,7 @@ describe("sync between two replicas", () => {
 
     await b.sync.pull(); // learns of C
     const before = b.clock.last();
+    expect(before.wallMs).toBeLessThan(START + TEN_MINUTES); // nothing of C's was observed
     expect((await held(b)).filter(([opId]) => opId === id)).toEqual([[id, "clock-ahead"]]);
     await b.sync.pull();
     expect(b.clock.last()).toEqual(before);
@@ -325,16 +328,16 @@ describe("sync between two replicas", () => {
     expect(fetched).toBe(0);
   });
 
-  it("never applies a body that does not match its signed hash", async () => {
+  it.each(["structure", "content"] as const)("never applies a %s body that does not match its signed hash", async (part) => {
     const { a, b } = await pair();
     const id = await write(a);
     await a.sync.push();
-    relay.tamperBody(id, "content");
+    relay.tamperBody(id, part);
     await b.sync.pull();
     await b.sync.pull();
     expect(await heads(b)).toEqual([]);
     const [entry] = await b.store.sync.pending();
-    expect(entry?.reason).toMatchObject({ kind: "awaiting-body", part: "content", lastError: "hash-mismatch" });
+    expect(entry?.reason).toMatchObject({ kind: "awaiting-body", part, lastError: "hash-mismatch" });
   });
 
   it("applies an op without its content once the relay says it is gone", async () => {
@@ -414,6 +417,16 @@ describe("sync between two replicas", () => {
     expect(await a.sync.push()).toEqual({ pushed: 0, conflicts: 1 });
     expect(await rejected(a)).toEqual([[id, "conflict"]]);
     expect(await a.sync.push()).toEqual({ pushed: 0, conflicts: 0 });
+  });
+
+  it("never pushes back its own ops that it got from the relay", async () => {
+    const { a } = await pair();
+    await write(a);
+    await a.sync.push();
+    const restored = createMemoryStore(); // this device's database, lost and pulled again
+    const sync = createSyncService({ ...a.deps(), store: restored });
+    expect(await sync.pull()).toMatchObject({ rejected: 0, held: 0 });
+    expect(await restored.sync.outbox(a.deviceId, 10)).toEqual([]);
   });
 
   it("reports nothing to do on a device that has no sync group", async () => {
