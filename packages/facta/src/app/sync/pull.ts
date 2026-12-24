@@ -5,8 +5,9 @@ import type { Run } from "./classify.ts";
 import { commitOutcomes } from "./commit.ts";
 import { openPage } from "./page.ts";
 import { release } from "./release.ts";
-import { createAdmission } from "./trust.ts";
+import { createAdmission, signerOf } from "./trust.ts";
 import type { Outcome, PreviewEntry, PullSummary, SyncDeps } from "./types.ts";
+import type { Taken } from "./verify-header.ts";
 
 /* Everything after the persisted frontier: verify, open, hold or apply, page by page. */
 
@@ -17,15 +18,17 @@ const NOTHING: PullSummary = { applied: 0, held: 0, rejected: 0, released: 0 };
 
 /**
  * An unverified header counts only up to the drift cap: a forged one far ahead would otherwise
- * move the frontier past every real header of that device.
+ * move the frontier past every real header of that device. A device-add under another device's id
+ * is allowed from any signer, so only the author's own key or the recovery key is believed past it.
  */
-function counted(deps: SyncDeps, outcome: Outcome): boolean {
+function counted(deps: SyncDeps, run: Run, outcome: Outcome): boolean {
+  const signer = signerOf(outcome.header);
+  const authored = signer === outcome.header.deviceId || signer === run.admission.recoveryKey;
   const verified =
     outcome.kind === "apply" ||
-    (outcome.kind === "skip" && outcome.verified) ||
-    (outcome.kind === "hold" && outcome.reason.kind !== "unknown-signer") ||
-    (outcome.kind === "reject" && (outcome.why === "invalid-part" || outcome.why === "trust-fields"));
-  if (verified) return true;
+    ((outcome.kind === "skip" || outcome.kind === "reject") && outcome.verified) ||
+    (outcome.kind === "hold" && outcome.reason.kind !== "unknown-signer");
+  if (verified && authored) return true;
   try {
     return !isAheadOfLocal(decodeHlc(outcome.header.hlc), deps.clock.wallMs());
   } catch {
@@ -55,13 +58,13 @@ const moved = (from: Frontier, to: Frontier): boolean => Object.keys(to).some((i
 async function pullPages(deps: SyncDeps, run: Run, dryRun: boolean): Promise<PullSummary> {
   let summary = NOTHING;
   const previews: PreviewEntry[] = [];
-  const seen = new Map<string, string>();
+  const seen = new Map<string, Taken>();
   let since = await deps.store.sync.pullFrontier();
   for (;;) {
     const page = await deps.transport.pullHeaders(since, PAGE_LIMIT);
     const pending = new Map((await deps.store.sync.pending()).map((entry) => [entry.opId, entry]));
     const { outcomes, error } = await openPage(deps, { run, pending, seen }, page.headers);
-    const headers = outcomes.filter((o) => counted(deps, o)).map((o) => o.header);
+    const headers = outcomes.filter((o) => counted(deps, run, o)).map((o) => o.header);
     const frontier = advanceFrontier(since, headers);
     if (!dryRun) await commitOutcomes(deps, { outcomes, previous: pending, frontier });
     if (error !== undefined) throw error;

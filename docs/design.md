@@ -666,9 +666,18 @@ and "forget means forget".
 - **Pull** checks each header (sync group, not stored yet, signature, signer in `knownSigners`,
   and the relay's rule for who may write under a device id) before fetching anything, then the
   body hashes, decryption, the op schema and the trust fields. A header is applied, held or
-  rejected, and the frontier moves in the same transaction. An unverified header more than
-  5 minutes ahead does not move it, or one forged header could hide all of a device's later ops.
-  If the relay fails part way through a page, the part already done is kept.
+  rejected, and the frontier moves in the same transaction. A header is verified only when a
+  trusted signer that may write under its `deviceId` signed it, and, past the drift cap, only when
+  that signer is the device itself or the recovery key (a `device-add` under another device's id
+  is allowed from any signer). An unverified header more than 5 minutes ahead does not move the
+  frontier, or one forged header could hide all of a device's later ops. A header from an unknown
+  key never takes the place of a known signer's header with the same `opId`. If the relay fails
+  part way through a page, the part already done is kept. Screening yields to the event loop
+  every 25 headers, so a large page does not stall the daemon.
+- **A refused push still pulls.** When a sync cycle's push is refused in a way that leaves reading
+  unharmed (`over-quota`, `payload-too-large`, `out-of-order`, `hash-mismatch`, `conflict`), the
+  cycle pulls and then reports the push error. `offline`, `unauthorized`, `rate-limited` and
+  other failures end the cycle.
 - **Held ops** (`awaiting-body`, `unknown-epoch`, `unsupported-type`, `unknown-signer`,
   `clock-ahead`, `missing-dependency`) are looked at again in the same cycle once something
   applies, or later. A missing body is retried with backoff.

@@ -38,11 +38,20 @@ export interface Replica {
 
 let seeds = 100;
 
-export async function makeReplica(dir: string, connect: Connect, startMs = START): Promise<Replica> {
+export type OpenStore = (dir: string) => Promise<Store>;
+
+const memoryStore: OpenStore = async () => createMemoryStore();
+
+export async function makeReplica(
+  dir: string,
+  connect: Connect,
+  startMs = START,
+  openStore: OpenStore = memoryStore,
+): Promise<Replica> {
   const home = join(dir, "h");
   const device = await loadOrCreateDeviceIdentity(factaPaths({ FACTA_HOME: home }));
   const crypto = createNobleCrypto({ factaHome: home });
-  const store = createMemoryStore();
+  const store = await openStore(dir);
   // Its own seed: two replicas drawing the same random bytes would mint the same op ids.
   const clock = new FakeClock(startMs, (seeds += 1));
   const logs: SyncLogEvent[] = [];

@@ -2,7 +2,7 @@ import type { OpHeader } from "../../core/op/header.ts";
 import { classify, type Run } from "./classify.ts";
 import { fetchAndOpen } from "./fetch-and-open.ts";
 import type { Opened, Outcome, SyncDeps } from "./types.ts";
-import { screen, type Screening } from "./verify-header.ts";
+import { outranked, screen, type Screening } from "./verify-header.ts";
 
 /*
  * One page of headers to outcomes. Trust headers go first, one at a time, so the signers they admit
@@ -11,6 +11,12 @@ import { screen, type Screening } from "./verify-header.ts";
  */
 
 const IN_FLIGHT = 4;
+const SCREENED_PER_TURN = 25;
+
+/** Screening is CPU work between microtasks: hand the event loop back so the daemon stays live. */
+async function breathe(index: number): Promise<void> {
+  if (index > 0 && index % SCREENED_PER_TURN === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+}
 
 export interface PageResult {
   /** Outcomes for a prefix of the headers, in their order. */
@@ -40,6 +46,7 @@ function stopAt(stop: Stop, index: number, error: unknown): void {
 
 async function trustPass(deps: SyncDeps, screening: Screening, headers: readonly OpHeader[], slots: Slot[], stop: Stop) {
   for (const [index, header] of headers.entries()) {
+    await breathe(index);
     if (header.trustType === undefined) continue;
     try {
       const settled = await screen(deps, screening, header);
@@ -55,6 +62,7 @@ async function trustPass(deps: SyncDeps, screening: Screening, headers: readonly
 async function fetchPass(deps: SyncDeps, screening: Screening, headers: readonly OpHeader[], slots: Slot[], stop: Stop) {
   const open: number[] = [];
   for (const [index, header] of headers.entries()) {
+    await breathe(index);
     if (header.trustType !== undefined || index >= stop.at) continue;
     const settled = await screen(deps, screening, header);
     if (settled === null) open.push(index);
@@ -82,7 +90,7 @@ export async function openPage(deps: SyncDeps, screening: Screening, headers: re
   // In header order, so an op is classified after the ones it depends on.
   for (const { outcome } of slots.slice(0, stop.at)) {
     const found = outcome as Outcome | Opened;
-    outcomes.push(found.kind === "opened" ? await classify(deps, screening.run, found) : found);
+    outcomes.push(found.kind === "opened" ? await classify(deps, screening.run, found) : outranked(screening, found));
   }
   return stop.error === undefined ? { outcomes } : { outcomes, error: stop.error };
 }

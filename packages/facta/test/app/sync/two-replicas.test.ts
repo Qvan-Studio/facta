@@ -3,7 +3,7 @@ import { createMemoryStore } from "../../../src/adapters/memory/index.ts";
 import { buildOp } from "../../../src/app/build-op.ts";
 import { commitOps } from "../../../src/app/commit.ts";
 import { createSyncService } from "../../../src/app/sync/index.ts";
-import { TransportError, type Transport } from "../../../src/core/ports/index.ts";
+import { TransportError, type Transport, type TransportErrorKind } from "../../../src/core/ports/index.ts";
 import { remember, testDeviceId } from "../../support/ops.ts";
 import { enroll, heads, SCOPE, startGroup } from "./replica.ts";
 import { twoReplicaScenario } from "./scenario.ts";
@@ -197,6 +197,49 @@ describe("sync between two replicas", () => {
     await write(a);
     expect(await a.sync.syncOnce()).toMatchObject({ pushed: 0, applied: 0 });
     expect(await a.store.sync.envelope((await a.store.sync.outbox(a.deviceId, 1))[0]!.opId)).toBeUndefined();
+  });
+
+  /** A has an op for B, B has one the relay refuses in `method`. */
+  async function refusing(method: "pushHeaders" | "putBody", kind: TransportErrorKind) {
+    const { a, b } = await world.pair();
+    const theirs = await write(a, "from the other device");
+    await a.sync.push();
+    const mine = await write(b, "refused by the relay");
+    let pulls = 0;
+    const transport: Transport = {
+      ...b.transport,
+      [method]: () => Promise.reject(new TransportError(kind, `made up ${kind}`)),
+      pullHeaders: (since, limit) => ((pulls += 1), b.transport.pullHeaders(since, limit)),
+    };
+    return { b, sync: b.restart(transport), theirs, mine, pulls: () => pulls };
+  }
+
+  it.each([
+    ["pushHeaders", "over-quota"],
+    ["putBody", "payload-too-large"],
+    ["pushHeaders", "out-of-order"],
+    ["putBody", "hash-mismatch"],
+    ["putBody", "conflict"],
+  ] as const)("still receives when %s is refused with %s, and reports it every time", async (method, kind) => {
+    const { b, sync, theirs, mine } = await refusing(method, kind);
+    for (let cycle = 0; cycle < 3; cycle += 1) await expect(sync.syncOnce()).rejects.toMatchObject({ kind });
+    expect((await heads(b)).map((h) => h.id).sort()).toEqual([theirs, mine].sort());
+    expect(await b.store.sync.outboxCount(b.deviceId)).toBe(1);
+  });
+
+  it.each(["offline", "unauthorized", "rate-limited"] as const)("ends the cycle when the push fails as %s", async (kind) => {
+    const { sync, pulls } = await refusing("pushHeaders", kind);
+    await expect(sync.syncOnce()).rejects.toMatchObject({ kind });
+    expect(pulls()).toBe(0);
+  });
+
+  it("reports the pull's failure when the pull fails after a refused push", async () => {
+    const { a, b } = await world.pair();
+    await write(b);
+    world.relay().failNext("pushHeaders", new TransportError("over-quota", "made up quota"));
+    world.relay().failNext("pullHeaders", new TransportError("rate-limited", "made up limit"));
+    await expect(b.sync.syncOnce()).rejects.toMatchObject({ kind: "rate-limited" });
+    expect(await heads(a)).toEqual([]);
   });
 
   it("syncs group settings, not only memories", async () => {

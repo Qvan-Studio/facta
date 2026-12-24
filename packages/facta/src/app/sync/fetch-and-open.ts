@@ -19,7 +19,13 @@ const awaiting = (header: OpHeader, part: BodyPart, lastError: AwaitingError): O
   envelope: null,
 });
 
-const reject = (header: OpHeader, why: "invalid-part" | "trust-fields"): Opened => ({ kind: "reject", header, why });
+// Every header here already passed `screen`, so its signer is known and may write as its author.
+const reject = (header: OpHeader, why: "invalid-part" | "trust-fields"): Opened => ({
+  kind: "reject",
+  header,
+  why,
+  verified: true,
+});
 
 const hold = (header: OpHeader, reason: SyncHoldReason, envelope: Envelope): Opened => ({
   kind: "hold",

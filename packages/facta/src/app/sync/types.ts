@@ -74,7 +74,13 @@ export type Outcome =
       readonly op: Op | null;
       readonly envelope: Envelope | null;
     }
-  | { readonly kind: "reject"; readonly header: OpHeader; readonly why: RejectedEntry["why"] };
+  | {
+      readonly kind: "reject";
+      readonly header: OpHeader;
+      readonly why: RejectedEntry["why"];
+      /** True only once a trusted signer that may write under this device id signed the header. */
+      readonly verified: boolean;
+    };
 
 /** What a header's bodies turned into, before the hold rules are applied. */
 export type Opened =

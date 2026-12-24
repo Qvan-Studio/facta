@@ -1,12 +1,33 @@
+import { TransportError, type TransportErrorKind } from "../../core/ports/index.ts";
 import { pull } from "./pull.ts";
 import { push } from "./push.ts";
 import { registerGroup } from "./register-group.ts";
-import type { SyncDeps, SyncService, SyncSummary } from "./types.ts";
+import type { PushSummary, SyncDeps, SyncService, SyncSummary } from "./types.ts";
 
 export type * from "./types.ts";
 
+/** Refusals of a push that leave reading unharmed: a full group must still receive. */
+const PUSH_ONLY: ReadonlySet<TransportErrorKind> = new Set([
+  "over-quota",
+  "payload-too-large",
+  "out-of-order",
+  "hash-mismatch",
+  "conflict",
+]);
+
+/** After such a refusal the pull still runs, then the refusal is thrown (a failed pull wins). */
+async function pushThenReceive(deps: SyncDeps): Promise<PushSummary> {
+  try {
+    return await push(deps);
+  } catch (error) {
+    if (!(error instanceof TransportError) || !PUSH_ONLY.has(error.kind)) throw error;
+    await pull(deps);
+    throw error;
+  }
+}
+
 async function syncOnce(deps: SyncDeps): Promise<SyncSummary> {
-  const first = await push(deps);
+  const first = await pushThenReceive(deps);
   const { preview: _, ...pulled } = await pull(deps);
   const second = await push(deps);
   return { ...pulled, pushed: first.pushed + second.pushed, conflicts: first.conflicts + second.conflicts };

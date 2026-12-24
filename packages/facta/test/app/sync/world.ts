@@ -4,7 +4,7 @@ import { createMemoryRelay, type MemoryRelay } from "../../../src/adapters/trans
 import { TransportError } from "../../../src/core/ports/index.ts";
 import { hlcAt } from "../../support/ops.ts";
 import { useTempDirs } from "../../support/temp-dir.ts";
-import { CTX, enroll, makeReplica, SCOPE, START, startGroup, type Replica } from "./replica.ts";
+import { CTX, enroll, makeReplica, SCOPE, START, startGroup, type OpenStore, type Replica } from "./replica.ts";
 
 export const TEN_MINUTES = 600_000;
 export const MARKER = "zebra-marker";
@@ -62,7 +62,7 @@ export async function strangerHeader(a: Replica, stranger: { publicKey: string; 
 }
 
 /** A fresh in-memory relay per test and replicas on it. Call inside `describe`. */
-export function useWorld() {
+export function useWorld(openStore?: OpenStore) {
   const tempDir = useTempDirs();
   let current: MemoryRelay;
   let replicas: Replica[] = [];
@@ -71,7 +71,7 @@ export function useWorld() {
     replicas = [];
   });
   const replica = async (startMs = START): Promise<Replica> => {
-    const made = await makeReplica(await tempDir(), (client) => current.transportFor(client), startMs);
+    const made = await makeReplica(await tempDir(), (client) => current.transportFor(client), startMs, openStore);
     replicas.push(made);
     return made;
   };
