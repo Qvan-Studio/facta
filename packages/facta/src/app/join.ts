@@ -1,5 +1,6 @@
 import type { PairingGrant, PairingSession, PairingTranscript } from "../core/ports/pairing.ts";
 import { GIVE_UP_JOIN, isAdmitted, NOT_ADMITTED } from "./admission.ts";
+import { ALREADY_IN_GROUP, DISCARD_OWN_GROUP, discardOwnGroup, requireUnregistered } from "./own-group.ts";
 import {
   createChannel,
   fewTimes,
@@ -13,7 +14,7 @@ import {
   type PairResult,
   type PairUi,
 } from "./pairing-channel.ts";
-import { clearRegisteredOrigin, saveRegisteredOrigin } from "./sync/relay-origin.ts";
+import { saveRegisteredOrigin } from "./sync/relay-origin.ts";
 
 /*
  * The new device's half of pairing (docs/design.md, "Pairing"): steps 1, 3, 5, 7 and 9. Its own
@@ -22,9 +23,6 @@ import { clearRegisteredOrigin, saveRegisteredOrigin } from "./sync/relay-origin
  * have left, the other device may add this one, so sync stays paused however the pairing ends.
  */
 
-const ALREADY_IN_GROUP = "This device already belongs to a sync group.";
-const DISCARD =
-  "This device has its own sync group that no relay knows. Discard it, with its recovery phrase, and join?";
 const UNKNOWN_CODE = 'This pairing code is not known to the relay or has expired. Run "facta pair" again.';
 const NOT_CHECKED =
   'The first sync failed, so automatic sync is paused. Run "facta sync": it checks this device ' +
@@ -56,21 +54,11 @@ export interface JoinerDeps extends PairingDeps {
   };
 }
 
-/** Throws once the relay has, or a registration has begun to give it, this device's own group. */
-async function requireUnregistered(deps: JoinerDeps): Promise<void> {
-  const bootstrap = deps.crypto.pendingBootstrap();
-  if (bootstrap === null) throw new PairingRefusedError(ALREADY_IN_GROUP);
-  // A registration that was cut short: the relay already has the group.
-  for (const { header } of bootstrap.ops) {
-    if ((await deps.store.sync.envelope(header.opId)) !== undefined) throw new PairingRefusedError(ALREADY_IN_GROUP);
-  }
-}
-
 /** True when there is an unregistered group and the user agreed to discard it. */
 async function agreeToDiscard(deps: JoinerDeps, ui: PairUi): Promise<boolean> {
   if (deps.crypto.group() === null) return false;
   await requireUnregistered(deps);
-  if (!(await ui.confirm(DISCARD))) throw new PairingRefusedError("Nothing was changed.");
+  if (!(await ui.confirm(DISCARD_OWN_GROUP))) throw new PairingRefusedError("Nothing was changed.");
   return true;
 }
 
@@ -78,17 +66,6 @@ async function agreeToDiscard(deps: JoinerDeps, ui: PairUi): Promise<boolean> {
 async function requireStillFree(deps: JoinerDeps, discard: boolean): Promise<void> {
   if (discard) return requireUnregistered(deps);
   if (deps.crypto.group() !== null) throw new PairingRefusedError(ALREADY_IN_GROUP);
-}
-
-/** The bootstrap ops first: cut off in between, the daemon restores them from the key file. */
-async function discardOwnGroup(deps: JoinerDeps): Promise<void> {
-  const bootstrap = deps.crypto.pendingBootstrap();
-  if (bootstrap === null) throw new PairingRefusedError(ALREADY_IN_GROUP); // registered meanwhile
-  await deps.store.transact((tx) => {
-    tx.ops.discardUnpushed(bootstrap.ops.map((op) => op.header.opId));
-    clearRegisteredOrigin(tx);
-  });
-  await deps.crypto.abandonUnregisteredGroup();
 }
 
 /**
