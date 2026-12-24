@@ -86,10 +86,10 @@ export async function openBlobFiles(dataDir: string): Promise<BlobFiles> {
       const temp = join(tmp, `blob-${randomBytes(16).toString("hex")}.tmp`);
       const handle = await open(temp, "wx", 0o600);
       try {
-        await handle.writeFile(bytes);
-        await handle.sync();
-      } finally {
-        await handle.close();
+        await handle.writeFile(bytes).then(() => handle.sync()).finally(() => handle.close());
+      } catch (error) {
+        await rm(temp, { force: true }); // a full disk must not fill up further with every retry
+        throw error;
       }
       return temp;
     },

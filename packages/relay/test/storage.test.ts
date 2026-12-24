@@ -2,7 +2,7 @@ import { lstat, mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
-import { blobPath } from "../src/storage/blob-files.ts";
+import { blobPath, openBlobFiles } from "../src/storage/blob-files.ts";
 import { openDriver } from "../src/storage/driver.ts";
 import { groupId, opId, signRequest } from "./helpers/signer.ts";
 import { createGroup, startTestRelay, tempDir } from "./helpers/test-relay.ts";
@@ -96,6 +96,14 @@ describe("the nonce purge", () => {
 });
 
 describe("the data directory", () => {
+  // A bad argument makes the write fail after the file was created, as a full disk does.
+  it("keeps no temporary file when a body cannot be written", async () => {
+    const dir = await tempDir();
+    const blobs = await openBlobFiles(dir);
+    await expect(blobs.writeTemp(null as unknown as Uint8Array)).rejects.toThrow();
+    expect(await readdir(join(dir, "tmp"))).toEqual([]);
+  });
+
   it.runIf(process.platform !== "win32")("is private: directories 0700, files 0600", async () => {
     const dir = join(await tempDir(), "data");
     const relay = await startTestRelay({}, dir);
