@@ -152,6 +152,14 @@ module.exports = {
       },
     },
     {
+      name: "hook-no-http", // #86
+      severity: "error",
+      comment:
+        "Loading node:http costs about 14 ms of every prompt. The hook talks to the daemon over node:net (hook/http-client.ts).",
+      from: { path: "^packages/facta/src/(hook/|cli/(hook-entry|adopt-home)\\.ts$)" },
+      to: { path: ["^(node:)?(http|https|http2)$", "(^|/)node_modules/undici/", "^(node:)?undici$"] },
+    },
+    {
       name: "daemon-no-adapters-except-wire", // #20
       severity: "error",
       comment: "Only daemon/wire.ts, the composition root, builds adapters.",

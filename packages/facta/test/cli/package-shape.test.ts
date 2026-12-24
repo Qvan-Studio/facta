@@ -21,10 +21,15 @@ describe("the published package", () => {
   });
 
   // The bin imports dist/, which tests do not build, so this checks its text; running it is a manual and E2E check.
-  it("has a node bin that runs main from the build output", async () => {
+  it("has a node bin that runs the bundle for a hook and main for everything else", async () => {
     const [first, ...rest] = (await readFile(resolve(PACKAGE_DIR, "bin/facta.js"), "utf8")).split(/\r?\n/);
+    const text = rest.join("\n");
     expect(first).toBe("#!/usr/bin/env node");
-    expect(rest.join("\n")).toContain('import { main } from "../dist/cli/main.js";');
-    expect(rest.join("\n")).toContain("process.exit(await main(process.argv.slice(2)));");
+    expect(text).not.toMatch(/^import /m); // nothing loads before the command is known
+    expect(text).toContain('if (command === "hook") {');
+    expect(text).toContain('await import("../dist/hook-bundle.js")');
+    expect(text).toContain("process.exit(await main(rest));");
+    expect(text).toContain('await import("../dist/cli/main.js")');
+    expect(text).toContain("process.exit(await main(process.argv.slice(2)));");
   });
 });

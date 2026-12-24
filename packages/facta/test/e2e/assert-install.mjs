@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
+import { createRequire, isBuiltin } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { installedPackage } from "./daemon-control.mjs";
@@ -76,8 +76,21 @@ async function checkCodex(home, { node, entry }) {
   assert.equal(text(`${file}.facta-backup`), USER_CODEX_CONFIG, "config.toml was not backed up");
 }
 
+/** The hook's one file: nothing but Node built-ins to load, `node:http` not among them, and zod's license. */
+function checkHookBundle(home) {
+  const dist = join(installedPackage(home), "dist");
+  const imports = [...text(join(dist, "hook-bundle.js")).matchAll(/(?:\bfrom|\bimport\s*\(|\bimport)\s*"([^"\n]+)"/g)].map(([, name]) => name);
+  assert.ok(imports.length > 0, "found no import in the hook bundle");
+  for (const name of imports) {
+    assert.ok(isBuiltin(name), `the hook bundle imports ${name}`);
+    assert.ok(!["http", "node:http"].includes(name), "the hook bundle loads node:http");
+  }
+  assert.match(text(join(dist, "hook-bundle.LICENSE")), /MIT License/, "zod's license is not beside the bundle");
+}
+
 export async function checkInstall(home) {
   const install = checkLayout(home);
+  checkHookBundle(home);
   checkClaudeCode(home, install);
   await checkCodex(home, install);
   return install;

@@ -1,10 +1,11 @@
 /*
  * The `facta` command dispatcher. Each command loads with a dynamic import(), so `facta hook` and
- * `facta mcp` never load SQLite or ONNX (dependency-cruiser enforces it). Exit codes: 0 clean,
+ * `facta mcp` never load SQLite or ONNX (dependency-cruiser enforces it). The installed `bin/facta.js`
+ * runs `hook` from its bundle (`cli/hook-entry.ts`) and never loads this file for it. Exit codes: 0 clean,
  * 1 fatal, 2 usage, 75 daemon already running. `hook` always exits 0.
  */
 
-import { resolveInstalledHome } from "../home/installed-home.ts";
+import { adoptInstalledHome } from "./adopt-home.ts";
 
 type CommandModule = { run(args: readonly string[]): Promise<number> };
 
@@ -18,13 +19,6 @@ const COMMANDS: Readonly<Record<string, () => Promise<CommandModule>>> = {
 };
 
 const USAGE = `Usage: facta <command> [options]\n\nCommands: ${Object.keys(COMMANDS).join(", ")}\n`;
-
-/** When FACTA_HOME is not set, an installed copy uses the home it was installed into, and so do its child processes. */
-async function adoptInstalledHome(): Promise<void> {
-  if (process.env.FACTA_HOME !== undefined && process.env.FACTA_HOME !== "") return;
-  const home = await resolveInstalledHome(process.argv[1]);
-  if (home !== null) process.env.FACTA_HOME = home;
-}
 
 export async function main(argv: readonly string[]): Promise<number> {
   await adoptInstalledHome();

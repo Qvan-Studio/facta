@@ -1,13 +1,19 @@
-import { request, type IncomingMessage } from "node:http";
+import { Socket } from "node:net";
 import { IPC_PROTOCOL_VERSION } from "../ipc/version.ts";
 
-/* One loopback POST over node:http: `fetch` costs more at startup, which every prompt pays. */
+/*
+ * One loopback POST to our own daemon over a plain socket: loading `node:http` alone costs about
+ * 14 ms, which every prompt would pay. Not a general HTTP client: no chunked bodies, redirects or
+ * keep-alive.
+ */
 
 export const MAX_RESPONSE_BYTES = 65_536;
+const MAX_HEADER_BYTES = 8_192;
+const HEADER_END = "\r\n\r\n";
 
 export interface PostResult {
   status: number;
-  json: unknown; // undefined when the body is not JSON
+  json: unknown; // undefined when the body is not JSON, or its length is not declared
 }
 
 function parseJson(text: string): unknown {
@@ -18,38 +24,68 @@ function parseJson(text: string): unknown {
   }
 }
 
-function readResponse(res: IncomingMessage): Promise<PostResult> {
+/** With the code `node:http` gave it, which is what `FACTA_HOOK_DEBUG` prints. */
+const cutOff = (): Error => Object.assign(new Error("response cut off"), { code: "ECONNRESET" });
+
+/** The whole answer, once the daemon has closed the connection. */
+function parseAnswer(answer: Buffer): PostResult {
+  const end = answer.indexOf(HEADER_END);
+  if (end === -1) throw cutOff();
+  const head = answer.toString("latin1", 0, end);
+  const status = /^HTTP\/1\.[01] (\d{3})/.exec(head)?.[1];
+  if (status === undefined) throw new Error("not an HTTP response");
+  const body = answer.subarray(end + HEADER_END.length);
+  if (body.length > MAX_RESPONSE_BYTES) throw new RangeError("response too large");
+  const declared = /^content-length:[ \t]*(\d+)[ \t]*$/im.exec(head)?.[1];
+  if (declared === undefined) return { status: Number(status), json: undefined };
+  if (body.length !== Number(declared)) throw cutOff();
+  return { status: Number(status), json: parseJson(body.toString("utf8")) };
+}
+
+function requestText(port: number, path: string, token: string, body: unknown): string {
+  const payload = JSON.stringify(body);
+  const head = [
+    `POST ${path} HTTP/1.1`,
+    `host: 127.0.0.1:${port}`,
+    `authorization: Bearer ${token}`,
+    "content-type: application/json",
+    `content-length: ${Buffer.byteLength(payload)}`,
+    `facta-protocol: ${IPC_PROTOCOL_VERSION}`,
+    "connection: close",
+  ];
+  return `${head.join("\r\n")}${HEADER_END}${payload}`;
+}
+
+function exchange(port: number, text: string, signal: AbortSignal): Promise<PostResult> {
   return new Promise((resolve, reject) => {
+    const socket = new Socket({ signal });
     const chunks: Buffer[] = [];
     let size = 0;
-    res.on("data", (chunk: Buffer) => {
+    socket.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size <= MAX_RESPONSE_BYTES) return void chunks.push(chunk);
+      if (size <= MAX_RESPONSE_BYTES + MAX_HEADER_BYTES) return void chunks.push(chunk);
       reject(new RangeError("response too large"));
-      res.destroy();
+      socket.destroy();
     });
-    res.on("end", () => resolve({ status: res.statusCode ?? 0, json: parseJson(Buffer.concat(chunks).toString("utf8")) }));
-    res.on("error", reject);
-    // After `end` this is a no-op; before it, the response was cut off.
-    res.on("close", () => reject(new Error("response cut off")));
+    socket.on("end", () => {
+      try {
+        resolve(parseAnswer(Buffer.concat(chunks)));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    socket.on("error", reject);
+    // After `end` this is a no-op; before it, the answer was cut off.
+    socket.on("close", () => reject(cutOff()));
+    socket.connect(port, "127.0.0.1");
+    socket.write(text); // no `end`: the daemon closes the connection after its answer
   });
 }
 
 /** Posts `body` to the daemon on 127.0.0.1. Rejects on a connection error or abort. */
-export function postJson(port: number, path: string, token: string, body: unknown, signal: AbortSignal): Promise<PostResult> {
-  const payload = JSON.stringify(body);
-  const headers = {
-    host: `127.0.0.1:${port}`,
-    authorization: `Bearer ${token}`,
-    "content-type": "application/json",
-    "content-length": Buffer.byteLength(payload),
-    "facta-protocol": IPC_PROTOCOL_VERSION,
-  };
-  return new Promise((resolve, reject) => {
-    const req = request({ host: "127.0.0.1", port, path, method: "POST", headers, agent: false, signal }, (res) => {
-      readResponse(res).then(resolve, reject);
-    });
-    req.on("error", reject);
-    req.end(payload);
-  });
+export async function postJson(port: number, path: string, token: string, body: unknown, signal: AbortSignal): Promise<PostResult> {
+  // A line break would add headers of its own.
+  if (/[\r\n]/.test(`${path}${token}`)) throw new Error("a line break in the request");
+  signal.throwIfAborted();
+  return exchange(port, requestText(port, path, token, body), signal);
 }
