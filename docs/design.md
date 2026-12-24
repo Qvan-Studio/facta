@@ -692,6 +692,29 @@ and "forget means forget".
 - **Bootstrap ops are stamped just before the oldest op already stored.** The relay takes a
   device's headers in rising `hlc` order only, and the bootstrap ops reach it first.
 
+### The sync loop
+
+The daemon runs the client; the CLI only asks it (`facta push`, `pull`, `sync`, `status`) over the
+socket, so two processes never write the database. `config.json` holds `relay: {url}` (set by
+`facta init --relay`) and `sync: {mode, intervalSeconds}` (`auto` and 30 by default; 1 to 86400).
+The daemon reads it again on every `sync.*` request.
+
+- **Auto mode** runs `push → pull → push` 5 s after start, every interval, and 2 s after the last of
+  a burst of local writes. Every cycle first finishes a registration that is still pending. One
+  cycle runs at a time, those the CLI asks for included.
+- **After a failure** the next cycle waits with full jitter (ceiling 5 s, doubling, at most
+  15 min), at least as long as a 429's `Retry-After`. Local writes do not cut the wait short; a
+  command does run at once.
+- **Manual mode**, or no relay, sets no timer.
+- **Status** lists what waits and why: pending pushes, held and rejected ops with device names and
+  clock offsets, forks, versions a `Forget` removed that its author had not seen, and the indexing
+  backlog. Each list is capped so the answer fits one socket frame (50 pending pushes, 500 of each
+  other). Forks count as seen once a person's `facta status` has listed them (`--json` marks
+  nothing). Forks and dropped versions are reduced from the op log when asked, not stored.
+- **Comparing replicas:** `status --json` gives the frontier and `heads`, the count and SHA-256 of
+  the live heads and their pins.
+- **`init --relay`** takes `https:`, or `http:` for this machine. Changing relays is not supported.
+
 ### Relay data per sync group
 
 ```
