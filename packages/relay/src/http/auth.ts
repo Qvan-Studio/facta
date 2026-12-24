@@ -4,11 +4,12 @@
  * Every authentication failure is the same 401: a stolen group id learns nothing.
  */
 import type { IncomingHttpHeaders } from "node:http";
-import { syncGroupId, uuidV7, verifyRequestSignature } from "@qvan-studio/facta-protocol";
+import { AUTH_HEADERS, syncGroupId, uuidV7, verifyRequestSignature } from "@qvan-studio/facta-protocol";
 import { z } from "zod";
 import { RelayError } from "../errors.ts";
 import type { PushDeps } from "../services/context.ts";
 import { useNonce } from "../services/nonce-service.ts";
+import { groupsForRecoveryKey } from "../services/recovery-service.ts";
 import { loadSigners } from "../services/trust-service.ts";
 import type { RateLimiter } from "./rate-limit.ts";
 
@@ -17,6 +18,8 @@ export interface AuthOptions {
   readonly group: boolean;
   readonly signer: "device" | "device-or-recovery" | "recovery" | "any";
   readonly maxBody: number;
+  /** For a group route with a large cap: see `admitClaimedSigner`. */
+  readonly checkSignerFirst?: boolean;
 }
 
 export interface SignedRequest {
@@ -30,6 +33,7 @@ export interface SignedRequest {
 const PARAM_SHAPES: Readonly<Record<string, z.ZodType>> = {
   g: syncGroupId,
   opId: uuidV7,
+  id: uuidV7, // a snapshot
   part: z.enum(["structure", "content"]),
 };
 
@@ -55,6 +59,17 @@ function checkGroupSigner(deps: PushDeps, group: string, signer: string, require
   }
 }
 
+/*
+ * Runs before a large body is read, so that only somebody who knows the group id and one of its
+ * keys can make the relay buffer it. It proves nothing: `authenticate` still checks everything.
+ */
+export function admitClaimedSigner(deps: PushDeps, headers: IncomingHttpHeaders, params: SignedRequest["params"]): void {
+  const claimed = headers[AUTH_HEADERS.device];
+  const state = loadSigners(deps.db, params.g ?? "");
+  const known = typeof claimed === "string" && (state?.recoveryKey === claimed || state?.trusted.includes(claimed) === true);
+  if (!known) throw unauthenticated();
+}
+
 export function authenticate(
   deps: PushDeps,
   limiter: RateLimiter,
@@ -66,6 +81,10 @@ export function authenticate(
   checkParams(request.params);
   const group = options.group ? (request.params.g ?? "") : undefined;
   if (group !== undefined) checkGroupSigner(deps, group, verdict.signer, options.signer);
+  // Without a group, "recovery" means the current recovery key of some group.
+  else if (options.signer === "recovery" && groupsForRecoveryKey(deps.db, verdict.signer).length === 0) {
+    throw unauthenticated();
+  }
   if (!useNonce(deps.db, verdict.signer, verdict.nonce, verdict.timestamp)) throw unauthenticated();
   const retryAfterSeconds = limiter.take(group === undefined ? `key:${verdict.signer}` : `group:${group}`);
   if (retryAfterSeconds !== undefined) throw new RelayError("rate-limited", "Too many requests", { retryAfterSeconds });

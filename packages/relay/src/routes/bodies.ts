@@ -1,4 +1,4 @@
-import type { Route, RouteRequest } from "../http/router.ts";
+import type { RouteRequest, SignedRoute } from "../http/router.ts";
 import { openBody, putBody } from "../services/body-service.ts";
 import type { RelayContext } from "../services/context.ts";
 
@@ -11,7 +11,7 @@ const nameOf = ({ params }: RouteRequest) => ({
   part: params.part === "structure" ? ("structure" as const) : ("content" as const),
 });
 
-export const bodyRoutes = (context: RelayContext): Route[] => [
+export const bodyRoutes = (context: RelayContext): SignedRoute[] => [
   {
     method: "PUT",
     pattern: PATTERN,

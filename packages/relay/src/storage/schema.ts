@@ -42,8 +42,17 @@ const INITIAL = `
   CREATE INDEX nonces_by_expiry ON nonces(expires_at_ms);
 `;
 
+/* The blob's bytes are a file; the manifest and signature are kept for listings. */
+const SNAPSHOTS = `
+  CREATE TABLE snapshots (
+    sync_group_id TEXT NOT NULL REFERENCES groups, snapshot_id TEXT NOT NULL,
+    manifest_json TEXT NOT NULL, signature TEXT NOT NULL, uploaded_seq INTEGER NOT NULL,
+    blob_size INTEGER NOT NULL, created_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (sync_group_id, snapshot_id)) STRICT;
+`;
+
 /** Position + 1 is the version. Append only. */
-const MIGRATIONS: readonly string[] = [INITIAL];
+const MIGRATIONS: readonly string[] = [INITIAL, SNAPSHOTS];
 
 function migrate(db: SqliteDriver, now: () => number): void {
   db.exec(

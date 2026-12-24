@@ -1,11 +1,11 @@
 import { HeadersQuerySchema, PushHeadersRequestSchema } from "@qvan-studio/facta-protocol";
-import type { Route } from "../http/router.ts";
+import type { SignedRoute } from "../http/router.ts";
 import type { RelayContext } from "../services/context.ts";
 import { pushHeaders, queryHeaders } from "../services/header-service.ts";
 import { MAX_JSON_BYTES, MAX_PUSH_BYTES } from "./limits.ts";
 import { parseJson } from "./parse.ts";
 
-export const headerRoutes = (context: RelayContext): Route[] => [
+export const headerRoutes = (context: RelayContext): SignedRoute[] => [
   {
     method: "POST",
     pattern: "/v1/groups/:g/headers",

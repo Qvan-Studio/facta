@@ -270,6 +270,13 @@ module.exports = {
       to: { path: "^packages/relay/src/storage/" },
     },
     {
+      name: "relay-unsigned-routes-no-auth", // #31
+      severity: "error",
+      comment: "Pairing and liveness are unsigned: their routes never load the auth pipeline.",
+      from: { path: "^packages/relay/src/routes/(health|pairing)\\.ts$" },
+      to: { path: "^packages/relay/src/http/auth\\.ts$" },
+    },
+    {
       name: "relay-storage-no-upper-layers", // #30
       severity: "error",
       from: { path: "^packages/relay/src/storage/" },

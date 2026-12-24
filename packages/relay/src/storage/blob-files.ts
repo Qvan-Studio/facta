@@ -1,5 +1,6 @@
 /*
  * Body files: `<dataDir>/blobs/<group as hex>/<opId>.<part>`, written through `<dataDir>/tmp/`.
+ * Snapshot files (snapshot-files.ts) share the temp directory and the group directory names.
  * Path components come only from values that passed the protocol's id regexes, so no request can
  * name a path outside. The group directory is hex, not the base64url id: ids that differ only in
  * case are different groups, and on a case-insensitive file system (macOS, Windows) they would
@@ -20,12 +21,21 @@ export interface BlobName {
 
 const isWindows = process.platform === "win32";
 const TEMP_NAME = /^blob-[0-9a-f]{32}\.tmp$/;
-const GROUP_DIR = /^[0-9a-f]{32}$/;
+export const GROUP_DIR = /^[0-9a-f]{32}$/;
+
+/** The directory name of a group: the hex of its id, for the reason in the header above. */
+export function groupDirName(group: string): string {
+  const bytes = b64uDecode(group);
+  if (bytes === undefined) throw new Error("file path: invalid group id");
+  return toHex(bytes);
+}
+
+/** The group id a directory written by `groupDirName` stands for. */
+export const groupOfDirName = (name: string): string => b64uEncode(fromHex(name));
 
 export function blobPath(dataDir: string, group: string, opId: string, part: BodyPart): string {
-  const bytes = b64uDecode(group);
-  if (bytes === undefined || !UUID_V7_RE.test(opId)) throw new Error("blob path: invalid id");
-  return join(dataDir, "blobs", toHex(bytes), `${opId}.${part}`);
+  if (!UUID_V7_RE.test(opId)) throw new Error("blob path: invalid id");
+  return join(dataDir, "blobs", groupDirName(group), `${opId}.${part}`);
 }
 
 /** Creates `dir` with mode 0700; refuses a symlink or another user's directory. */
@@ -48,12 +58,21 @@ function syncDirectory(dir: string): void {
   }
 }
 
+/** Moves a written temp file to `path`, one directory below `root`, and makes the move durable.
+ *  Synchronous, so it can run between a transaction's check and its insert. */
+export function publishFile(root: string, temp: string, path: string): void {
+  const dir = dirname(path);
+  if (mkdirSync(dir, { recursive: true, mode: 0o700 }) !== undefined) syncDirectory(root);
+  renameSync(temp, path);
+  syncDirectory(dir);
+}
+
 /** Only names this module writes: the sweep must not remove a file somebody else put there. */
 async function listBlobs(blobs: string): Promise<BlobName[]> {
   const names: BlobName[] = [];
   for (const dir of await readdir(blobs, { withFileTypes: true })) {
     if (!dir.isDirectory() || !GROUP_DIR.test(dir.name)) continue;
-    const group = b64uEncode(fromHex(dir.name));
+    const group = groupOfDirName(dir.name);
     for (const file of await readdir(join(blobs, dir.name))) {
       const [opId = "", part, ...rest] = file.split(".");
       if (rest.length > 0 || !UUID_V7_RE.test(opId) || (part !== "structure" && part !== "content")) continue;
@@ -93,13 +112,7 @@ export async function openBlobFiles(dataDir: string): Promise<BlobFiles> {
       }
       return temp;
     },
-    publish(temp, name) {
-      const path = pathOf(name);
-      const dir = dirname(path);
-      if (mkdirSync(dir, { recursive: true, mode: 0o700 }) !== undefined) syncDirectory(blobs);
-      renameSync(temp, path);
-      syncDirectory(dir);
-    },
+    publish: (temp, name) => publishFile(blobs, temp, pathOf(name)),
     discard: (temp) => rm(temp, { force: true }),
     open: (name) => open(pathOf(name), "r"),
     remove: (name) => rm(pathOf(name), { force: true }),

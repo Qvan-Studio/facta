@@ -1,4 +1,7 @@
 /* Fixed one-minute windows, in memory: a restart forgets them. */
+import type { IncomingMessage } from "node:http";
+import { isIP } from "node:net";
+
 const WINDOW_MS = 60_000;
 
 export interface RateLimiter {
@@ -22,4 +25,15 @@ export function createRateLimiter(limit: number, now: () => number): RateLimiter
       for (const [key, window] of windows) if (expired(window.start)) windows.delete(key);
     },
   };
+}
+
+/*
+ * The address the per-IP limits count by. With `trustProxy`, the first x-forwarded-for entry: that
+ * is the caller's own choice unless the proxy overwrites the header, so the proxy must. A value
+ * that is no IP address is ignored, so it cannot become a key of any length.
+ */
+export function clientAddress(req: IncomingMessage, trustProxy: boolean): string {
+  const header = trustProxy ? req.headers["x-forwarded-for"] : undefined;
+  const first = typeof header === "string" ? (header.split(",")[0] ?? "").trim() : "";
+  return isIP(first) === 0 ? (req.socket.remoteAddress ?? "") : first;
 }
