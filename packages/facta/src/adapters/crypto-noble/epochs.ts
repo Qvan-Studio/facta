@@ -16,7 +16,7 @@ const GroupKeysSchema = z.object({
 
 type Epochs = Pick<
   Crypto,
-  "epochIds" | "currentEpochId" | "createEpoch" | "setCurrentEpoch" | "wrapKey" | "unwrapKey" | "adoptGroup" | "abandonUnregisteredGroup"
+  "epochIds" | "currentEpochId" | "createEpoch" | "discardEpoch" | "setCurrentEpoch" | "wrapKey" | "unwrapKey" | "adoptGroup" | "abandonUnregisteredGroup"
 > & { unwrapWith(epochId: string, wrapped: string, kemSeed: Uint8Array): void };
 
 const unknownEpoch = (): CryptoError => new CryptoError("unknown-epoch", "no key for that epoch");
@@ -61,6 +61,14 @@ function abandon(ring: KeyRing): void {
   });
 }
 
+function discard(ring: KeyRing, epochId: string): void {
+  ring.update(({ doc, state }) => {
+    if (state.currentEpochId === epochId) throw new CryptoError("malformed", "the current epoch stays in the key file");
+    if (!state.epochs.has(epochId)) return null;
+    return { ...doc, epochs: doc.epochs?.filter((epoch) => epoch.epochId !== epochId) };
+  });
+}
+
 export function epochOps(ring: KeyRing, now: () => number): Epochs {
   const unwrapWith = unwrapper(ring, now);
   return {
@@ -73,6 +81,9 @@ export function epochOps(ring: KeyRing, now: () => number): Epochs {
       addEpoch(ring, epochId, key, now());
       wipe(key);
       return epochId;
+    },
+    async discardEpoch(epochId) {
+      discard(ring, epochId);
     },
     async setCurrentEpoch(epochId) {
       ring.update(({ doc, state }) => {

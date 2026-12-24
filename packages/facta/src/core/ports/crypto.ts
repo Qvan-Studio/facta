@@ -137,6 +137,9 @@ export interface Crypto {
   epochIds(): readonly string[];
   currentEpochId(): string | null;
   createEpoch(): Promise<string>;
+  /** Takes an epoch's key out of the key file, for one no op will ever name. Nothing for one not held;
+   *  refuses the current epoch. */
+  discardEpoch(epochId: string): Promise<void>;
   setCurrentEpoch(epochId: string): Promise<void>;
   wrapKey(epochId: string, recipientKemPublicKey: string): string;
   /** With this device's KEM key. */
