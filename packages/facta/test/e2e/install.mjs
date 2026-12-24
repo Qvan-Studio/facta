@@ -4,10 +4,11 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { checkInstall, checkProtocolFromTarball, snapshot, USER_CODEX_CONFIG, USER_SETTINGS } from "./assert-install.mjs";
-import { shutdownDaemon } from "./daemon-control.mjs";
+import { daemonPid, shutdownDaemon } from "./daemon-control.mjs";
 import { childEnv, findOnPath, nodeOptionsRequire } from "./env.mjs";
-import { assertUsableHome, findTarballs } from "./preflight.mjs";
+import { assertFreshUserHome, assertServiceAllowed, assertUsableHome, findTarballs } from "./preflight.mjs";
 import { run } from "./run.mjs";
+import { assertSystemdRunsDaemon, checkRunning, checkUpgrade, definitionState, guardService, installedVersion } from "./service-checks.mjs";
 
 /*
  * The install end-to-end test (.github/workflows/e2e.yml, issue #26 "E2E job"):
@@ -17,6 +18,11 @@ import { run } from "./run.mjs";
  * It installs the packed package with npx into a temporary home, with network; checks what `init`
  * did; runs `init` again; then runs agents-share-memory.mjs with the network blocked. The home
  * keeps its logs: delete it afterwards.
+ *
+ * `--service --newer <dir with a newer facta .tgz>` (GitHub Actions only, issue #27) goes on to
+ * register the real user service and to upgrade. With `--user-home`, where the home is a dedicated
+ * user's own (the systemd user manager follows no other), the run is split so that the workflow can
+ * block that user's network in between: `--phase install`, then `scenario`, then `upgrade`.
  */
 
 const E2E = fileURLToPath(new URL(".", import.meta.url));
@@ -69,9 +75,9 @@ async function prepare(home, env) {
   for (const file of DRIVER_FILES) copyFileSync(join(E2E, file), join(driver, file));
 }
 
-function init(home, env, tarballs) {
+function init(home, env, tarballs, { service = false } = {}) {
   const packages = tarballs.map((tarball) => `--package=${tarball}`);
-  const args = ["--yes", ...packages, "facta", "init", "--yes", "--no-service"];
+  const args = ["--yes", ...packages, "facta", "init", "--yes", ...(service ? [] : ["--no-service"])];
   return succeed(program("npx", env), args, { cwd: home, env, timeoutMs: INIT_TIMEOUT_MS });
 }
 
@@ -85,18 +91,8 @@ function shareMemory(home, env) {
   return succeed(process.execPath, [script, "--home", home], { cwd: join(home, "driver"), env: guarded, timeoutMs: SCENARIO_TIMEOUT_MS });
 }
 
-async function main() {
-  const { values } = parseArgs({ options: { packages: { type: "string" }, home: { type: "string" } } });
-  if (!values.packages || !values.home) throw new Error("Usage: install.mjs --packages <dir with the .tgz files> --home <new dir>");
-  const tarballs = findTarballs(resolve(values.packages));
-  assertUsableHome(resolve(values.home));
-  mkdirSync(resolve(values.home), { recursive: true });
-  const home = realpathSync(resolve(values.home));
-  const fakeBin = installFakeClaude(home);
-  const env = childEnv(home, [fakeBin]);
-  assert.equal(program("claude", env), join(fakeBin, process.platform === "win32" ? "claude.cmd" : "claude"), "the fake claude is not first on PATH");
-
-  await step("prepare the home", () => prepare(home, env));
+/** Installs without the service, checks, installs again and shares a memory offline. */
+async function installAndShare(home, env, tarballs) {
   try {
     await step("facta init", () => init(home, env, tarballs));
     const installed = await step("check what init did", () => checkInstall(home));
@@ -105,10 +101,92 @@ async function main() {
     assert.deepEqual(snapshot(home, installed), before, "the second init changed something");
     checkProtocolFromTarball(home);
     await step("share a memory with the network blocked", () => shareMemory(home, env));
-    process.stdout.write("\nThe install E2E passed.\n");
   } finally {
     await shutdownDaemon(home);
   }
+}
+
+/** `init` with the service, and a second one that must leave it alone. */
+async function installService(home, env, tarballs) {
+  await step("facta init with the service", () => init(home, env, tarballs, { service: true }));
+  const service = await checkRunning(home, env, installedVersion(home));
+  const before = { definition: definitionState(service.definitionPath), pid: await daemonPid(home) };
+  const again = await step("facta init again, with the service", () => init(home, env, tarballs, { service: true }));
+  assert.doesNotMatch(again.stdout, /^→ service /m, "the second init touched the service");
+  assert.deepEqual({ definition: definitionState(service.definitionPath), pid: await daemonPid(home) }, before, "the service was reloaded");
+}
+
+function upgrade(home, env, tarballs, newer) {
+  const [, protocol] = tarballs;
+  return step("facta upgrade", () => checkUpgrade(home, env, program("npx", env), { newer, protocol }));
+}
+
+async function uninstallService(home, env) {
+  await succeed(process.execPath, [join(E2E, "service-uninstall.mjs"), "--home", home], { env, cwd: home });
+}
+
+/** The whole run in a temporary home; with `--service`, the real service after it. */
+async function runAll(home, env, tarballs, { service, newer }) {
+  await installAndShare(home, env, tarballs);
+  if (!service) return;
+  try {
+    await installService(home, env, tarballs);
+    await upgrade(home, env, tarballs, newer);
+  } finally {
+    await uninstallService(home, env);
+  }
+}
+
+/** One phase of the `--user-home` run. The workflow removes the service afterwards, also on failure. */
+async function runPhase(phase, home, env, tarballs, newer) {
+  if (phase === "install") {
+    await installService(home, env, tarballs);
+    await step("check what init did", () => checkInstall(home));
+    checkProtocolFromTarball(home);
+    await assertSystemdRunsDaemon(env);
+  } else if (phase === "scenario") {
+    await step("restart the service behind the network guard", () => guardService(home, env));
+    await step("share a memory through the service's daemon, offline", () => shareMemory(home, env));
+  } else if (phase === "upgrade") {
+    // The scenario stopped the daemon: `upgrade` has to bring one up again through the service.
+    await upgrade(home, env, tarballs, newer);
+  } else {
+    throw new Error(`--phase must be install, scenario or upgrade, not ${phase}`);
+  }
+}
+
+function options() {
+  const text = { type: "string" };
+  const flag = { type: "boolean" };
+  const { values } = parseArgs({
+    options: { packages: text, home: text, newer: text, phase: text, service: flag, "user-home": flag },
+  });
+  if (!values.packages || !values.home) throw new Error("Usage: install.mjs --packages <dir with the .tgz files> --home <new dir>");
+  if (values.service) assertServiceAllowed();
+  if (values.service && !values.newer) throw new Error("--service needs --newer <dir with a newer facta .tgz>");
+  if ((values["user-home"] || values.phase) && !(values.service && values["user-home"] && values.phase)) {
+    throw new Error("--user-home, --phase and --service go together");
+  }
+  return values;
+}
+
+async function main() {
+  const values = options();
+  const tarballs = findTarballs(resolve(values.packages));
+  const userHome = values["user-home"] === true;
+  const first = !userHome || values.phase === "install";
+  if (first) (userHome ? assertFreshUserHome : assertUsableHome)(resolve(values.home));
+  mkdirSync(resolve(values.home), { recursive: true });
+  const home = realpathSync(resolve(values.home));
+  const fakeBin = installFakeClaude(home);
+  const env = childEnv(home, [fakeBin]);
+  assert.equal(program("claude", env), join(fakeBin, process.platform === "win32" ? "claude.cmd" : "claude"), "the fake claude is not first on PATH");
+
+  if (first) await step("prepare the home", () => prepare(home, env));
+  const newer = values.newer === undefined ? undefined : resolve(values.newer);
+  if (userHome) await runPhase(values.phase, home, env, tarballs, newer);
+  else await runAll(home, env, tarballs, { service: values.service === true, newer });
+  process.stdout.write("\nThe install E2E passed.\n");
 }
 
 await main();

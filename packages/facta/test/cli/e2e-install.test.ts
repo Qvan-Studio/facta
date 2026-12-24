@@ -90,6 +90,7 @@ describe("the environment of the install E2E's processes", () => {
       USERPROFILE: "/Users/alex",
       CLAUDE_CONFIG_DIR: "/Users/alex/.claude",
       CODEX_HOME: "/Users/alex/.codex",
+      XDG_CONFIG_HOME: "/Users/alex/.config",
       FACTA_HOME: "/Users/alex/.facta",
       FACTA_DEBUG: "1",
       NODE_OPTIONS: "--inspect",

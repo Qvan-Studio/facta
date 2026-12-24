@@ -31,12 +31,14 @@ concurrency:
 
 jobs:
   # Packs the package, installs it with npx into a temporary home and shares a memory between two
-  # agent tools with the network blocked (packages/facta/test/e2e/install.mjs). GitHub-hosted
-  # runners only: this repository is public.
+  # agent tools with the network blocked (packages/facta/test/e2e/install.mjs). Then the real user
+  # service and an upgrade: on macOS and Windows in the same home, on Ubuntu as a dedicated user
+  # (the systemd user manager follows no temporary HOME), whose network iptables blocks for the
+  # shared-memory scenario. GitHub-hosted runners only: this repository is public.
   e2e-install:
     name: e2e-install (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -72,6 +74,16 @@ jobs:
             (cd "packages/$package" && bun pm pack --destination "$PACKAGES_DIR")
           done
 
+      # The same build one patch version on, for `facta upgrade`.
+      - name: Pack a newer version
+        shell: bash
+        env:
+          NEWER_SOURCE: ${{ runner.temp }}/newer-source
+          NEWER_DIR: ${{ runner.temp }}/newer
+        run: |
+          node packages/facta/test/e2e/bump-version.mjs --from packages/facta --to "$NEWER_SOURCE"
+          (cd "$NEWER_SOURCE" && bun pm pack --destination "$NEWER_DIR")
+
       # `init` finds the model already in the home it installs into.
       - name: Restore model cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -79,12 +91,97 @@ jobs:
           path: ${{ runner.temp }}/home/.facta/models
           key: facta-model-${{ hashFiles('packages/facta/src/adapters/embedder-onnx/manifest.ts') }}
 
+      # `--service` registers a real LaunchAgent or Scheduled Task, and upgrades it.
       - name: Install, init and share a memory offline
         shell: bash
         env:
           PACKAGES_DIR: ${{ runner.temp }}/pkgs
+          NEWER_DIR: ${{ runner.temp }}/newer
           E2E_HOME: ${{ runner.temp }}/home
-        run: node packages/facta/test/e2e/install.mjs --packages "$PACKAGES_DIR" --home "$E2E_HOME"
+        run: |
+          service=()
+          if [ "$RUNNER_OS" != Linux ]; then service=(--service --newer "$NEWER_DIR"); fi
+          node packages/facta/test/e2e/install.mjs --packages "$PACKAGES_DIR" --home "$E2E_HOME" "${service[@]}"
+
+      # The dedicated user cannot read the runner's home, so it gets copies of what it runs.
+      - name: Prepare a user with its own systemd manager
+        if: runner.os == 'Linux'
+        env:
+          PACKAGES_DIR: ${{ runner.temp }}/pkgs
+          NEWER_DIR: ${{ runner.temp }}/newer
+          MODELS_DIR: ${{ runner.temp }}/home/.facta/models
+        run: |
+          sudo useradd --create-home factae2e
+          sudo loginctl enable-linger factae2e
+          uid=$(id -u factae2e)
+          for _ in $(seq 1 30); do sudo test -S "/run/user/$uid/bus" && break; sleep 1; done
+          sudo test -S "/run/user/$uid/bus"
+          mkdir -p /tmp/facta-e2e/packages/facta/test
+          cp -r packages/facta/test/e2e /tmp/facta-e2e/packages/facta/test/
+          cp packages/facta/package.json /tmp/facta-e2e/packages/facta/
+          cp -r "$PACKAGES_DIR" /tmp/facta-e2e/pkgs
+          cp -r "$NEWER_DIR" /tmp/facta-e2e/newer
+          chmod -R a+rX /tmp/facta-e2e
+          sudo mkdir /home/factae2e/.facta
+          sudo cp -r "$MODELS_DIR" /home/factae2e/.facta/
+          sudo chown -R factae2e: /home/factae2e/.facta
+          cat > /tmp/facta-e2e/as-factae2e.sh <<EOF
+          #!/bin/sh
+          cd /tmp/facta-e2e && exec sudo -H -u factae2e env XDG_RUNTIME_DIR=/run/user/$uid GITHUB_ACTIONS=true PATH="$PATH" "\$@"
+          EOF
+          chmod 755 /tmp/facta-e2e/as-factae2e.sh
+
+      - name: Install the service as that user
+        if: runner.os == 'Linux'
+        run: |
+          /tmp/facta-e2e/as-factae2e.sh node packages/facta/test/e2e/install.mjs --packages /tmp/facta-e2e/pkgs \
+            --newer /tmp/facta-e2e/newer --home /home/factae2e --service --user-home --phase install
+
+      # Everything of that user but loopback; the runner keeps its connection to GitHub.
+      - name: Block that user's network
+        if: runner.os == 'Linux'
+        run: |
+          sudo iptables -A OUTPUT -m owner --uid-owner factae2e ! -o lo -j REJECT
+          sudo ip6tables -A OUTPUT -m owner --uid-owner factae2e ! -o lo -j REJECT
+          if sudo -u factae2e curl --silent --max-time 10 --output /dev/null https://example.com; then
+            echo "the block let a request through" >&2
+            exit 1
+          fi
+
+      - name: Share a memory through the service's daemon, offline
+        if: runner.os == 'Linux'
+        run: |
+          /tmp/facta-e2e/as-factae2e.sh node packages/facta/test/e2e/install.mjs --packages /tmp/facta-e2e/pkgs \
+            --newer /tmp/facta-e2e/newer --home /home/factae2e --service --user-home --phase scenario
+
+      - name: Unblock that user's network
+        if: runner.os == 'Linux'
+        run: |
+          sudo iptables -D OUTPUT -m owner --uid-owner factae2e ! -o lo -j REJECT
+          sudo ip6tables -D OUTPUT -m owner --uid-owner factae2e ! -o lo -j REJECT
+
+      - name: Upgrade the service
+        if: runner.os == 'Linux'
+        run: |
+          /tmp/facta-e2e/as-factae2e.sh node packages/facta/test/e2e/install.mjs --packages /tmp/facta-e2e/pkgs \
+            --newer /tmp/facta-e2e/newer --home /home/factae2e --service --user-home --phase upgrade
+
+      - name: Collect that user's logs
+        if: failure() && runner.os == 'Linux'
+        env:
+          LOGS_DIR: ${{ runner.temp }}/factae2e
+        run: |
+          mkdir -p "$LOGS_DIR"
+          sudo cp -r /home/factae2e/.facta/logs "$LOGS_DIR/" || true
+          sudo sh -c 'cp /home/factae2e/netguard.log* "$1/"' sh "$LOGS_DIR" || true
+          sudo journalctl "_UID=$(id -u factae2e)" --no-pager | tee "$LOGS_DIR/journal.log" > /dev/null || true
+          sudo chown -R "$(id -u):$(id -g)" "$LOGS_DIR"
+
+      - name: Remove that user's service
+        if: always() && runner.os == 'Linux'
+        run: |
+          [ -x /tmp/facta-e2e/as-factae2e.sh ] || exit 0
+          /tmp/facta-e2e/as-factae2e.sh node packages/facta/test/e2e/service-uninstall.mjs --home /home/factae2e
 
       # Daemon logs and blocked destinations; the only memory is the test's made-up one. `.facta` is hidden.
       - name: Upload logs
@@ -95,6 +192,7 @@ jobs:
           path: |
             ${{ runner.temp }}/home/.facta/logs
             ${{ runner.temp }}/home/netguard.log*
+            ${{ runner.temp }}/factae2e
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14

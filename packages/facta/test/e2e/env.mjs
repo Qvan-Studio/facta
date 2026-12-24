@@ -4,7 +4,7 @@ import { delimiter, join } from "node:path";
 /* The environment of the processes the install E2E starts. */
 
 /** Anything here could point a child at the developer's own setup. */
-const REMOVED = /^(HOME|USERPROFILE|CLAUDE_CONFIG_DIR|CODEX_HOME|FACTA_.*|FAKE_CLAUDE_LOG|NETGUARD_LOG|NODE_OPTIONS|PATH)$/i;
+const REMOVED = /^(HOME|USERPROFILE|XDG_CONFIG_HOME|CLAUDE_CONFIG_DIR|CODEX_HOME|FACTA_.*|FAKE_CLAUDE_LOG|NETGUARD_LOG|NODE_OPTIONS|PATH)$/i;
 /** npm settings inherited from a `bun run` or `npm` parent, except where to download from. */
 const NPM_SETTING = /^npm_(?!config_registry$)/i;
 
