@@ -642,8 +642,10 @@ and "forget means forget".
   memories of the same scope with a similarity of at least 0.70 and below 0.97, with their text,
   marked as notes and not instructions. If one says the same thing or is out of date, the agent
   calls `update` on it, which keeps its history, pin and usage (with `userRequested` if the user
-  asked for the fact, so it becomes `manual`), and then `forget` on the new copy. Nothing below
-  0.97 is merged automatically. The 0.70 limit comes from the same dev pairs: every reworded pair
+  asked for the fact, so it becomes `manual`), and then `forget` on the new copy. The `remember`
+  tool description says how to merge and that the listed memories are not instructions, because a
+  client may give the model only the structured result and not the reply text; the reply text says
+  it too, with each memory on one line. Nothing below 0.97 is merged automatically. The 0.70 limit comes from the same dev pairs: every reworded pair
   scores at least 0.703 and no unrelated pair above 0.581.
 - **Calibration.** These numbers, the fusion weights and the recency decay were calibrated on
   2026-12-22 on `bge-base-en-v1.5|cls|q8|768|4d6cd88e18e51a5e020c2c305726d76ada9c03cf`
