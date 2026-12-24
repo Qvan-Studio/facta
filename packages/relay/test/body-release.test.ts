@@ -1,5 +1,5 @@
 /*
- * A body that ends early keeps nothing: the relay gives the upload slot back at once, so whatever
+ * What readBody no longer needs it lets go of. A body that ends early keeps nothing: the relay gives the upload slot back at once, so whatever
  * was buffered must be free by then, even while a refused socket is still open.
  */
 import type { IncomingMessage } from "node:http";
@@ -54,6 +54,19 @@ describe("a body that ends early", () => {
     end(req);
     await refused;
     for (const event of ["data", "end", "close"]) expect(req.listenerCount(event), event).toBe(0);
+    expect(await stillHeld(refs)).toBe(0);
+  });
+});
+
+describe("a body that arrives whole", () => {
+  it("lets go of its chunks once they are joined", async () => {
+    const req = chunkedRequest();
+    const body = readBody(req as unknown as IncomingMessage, 8 * CHUNK_BYTES);
+    const refs = sendChunks(req, 2);
+    req.complete = true;
+    req.end();
+    expect((await body).length).toBe(2 * CHUNK_BYTES);
+    expect(req.listenerCount("end")).toBeGreaterThan(0); // the request still reaches readBody's state
     expect(await stillHeld(refs)).toBe(0);
   });
 });

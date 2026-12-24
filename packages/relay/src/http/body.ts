@@ -31,7 +31,11 @@ export function readBody(req: IncomingMessage, cap: number): Promise<Uint8Array>
       req.pause();
       abandon(tooLarge());
     };
-    const onEnd = (): void => resolve(Buffer.concat(chunks));
+    const onEnd = (): void => {
+      const body = Buffer.concat(chunks);
+      chunks.length = 0; // the listeners outlive the body: the upload would be held twice
+      resolve(body);
+    };
     const onError = (): void => abandon(cutOff()); // ECONNRESET, emitted before "close"
     const onClose = (): void => {
       if (!req.complete) abandon(cutOff());
