@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { removeDevices } from "../../src/app/device-remove.ts";
 import { resetDevice } from "../../src/app/device-reset.ts";
 import { createSyncService } from "../../src/app/sync/index.ts";
+import type { Crypto } from "../../src/core/ports/index.ts";
 import { partsOf } from "./command-parts.ts";
 import { commitDeviceRemove } from "./lone-removal.ts";
 import { enroll, START, type Replica } from "./sync/replica.ts";
-import { useWorld } from "./sync/world.ts";
+import { useWorld, write } from "./sync/world.ts";
 
 /* A key change dated ahead of this device: an epoch made now would not be the last one introduced,
  * so the next intake would go straight back to the old one. */
@@ -71,6 +72,35 @@ describe("a key epoch dated ahead of this device", () => {
 
     expect({ epochs: await epochs(b), held: b.crypto.epochIds().length }).toEqual(before);
     expect(b.logs.filter((e) => e.event === "rekey-skipped").length).toBeGreaterThan(0);
+  });
+
+  it("makes no key while an op of this device is dated ahead, and re-keys once the clock is right", async () => {
+    const [{ a, b }, c] = [await world.pair(), await world.replica()];
+    await enroll(a, c);
+    for (const on of [a, b, c]) await on.sync.syncOnce();
+    b.clock.setWallMs(NOW);
+    await commitDeviceRemove(b, c); // leaves B's current epoch open to C
+    b.clock.setWallMs(START + HOUR);
+    await write(b, "saved while the clock was fast");
+    b.clock.reset(NOW);
+    b.clock.setWallMs(NOW);
+    let made = 0;
+    const crypto: Crypto = { ...b.crypto, createEpoch: () => ((made += 1), b.crypto.createEpoch()) };
+    const service = createSyncService({ ...b.deps(), crypto });
+    const held = b.crypto.epochIds();
+    const current = b.crypto.currentEpochId();
+
+    for (let cycle = 0; cycle < 3; cycle++) await service.syncOnce();
+
+    // Not one made and taken out again every cycle either: that would write the key file twice.
+    expect({ made, held: b.crypto.epochIds() }).toEqual({ made: 0, held });
+    expect(b.logs.filter((e) => e.event === "rekey-skipped").map((e) => e.why)).toContain("clock-ahead");
+
+    b.clock.setWallMs(START + HOUR);
+    await service.syncOnce();
+
+    expect(b.crypto.epochIds()).toHaveLength(held.length + 1);
+    expect(b.crypto.currentEpochId()).not.toBe(current);
   });
 
   /** N was paired while its clock and its host's read an hour ahead, then got its clock right. */

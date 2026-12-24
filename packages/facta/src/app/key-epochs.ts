@@ -12,7 +12,7 @@ import { heldAdds } from "./sync/trust.ts";
  */
 
 export interface KeyEpochEvent {
-  readonly event: "bad-epoch-key" | "bad-device-key" | "rekeyed" | "rekey-skipped";
+  readonly event: "bad-epoch-key" | "bad-device-key" | "rekeyed" | "rekey-skipped" | "epoch-key-kept";
   readonly opId?: string;
   readonly deviceId?: string;
   readonly why?: string; // a code: a CryptoError's, or why a re-key was skipped

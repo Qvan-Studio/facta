@@ -14,7 +14,7 @@ import { DATED_AHEAD, DeviceCommandError } from "./device-errors.ts";
 import { applySealed, sealWith } from "./sealed-trust-op.ts";
 import { stampingFrom } from "./stamp-clock.ts";
 import type { SyncParts } from "./sync-parts.ts";
-import { buildTrustOp, pendingChanges, keyEpochStructure } from "./trust-ops.ts";
+import { buildTrustOp, pendingChanges, keyEpochStructure, withNewEpoch } from "./trust-ops.ts";
 
 /*
  * The trust ops of `facta device reset`: DeviceAdd{new} signed by the old key, DeviceRemove{old} and
@@ -170,8 +170,11 @@ export async function commitSwap(parts: Parts, session: DeviceResetSession): Pro
   );
   if (stored !== undefined) return stored.opId;
   requireEpochsBehind(parts, group, oldDeviceId);
-  const epochId = await parts.crypto.createEpoch();
-  const { add, remove, epochs } = await build(parts, group, session, epochId);
+  const built = await withNewEpoch(parts, async (epochId) => ({
+    epochId,
+    ...(await build(parts, group, session, epochId)),
+  }));
+  const { epochId, add, remove, epochs } = built;
   await parts.store.transact((tx) => {
     for (const { op, envelope } of [add, remove]) applySealed(tx, op, envelope);
     applyOpsInTx(tx, epochs);

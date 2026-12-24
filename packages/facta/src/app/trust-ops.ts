@@ -1,4 +1,4 @@
-import { isAheadOfLocal, localSeed } from "../core/hlc.ts";
+import { isAheadOfLocal, localSeed, type Hlc } from "../core/hlc.ts";
 import { structureSchema } from "../core/op/schemas.ts";
 import type { DeviceAddStructure, KeyEpochStructure, Op, Structure } from "../core/op/types.ts";
 import { ClockAheadError, CryptoError, type Clock, type Crypto, type RecoveryPublicKeys, type Store } from "../core/ports/index.ts";
@@ -35,17 +35,22 @@ export async function pendingChanges(store: Store, ops: readonly Op[], genesisKe
   return heldChanges((await store.sync.pending()).map((entry) => entry.header), ops, genesisKey);
 }
 
+/** The latest stamp a trust op of this device has to follow. Throws while `clock` is too far behind it to write. */
+export async function writableSeed({ store, clock, deviceId }: Omit<TrustOpDeps, "syncGroupId">): Promise<Hlc> {
+  const latest = localSeed(await store.ops.frontier(), deviceId, clock.wallMs());
+  if (isAheadOfLocal(latest, clock.wallMs())) {
+    throw new WritesBlockedError(new ClockAheadError(latest.wallMs - clock.wallMs()));
+  }
+  return latest;
+}
+
 /**
  * Stamped after every op in the store, also ones another process (the daemon) wrote since this
  * clock was seeded: the relay takes a device's headers in rising hlc order only.
  */
 export async function buildTrustOp(deps: TrustOpDeps, structure: Structure): Promise<Op> {
   const { store, clock, deviceId, syncGroupId } = deps;
-  const latest = localSeed(await store.ops.frontier(), deviceId, clock.wallMs());
-  if (isAheadOfLocal(latest, clock.wallMs())) {
-    throw new WritesBlockedError(new ClockAheadError(latest.wallMs - clock.wallMs()));
-  }
-  clock.observe(latest);
+  clock.observe(await writableSeed(deps));
   return buildOp({ clock, device: { deviceId, syncGroupId } }, structure, null);
 }
 
@@ -59,6 +64,28 @@ export async function commitDeviceAdd(deps: TrustOpDeps, structure: DeviceAddStr
   const op = await buildTrustOp(deps, structure);
   await deps.store.transact((tx) => applyOpsInTx(tx, [op]));
   return op.opId;
+}
+
+/**
+ * A new epoch for what `build` makes with it. Its key is saved before the ops are committed, so that a
+ * crash leaves no committed epoch this device cannot open. When `build` throws or gives null, no op will
+ * name the epoch and the key is taken out again. `build` ends before the store transaction: a
+ * transaction that throws may have committed, so the key stays then.
+ */
+export async function withNewEpoch<T>(
+  { crypto, log }: Pick<EpochOpDeps, "crypto" | "log">,
+  build: (epochId: string) => Promise<T>,
+): Promise<T> {
+  const epochId = await crypto.createEpoch();
+  let used = false;
+  try {
+    const built = await build(epochId);
+    used = built !== null;
+    return built;
+  } finally {
+    // A key that cannot be taken out is logged and left: what stopped `build` matters more.
+    if (!used) await crypto.discardEpoch(epochId).catch(() => log({ event: "epoch-key-kept" }));
+  }
 }
 
 interface Replay {

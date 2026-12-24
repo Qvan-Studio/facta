@@ -10,7 +10,7 @@ import type { SyncService } from "./sync/index.ts";
 import { DeviceRefusedError } from "./sync/refused.ts";
 import { applySealed, sealWith } from "./sealed-trust-op.ts";
 import { clockBeforeUnsent } from "./trust-stamp.ts";
-import { buildTrustOp, pendingChanges, keyEpochStructure, type EpochOpDeps } from "./trust-ops.ts";
+import { buildTrustOp, pendingChanges, keyEpochStructure, withNewEpoch, type EpochOpDeps } from "./trust-ops.ts";
 
 /*
  * Removing devices (docs/design.md, "Devices and keys"): a DeviceRemove per device and a new epoch
@@ -88,6 +88,26 @@ function epochStructures(
   return [...dropped, epochId].map((id) => keyEpochStructure(deps, after.ops, id, after.leaving));
 }
 
+/** The epoch ops, and the removals sealed: everything the commit needs that the new epoch goes into. */
+async function buildEpochs(
+  deps: DeviceRemoveDeps,
+  group: Group,
+  after: Awaited<ReturnType<typeof removals>> & { readonly leaving: ReadonlySet<string> },
+  stamping: { readonly clock: Clock; readonly epochId: string },
+) {
+  const epochs: Op[] = [];
+  for (const structure of epochStructures(deps, group, after, stamping.epochId)) {
+    epochs.push(await buildTrustOp({ ...deps, clock: stamping.clock }, structure));
+  }
+  // Sealed now, with the epoch the group already holds: a device that joins meanwhile has no wrap of
+  // the new one, and has to learn of the removal.
+  const sealed = after.removes.map((op) => ({
+    op,
+    envelope: sealWith(deps.crypto, deps.syncGroupId, op, (unsigned) => deps.crypto.signHeader(unsigned)),
+  }));
+  return { epochId: stamping.epochId, epochs, sealed };
+}
+
 /** Commits the removals and the new epoch in one transaction; the ids of the ops. */
 async function commitRemoval(deps: DeviceRemoveDeps, deviceIds: readonly string[], fresh: boolean): Promise<string[]> {
   const group = await checked(deps, deviceIds);
@@ -99,17 +119,9 @@ async function commitRemoval(deps: DeviceRemoveDeps, deviceIds: readonly string[
   }
   const after = await removals(deps, clock, group, deviceIds);
   const { leaving } = await pendingChanges(deps.store, group.ops, group.genesisKey);
-  const epochId = await deps.crypto.createEpoch();
-  const epochs: Op[] = [];
-  for (const structure of epochStructures(deps, group, { ...after, leaving }, epochId)) {
-    epochs.push(await buildTrustOp({ ...deps, clock }, structure));
-  }
-  // Sealed now, with the epoch the group already holds: a device that joins meanwhile has no wrap of
-  // the new one, and has to learn of the removal.
-  const sealed = after.removes.map((op) => ({
-    op,
-    envelope: sealWith(deps.crypto, deps.syncGroupId, op, (unsigned) => deps.crypto.signHeader(unsigned)),
-  }));
+  const { epochId, epochs, sealed } = await withNewEpoch(deps, (epochId) =>
+    buildEpochs(deps, group, { ...after, leaving }, { clock, epochId }),
+  );
   await deps.store.transact((tx) => {
     for (const { op, envelope } of sealed) applySealed(tx, op, envelope);
     applyOpsInTx(tx, epochs);
@@ -132,8 +144,9 @@ async function whyNotSent(
   }
   const { store, deviceId } = deps;
   const waiting = await store.sync.outbox(deviceId, Math.max(1, await store.sync.outboxCount(deviceId)));
-  const refused = await store.sync.rejected(opIds.length);
-  const unsent = new Set([...waiting, ...refused].map((entry) => entry.opId));
+  // Asked by id: the same push may have had any number of other ops refused.
+  const refused = await store.sync.rejectedAmong(opIds);
+  const unsent = new Set([...waiting.map((entry) => entry.opId), ...refused]);
   return opIds.some((id) => unsent.has(id)) ? "the relay has not taken it yet" : null;
 }
 

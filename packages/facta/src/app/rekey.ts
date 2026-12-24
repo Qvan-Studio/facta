@@ -1,12 +1,20 @@
-import { trustFieldsFor } from "../core/op/header.ts";
-import type { KeyEpochStructure, Op } from "../core/op/types.ts";
+import type { Op } from "../core/op/types.ts";
 import { ClockAheadError, type Clock } from "../core/ports/index.ts";
 import { needsRekey, newEpochWouldNotCount } from "../core/trust/epochs.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
 import { WritesBlockedError } from "./errors.ts";
 import { replayKeyEpochs, type KeyEpochDeps, type KeyEpochReplay } from "./key-epochs.ts";
 import { clockBeforeUnsent } from "./trust-stamp.ts";
-import { buildTrustOp, keyEpochStructure, pendingChanges, missingWraps, type MissingWraps } from "./trust-ops.ts";
+import {
+  buildTrustOp,
+  keyEpochStructure,
+  missingWraps,
+  pendingChanges,
+  withNewEpoch,
+  writableSeed,
+  type MissingWraps,
+  type TrustOpDeps,
+} from "./trust-ops.ts";
 
 /*
  * The automatic re-key and the repair (docs/design.md, "Devices and keys"): when the current epoch can
@@ -30,19 +38,43 @@ function dirtyEpoch(deps: RekeyDeps, { views, trust }: KeyEpochReplay): string |
   return current !== null && needsRekey(current, views, trust) ? current : null;
 }
 
-/** The ops stamped ahead of what waits to be sent, or null while this device's clock cannot write. */
-async function buildOps(deps: RekeyDeps, structures: readonly KeyEpochStructure[], syncGroupId: string) {
-  const { store, localDeviceId: deviceId } = deps;
-  const clock = (await clockBeforeUnsent({ store, clock: deps.clock, deviceId })) ?? deps.clock;
-  const ops: Op[] = [];
+/** What `run` gives, or null while this device's clock cannot write. */
+async function unlessBlocked<T>(deps: RekeyDeps, run: () => Promise<T>): Promise<T | null> {
   try {
-    for (const structure of structures) ops.push(await buildTrustOp({ store, clock, deviceId, syncGroupId }, structure));
+    return await run();
   } catch (error) {
     if (!(error instanceof WritesBlockedError) && !(error instanceof ClockAheadError)) throw error;
     deps.log({ event: "rekey-skipped", why: "clock-ahead" });
     return null;
   }
-  return ops;
+}
+
+/** A clock that stamps ahead of what waits to be sent. Throws while this device cannot write with it. */
+async function writingClock(deps: RekeyDeps): Promise<Clock> {
+  const { store, localDeviceId: deviceId } = deps;
+  const clock = (await clockBeforeUnsent({ store, clock: deps.clock, deviceId })) ?? deps.clock;
+  await writableSeed({ store, clock, deviceId });
+  return clock;
+}
+
+interface Planned extends MissingWraps {
+  readonly ops: readonly Op[];
+  readonly leaving: ReadonlySet<string>;
+  readonly as: TrustOpDeps;
+}
+
+/** The KeyEpoch ops of `planned`, with `epochId` as a new one; null while the clock cannot write. */
+async function buildRekey(deps: RekeyDeps, planned: Planned, epochId: string | null) {
+  const { ops, leaving, orphaned, others, as } = planned;
+  const introduced = epochId === null ? [] : [keyEpochStructure(deps, ops, epochId, leaving)];
+  // The new epoch comes after the orphans, whose wraps introduce them again: it stays current.
+  const structures = [...orphaned, ...introduced, ...others];
+  const built = await unlessBlocked(deps, async () => {
+    const stamped: Op[] = [];
+    for (const structure of structures) stamped.push(await buildTrustOp(as, structure));
+    return stamped;
+  });
+  return built === null ? null : { epochId, structures, built };
 }
 
 /** This device may emit a KeyEpoch: it is in a registered group, checked, and trusted by its own replay. */
@@ -75,12 +107,13 @@ export async function rekeyIfNeeded(deps: RekeyDeps): Promise<readonly string[]>
     deps.log({ event: "rekey-skipped", why: "clock-ahead" });
     return [];
   }
-  const epochId = dirty === null && orphaned.length === 0 ? null : await crypto.createEpoch();
-  const introduced = epochId === null ? [] : [keyEpochStructure(deps, ops, epochId, leaving)];
-  // The new epoch comes after the orphans, whose wraps introduce them again: it stays current.
-  const structures = [...orphaned, ...introduced, ...others];
-  const built = await buildOps(deps, structures, group.syncGroupId);
-  if (built === null) return [];
+  const clock = await unlessBlocked(deps, () => writingClock(deps));
+  if (clock === null) return [];
+  const as = { store, clock, deviceId: deps.localDeviceId, syncGroupId: group.syncGroupId };
+  const build = (epochId: string | null) => buildRekey(deps, { ops, leaving, orphaned, others, as }, epochId);
+  const made = dirty === null && orphaned.length === 0 ? await build(null) : await withNewEpoch(deps, build);
+  if (made === null) return [];
+  const { epochId, structures, built } = made;
   await store.transact((tx) => applyOpsInTx(tx, built));
   if (epochId !== null) await crypto.setCurrentEpoch(epochId);
   deps.log({ event: "rekeyed" });

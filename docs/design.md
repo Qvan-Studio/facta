@@ -1123,7 +1123,9 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   A `KeyEpoch` of a device that the command removes does not count. The same holds while this
   device's own `DeviceAdd` is dated beyond the drift cap, since the replay would ignore its
   `KeyEpoch`. The re-key is skipped and
-  logged too when this device's own clock would not allow a write.
+  logged too when this device's own clock would not allow a write, which is asked before a key is
+  made. A new epoch key whose ops do not reach a store transaction is taken out of the key file
+  again.
 - **Trusted-device list.** Built by replaying `DeviceAdd` and `DeviceRemove` ops, each signed by
   the recovery signing key or an already-trusted device. The list is replayed by the signer named
   in `signerKey`, which may differ from the author `deviceId` on device-trust ops. Their plaintext

@@ -9,7 +9,7 @@ import { discardRefused } from "./sync/discard.ts";
 import { createSyncService, type SyncService } from "./sync/index.ts";
 import { syncDepsFor, type SyncParts } from "./sync-parts.ts";
 import { clockBeforeUnsent } from "./trust-stamp.ts";
-import { buildTrustOp, pendingChanges, keyEpochStructure, recoveryWraps, type EpochOpDeps } from "./trust-ops.ts";
+import { buildTrustOp, pendingChanges, keyEpochStructure, recoveryWraps, withNewEpoch, type EpochOpDeps } from "./trust-ops.ts";
 
 /*
  * `facta recovery rotate` (docs/design.md, "Devices and keys"): new recovery keys, committed with a
@@ -82,17 +82,17 @@ async function shortOf(
   return null;
 }
 
-/**
- * Step 2, in this order: the rotation, the removal of the genesis key signed by the new one, and the
- * new epoch. The first two are sealed now, with the epoch the peers already hold, so they open them
- * at once. The ids of the ops.
- */
-async function commitRotation(deps: EpochOpDeps, genesisKey: string, session: RecoverySession): Promise<string[]> {
+interface Rotating {
+  readonly genesisKey: string;
+  readonly session: RecoverySession;
+  readonly ops: readonly Op[];
+}
+
+/** The ops of step 2 with `epochId` as the new epoch, the first two sealed. */
+async function buildRotation(deps: EpochOpDeps, { genesisKey, session, ops }: Rotating, epochId: string) {
   const { crypto, store, syncGroupId } = deps;
   const keys = session.publicKeys;
-  const ops = await store.ops.groupOps();
   const build = await builder(deps);
-  const epochId = await crypto.createEpoch();
 
   const rotate = await build({ type: "recovery-rotate/v1", ...keys });
   // Removes no device: it is what shows a restore which key the group started with.
@@ -103,13 +103,25 @@ async function commitRotation(deps: EpochOpDeps, genesisKey: string, session: Re
   ];
   const { leaving } = await pendingChanges(store, ops, genesisKey);
   const epoch = await build(keyEpochStructure(deps, [...ops, rotate, removal], epochId, leaving));
+  return { epochId, sealed, epoch, opIds: [rotate.opId, removal.opId, epoch.opId] };
+}
+
+/**
+ * Step 2, in this order: the rotation, the removal of the genesis key signed by the new one, and the
+ * new epoch. The first two are sealed now, with the epoch the peers already hold, so they open them
+ * at once. The ids of the ops.
+ */
+async function commitRotation(deps: EpochOpDeps, genesisKey: string, session: RecoverySession): Promise<string[]> {
+  const { crypto, store } = deps;
+  const rotating = { genesisKey, session, ops: await store.ops.groupOps() };
+  const { epochId, sealed, epoch, opIds } = await withNewEpoch(deps, (id) => buildRotation(deps, rotating, id));
 
   await store.transact((tx) => {
     for (const { op, envelope } of sealed) applySealed(tx, op, envelope);
     applyOpsInTx(tx, [epoch]);
   });
   await crypto.setCurrentEpoch(epochId);
-  return [rotate.opId, removal.opId, epoch.opId];
+  return opIds;
 }
 
 /** Takes back a rotation the relay had no room for, before it has any of it. */
