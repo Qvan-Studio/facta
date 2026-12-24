@@ -41,17 +41,28 @@ describe("Ollama extractor", () => {
     expect(request?.raw).toContain("USER: Use pnpm in this repo");
   });
 
-  it("yields zero facts for an answer that is not the envelope, and reports counts only", async () => {
+  it("drops an invalid fact from a usable answer, and takes an empty list as no facts", async () => {
     const llm = await fakeLlm();
-    llm.reply(ollamaReply("not json: made-up secret words"), ollamaReply(factsAnswer(FACT, { text: "made-up bad" })));
+    llm.reply(ollamaReply(factsAnswer(FACT, { text: "made-up bad" })), ollamaReply(factsAnswer()));
     const log = vi.fn();
     const extractor = createOllamaExtractor({ baseUrl: llm.url, model: "m", log });
-    expect(await extractor.extract(slice, live())).toEqual([]);
     expect(await extractor.extract(slice, live())).toEqual([FACT]);
-    expect(log.mock.calls).toEqual([
-      ["invalid_json", { dropped: 0 }],
-      ["invalid_items", { dropped: 1 }],
-    ]);
+    expect(await extractor.extract(slice, live())).toEqual([]);
+    expect(log.mock.calls).toEqual([["invalid_items", { dropped: 1 }]]);
+  });
+
+  it.each<[string, Reply, string]>([
+    ["not JSON", ollamaReply("not json: made-up secret words"), "invalid_json"],
+    ["not the schema's object", ollamaReply('{"memories":[]}'), "bad_envelope"],
+    ["cut off at the token limit", ollamaReply(factsAnswer(FACT), "length"), "cut_off"],
+  ])("fails on an answer that is %s, and reports counts only", async (_name, reply, event) => {
+    const llm = await fakeLlm();
+    llm.reply(reply);
+    const log = vi.fn();
+    const error = await failure(createOllamaExtractor({ baseUrl: llm.url, model: "m", log }).extract(slice, live()));
+    expect([error.code, error.retryable]).toEqual(["unusable_answer", true]);
+    expect(error.message).not.toContain("made-up secret");
+    expect(log.mock.calls).toEqual([[event, { dropped: 0 }]]);
   });
 
   it.each<[string, Reply, string, number | null]>([

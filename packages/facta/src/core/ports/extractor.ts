@@ -21,10 +21,12 @@ export interface CandidateFact {
 }
 
 export type ExtractorErrorCode =
-  | "unreachable" | "timeout" | "rate_limited" | "server_error" // retryable
+  | "unreachable" | "timeout" | "rate_limited" | "server_error" | "unusable_answer" // retryable
   | "auth" | "model_not_found" | "bad_request" | "missing_api_key"; // not retryable
 
-const RETRYABLE: readonly ExtractorErrorCode[] = ["unreachable", "timeout", "rate_limited", "server_error"];
+const RETRYABLE: readonly ExtractorErrorCode[] = [
+  "unreachable", "timeout", "rate_limited", "server_error", "unusable_answer",
+];
 
 /** `message` must never carry a response body, a prompt or a key: it can reach a log. */
 export class ExtractorError extends Error {

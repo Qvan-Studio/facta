@@ -187,6 +187,9 @@ describe("facta status", () => {
     } as const;
     const shown = async (extraction: StatusReport["extraction"]) => renderStatus({ ...(await report(world)), extraction });
     expect(await shown(base)).toContain("last error model_not_found; run: ollama pull made-up:7b");
+    expect(await shown({ ...base, lastErrorCode: "unusable_answer" })).toContain(
+      "last error unusable_answer; the model's answer was not the expected JSON, or was cut off",
+    );
     expect(await shown({ ...base, provider: "openai-compatible", lastErrorCode: null })).toContain(
       "API key missing: set the variable named by extraction.apiKeyEnv for the daemon",
     );

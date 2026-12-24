@@ -53,6 +53,7 @@ function extractionText({ daemon, extraction }: StatusReport): string {
     notes.push("API key missing: set the variable named by extraction.apiKeyEnv for the daemon");
   }
   if (lastErrorCode !== null) notes.push(`last error ${lastErrorCode}`);
+  if (lastErrorCode === "unusable_answer") notes.push("the model's answer was not the expected JSON, or was cut off");
   if (lastErrorCode === "model_not_found" && provider === "ollama") notes.push(`run: ollama pull ${model}`);
   return notes.join("; ");
 }

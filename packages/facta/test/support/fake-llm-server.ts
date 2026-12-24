@@ -27,15 +27,15 @@ export interface FakeLlm {
 }
 
 /** A successful Ollama `/api/chat` answer carrying `content`. */
-export const ollamaReply = (content: string): Reply => ({
+export const ollamaReply = (content: string, doneReason = "stop"): Reply => ({
   status: 200,
-  body: { model: "made-up", message: { role: "assistant", content }, done: true },
+  body: { model: "made-up", message: { role: "assistant", content }, done: true, done_reason: doneReason },
 });
 
 /** A successful `/chat/completions` answer carrying `content`. */
-export const openAiReply = (content: string | null, refusal: string | null = null): Reply => ({
+export const openAiReply = (content: string | null, refusal: string | null = null, finishReason = "stop"): Reply => ({
   status: 200,
-  body: { choices: [{ index: 0, message: { role: "assistant", content, refusal }, finish_reason: "stop" }] },
+  body: { choices: [{ index: 0, message: { role: "assistant", content, refusal }, finish_reason: finishReason }] },
 });
 
 export const factsAnswer = (...facts: unknown[]): string => JSON.stringify({ facts });

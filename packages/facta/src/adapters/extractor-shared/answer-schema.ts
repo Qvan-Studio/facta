@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MemoryKindSchema } from "../../core/op/schemas.ts";
-import type { CandidateFact } from "../../core/ports/index.ts";
+import { ExtractorError, type CandidateFact } from "../../core/ports/index.ts";
 
 /*
  * What a model may answer, and the only way an answer becomes a CandidateFact. The answer is
@@ -59,9 +59,19 @@ export function parseAnswer(content: string): ParsedAnswer {
 /** Counts only: an adapter never hands answer text to a log. */
 export type AnswerLog = (event: string, fields: Record<string, number>) => void;
 
+/**
+ * An answer that says nothing about the session: it must not pass for "no facts", which would
+ * count the entries as done. Logs `event` and returns the error to throw.
+ */
+export function unusableAnswer(event: string, log: AnswerLog | undefined): ExtractorError {
+  log?.(event, { dropped: 0 });
+  return new ExtractorError("unusable_answer", 200, "the model's answer could not be used");
+}
+
+/** Throws unless the envelope is usable. A single invalid item is only dropped. */
 export function factsFromAnswer(content: string, log: AnswerLog | undefined): readonly CandidateFact[] {
   const { facts, dropped, problem } = parseAnswer(content);
-  if (problem !== undefined) log?.(problem, { dropped });
-  else if (dropped > 0) log?.("invalid_items", { dropped });
+  if (problem !== undefined) throw unusableAnswer(problem, log);
+  if (dropped > 0) log?.("invalid_items", { dropped });
   return facts;
 }

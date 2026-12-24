@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { Extractor } from "../../core/ports/index.ts";
-import { EXTRACTION_JSON_SCHEMA, factsFromAnswer, type AnswerLog } from "../extractor-shared/answer-schema.ts";
+import {
+  EXTRACTION_JSON_SCHEMA,
+  factsFromAnswer,
+  unusableAnswer,
+  type AnswerLog,
+} from "../extractor-shared/answer-schema.ts";
 import { postJson, unexpectedAnswer, withoutTrailingSlash } from "../extractor-shared/post-json.ts";
 import { buildMessages } from "../extractor-shared/prompt.ts";
 
@@ -11,11 +16,22 @@ import { buildMessages } from "../extractor-shared/prompt.ts";
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 
-const ResponseSchema = z.looseObject({
-  choices: z
-    .array(z.looseObject({ message: z.looseObject({ content: z.string().nullish(), refusal: z.string().nullish() }) }))
-    .min(1),
+const ChoiceSchema = z.looseObject({
+  message: z.looseObject({ content: z.string().nullish(), refusal: z.string().nullish() }),
+  finish_reason: z.string().nullish(),
 });
+const ResponseSchema = z.looseObject({ choices: z.array(ChoiceSchema).min(1) });
+
+/** `length` is the token limit; `content_filter` means content was left out. */
+const CUT_OFF: readonly string[] = ["length", "content_filter"];
+
+function factsFromChoice(choice: z.infer<typeof ChoiceSchema>, log: AnswerLog | undefined) {
+  const { content, refusal } = choice.message;
+  if (CUT_OFF.includes(choice.finish_reason ?? "")) throw unusableAnswer("cut_off", log);
+  if ((refusal ?? "") !== "") throw unusableAnswer("refused", log);
+  if ((content ?? null) === null) throw unusableAnswer("no_content", log);
+  return factsFromAnswer(content as string, log);
+}
 
 export interface OpenAiCompatibleExtractorOptions {
   readonly baseUrl: string;
@@ -36,14 +52,14 @@ export function createOpenAiCompatibleExtractor(opts: OpenAiCompatibleExtractorO
   return {
     id: `openai-compatible:${opts.model}`,
     async extract(slice, signal) {
-      const body = { model: opts.model, messages: buildMessages(slice), temperature: 0, response_format: responseFormat };
+      // No sampling settings: OpenAI's reasoning models answer 400 to a temperature.
+      const body = { model: opts.model, messages: buildMessages(slice), response_format: responseFormat };
       const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
       const headers = { Authorization: `Bearer ${opts.apiKey}` };
       const answer = await postJson({ url, headers, body, signal, timeoutMs, fetch: opts.fetch ?? fetch });
-      const message = ResponseSchema.safeParse(answer).data?.choices[0]?.message;
-      if (message === undefined) throw unexpectedAnswer();
-      if ((message.refusal ?? "") !== "" || (message.content ?? null) === null) return [];
-      return factsFromAnswer(message.content as string, opts.log);
+      const choice = ResponseSchema.safeParse(answer).data?.choices[0];
+      if (choice === undefined) throw unexpectedAnswer();
+      return factsFromChoice(choice, opts.log);
     },
   };
 }

@@ -32,17 +32,27 @@ describe("OpenAI-compatible extractor", () => {
     expect(request?.path).not.toContain(KEY);
     expect(request?.body).toMatchObject({
       model: "made-up-1",
-      temperature: 0,
       response_format: { type: "json_schema", json_schema: { name: "facta_facts", strict: true, schema: EXTRACTION_JSON_SCHEMA } },
     });
+    // Reasoning models refuse sampling settings, so only these are sent.
+    expect(Object.keys(request?.body as object).sort()).toEqual(["messages", "model", "response_format"]);
   });
 
   it.each([
     ["a refusal", openAiReply(factsAnswer(FACT), "I will not")],
-    ["no content", openAiReply(null)],
-  ])("yields zero facts for %s", async (_name, reply) => {
+    ["without content", openAiReply(null)],
+    ["not JSON", openAiReply("Sure! Here are the facts")],
+    ["cut off at the token limit", openAiReply(factsAnswer(FACT), null, "length")],
+    ["cut by a content filter", openAiReply(factsAnswer(FACT), null, "content_filter")],
+  ])("fails on an answer that is %s", async (_name, reply) => {
     const llm = await fakeLlm();
     llm.reply(reply);
+    await expect(extractorAt(llm.url).extract(slice, live())).rejects.toMatchObject({ code: "unusable_answer" });
+  });
+
+  it("takes an empty list as no facts", async () => {
+    const llm = await fakeLlm();
+    llm.reply(openAiReply(factsAnswer()));
     expect(await extractorAt(llm.url).extract(slice, live())).toEqual([]);
   });
 

@@ -87,6 +87,8 @@ async function makeWorld(lines?: readonly string[]): Promise<World> {
 const counts = (world: World) => world.deps.queue.counts(0);
 
 describe("runNextExtractionJob", () => {
+  const fakeLlm = useFakeLlm();
+
   it("is idle with nothing to claim, and reads nothing", async () => {
     const world = await makeWorld();
     let reads = 0;
@@ -228,6 +230,27 @@ describe("runNextExtractionJob", () => {
     }
     expect(await world.run()).toBe("failed");
     expect(await counts(world)).toMatchObject({ failed: 1, queued: 0, lastErrorCode: "unreachable" });
+  });
+
+  it("never counts entries as done while the answers are unusable, so a later handoff sends them again", async () => {
+    const llm = await fakeLlm();
+    const world = await makeWorld();
+    const deps = { ...world.deps, extractor: createOllamaExtractor({ baseUrl: llm.url, model: "made-up" }) };
+    const run = () => runNextExtractionJob(deps, new AbortController().signal);
+    llm.reply(...Array.from({ length: 4 }, () => ollamaReply("Sure! Here are the facts")));
+    await world.enqueue();
+    for (const delay of RETRY_DELAYS_MS) {
+      expect(await run()).toBe("retry");
+      world.now += delay;
+    }
+    expect(await run()).toBe("failed");
+    expect(await counts(world)).toMatchObject({ failed: 1, done: 0, lastErrorCode: "unusable_answer" });
+    llm.reply(ollamaReply(factsAnswer(PNPM)));
+    await world.enqueue();
+    expect(await run()).toBe("done");
+    const sent = (i: number): unknown => llm.requests[i]?.body;
+    expect(sent(4)).toEqual(sent(0));
+    expect(await world.memories()).toHaveLength(1);
   });
 
   it.each<ExtractorErrorCode>(["auth", "model_not_found", "bad_request", "missing_api_key"])("fails at once on %s", async (code) => {

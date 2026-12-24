@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { Extractor } from "../../core/ports/index.ts";
-import { EXTRACTION_JSON_SCHEMA, factsFromAnswer, type AnswerLog } from "../extractor-shared/answer-schema.ts";
+import {
+  EXTRACTION_JSON_SCHEMA,
+  factsFromAnswer,
+  unusableAnswer,
+  type AnswerLog,
+} from "../extractor-shared/answer-schema.ts";
 import { postJson, unexpectedAnswer, withoutTrailingSlash } from "../extractor-shared/post-json.ts";
 import { buildMessages } from "../extractor-shared/prompt.ts";
 
@@ -11,7 +16,10 @@ const DEFAULT_TIMEOUT_MS = 120_000; // local models are slow
  *  without an error. A full slice needs more (https://docs.ollama.com/context-length). */
 export const OLLAMA_NUM_CTX = 16_384;
 
-const ResponseSchema = z.looseObject({ message: z.looseObject({ content: z.string() }) });
+const ResponseSchema = z.looseObject({
+  message: z.looseObject({ content: z.string() }),
+  done_reason: z.string().nullish(), // "length" when the answer hit a token limit
+});
 
 export interface OllamaExtractorOptions {
   readonly baseUrl: string;
@@ -38,6 +46,7 @@ export function createOllamaExtractor(opts: OllamaExtractorOptions): Extractor {
       const answer = await postJson({ url, headers: {}, body, signal, timeoutMs, fetch: opts.fetch ?? fetch });
       const parsed = ResponseSchema.safeParse(answer);
       if (!parsed.success) throw unexpectedAnswer();
+      if (parsed.data.done_reason === "length") throw unusableAnswer("cut_off", opts.log);
       return factsFromAnswer(parsed.data.message.content, opts.log);
     },
   };
