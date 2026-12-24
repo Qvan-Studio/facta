@@ -146,11 +146,11 @@ describe("pairing limits", () => {
     expect((await open(relay)).status).toBe(201);
   });
 
-  it("counts by the first x-forwarded-for entry with --trust-proxy", async () => {
+  it("counts by the last x-forwarded-for entry with --trust-proxy", async () => {
     const relay = await startTestRelay({ trustProxy: true });
-    for (let i = 0; i < 10; i++) expect((await open(relay, from("192.0.2.1, 198.51.100.1"))).status).toBe(201);
-    expect((await open(relay, from("192.0.2.1"))).status).toBe(429);
-    expect((await open(relay, from("192.0.2.2"))).status).toBe(201);
+    for (let i = 0; i < 10; i++) expect((await open(relay, from(`192.0.2.${i}, 198.51.100.1`))).status).toBe(201);
+    expect((await open(relay, from("198.51.100.1"))).status).toBe(429);
+    expect((await open(relay, from("198.51.100.2"))).status).toBe(201);
   });
 
   it("falls back to the socket address for an x-forwarded-for that is no address", async () => {
@@ -159,11 +159,11 @@ describe("pairing limits", () => {
     expect((await open(relay, from("made-up-again"))).status).toBe(429);
   });
 
-  it("allows 120 slot requests a minute from one address", async () => {
+  it("allows 300 slot requests a minute from one address", async () => {
     const relay = await startTestRelay();
     const id = await mailbox(relay);
     expect((await putSlot(relay, id, "j-commit", slotBody("j-commit"))).status).toBe(201);
-    for (let i = 0; i < 119; i++) expect((await getSlot(relay, id, "j-commit")).status).toBe(200);
+    for (let i = 0; i < 299; i++) expect((await getSlot(relay, id, "j-commit")).status).toBe(200);
     expect(limited(await getSlot(relay, id, "j-commit"))).toEqual(RATE_LIMITED);
     expect(limited(await putSlot(relay, id, "a-reveal", slotBody("a-reveal")))).toEqual(RATE_LIMITED);
     expect((await open(relay)).status).toBe(201); // creation has its own count

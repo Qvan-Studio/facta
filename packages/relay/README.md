@@ -68,7 +68,7 @@ deleted. Creating a group does not use the reserve.
 
 A group keeps the two newest snapshots, each at most `--max-snapshot-bytes`. The manifest inside is
 stored a second time for listings: at most 64 KiB of JSON (413) and 8 objects and arrays deep (400).
-An upload, blob and stored manifest, is checked against the quota net of the snapshot it replaces. 
+An upload, blob and stored manifest, is checked against the quota net of the snapshot it replaces.
 
 The relay holds a whole snapshot in memory while it takes it, so it decides from the headers whether
 to read one at all: 401 unless the four `facta-*` headers are complete, well formed, inside the time
@@ -77,7 +77,8 @@ a minute from the group (counted apart from its other requests) or while the gro
 upload running, or the relay four. Like any request, an upload has 60 seconds to arrive, and it holds
 its place until then.
 
-The pairing mailbox takes, per client address, 10 new mailboxes and 120 slot requests a minute.
+The pairing mailbox takes, per client address, 10 new mailboxes and 300 slot requests a minute. An IPv6
+client is counted by its /64.
 At most 1,000 mailboxes are open, each for 10 minutes, with up to 64 KiB per slot and 256 KiB in
 all. Mailboxes are lost on restart. After it expires a mailbox answers 410 for at least another
 10 minutes, then 404.
@@ -96,10 +97,17 @@ TLS. **Serve it at the root of its origin and do not let the proxy rewrite the p
 signatures cover the path exactly as the relay receives it.
 
 Behind a proxy every client has the proxy's address, so the per-address limits are shared. With
-`--trust-proxy` the relay counts by the **first** `x-forwarded-for` entry instead. A client can
-write that entry itself unless the proxy **overwrites** the header (nginx:
-`proxy_set_header X-Forwarded-For $remote_addr;`), so use the flag only with such a proxy, and
-never on a relay that clients can reach directly.
+`--trust-proxy` the relay counts by the **last** `x-forwarded-for` entry instead: the one the proxy
+in front of it added. A proxy that appends to the header (nginx:
+`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) and one that overwrites it both
+work. Earlier entries are whatever the client sent, and are ignored. Use the flag only when every
+request comes through such a proxy: a client that reaches the relay directly, or through a proxy
+that leaves the header alone, writes the last entry itself.
+
+Behind two proxies (a CDN, then nginx) the last entry is the outer proxy's address, so everyone who
+comes through it shares one limit. To count by client there, have the inner proxy overwrite the
+header with the client's address it takes from the outer one (nginx: `set_real_ip_from` and
+`real_ip_header`, then `proxy_set_header X-Forwarded-For $remote_addr;`).
 
 ## Endpoints
 

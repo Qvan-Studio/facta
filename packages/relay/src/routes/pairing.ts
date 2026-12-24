@@ -21,8 +21,8 @@ import { MAX_JSON_BYTES } from "./limits.ts";
 import { parseJson } from "./parse.ts";
 
 const CREATES_PER_MINUTE_PER_IP = 10;
-/** Both sides poll once a second. */
-const SLOT_REQUESTS_PER_MINUTE_PER_IP = 120;
+/** Both sides poll once a second, often from one address: 120 a minute, plus room to write. */
+const SLOT_REQUESTS_PER_MINUTE_PER_IP = 300;
 
 const SLOT_SCHEMAS = {
   "j-commit": PairingCommitSchema,

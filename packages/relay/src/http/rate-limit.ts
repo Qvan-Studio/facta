@@ -27,13 +27,35 @@ export function createRateLimiter(limit: number, now: () => number): RateLimiter
   };
 }
 
+/** The eight 16-bit groups of an IPv6 address, however it was written. */
+function ipv6Groups(address: string): number[] {
+  // URL writes every IPv6 address the same way: in hex, with one "::" for the longest run of zeros.
+  const [head = "", tail = ""] = new URL(`http://[${address}]`).hostname.slice(1, -1).split("::");
+  const groups = (part: string): number[] => (part === "" ? [] : part.split(":").map((group) => Number.parseInt(group, 16)));
+  const left = groups(head);
+  const right = groups(tail);
+  return [...left, ...new Array<number>(8 - left.length - right.length).fill(0), ...right];
+}
+
+/** An IPv4 address, also when written as `::ffff:a.b.c.d`; an IPv6 one by its /64, which one host has. */
+function keyOf(address: string): string {
+  if (isIP(address) !== 6) return address;
+  const groups = ipv6Groups(address);
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+    return groups.slice(6).flatMap((group) => [group >> 8, group & 0xff]).join(".");
+  }
+  return `${groups.slice(0, 4).map((group) => group.toString(16)).join(":")}::/64`;
+}
+
 /*
- * The address the per-IP limits count by. With `trustProxy`, the first x-forwarded-for entry: that
- * is the caller's own choice unless the proxy overwrites the header, so the proxy must. A value
- * that is no IP address is ignored, so it cannot become a key of any length.
+ * What the per-address limits count by. With `trustProxy`, the last x-forwarded-for entry: the one
+ * the proxy nearest to the relay added. Earlier ones are whatever the client sent. An entry that is
+ * no IP address is ignored, and so is one with a zone id, which is free text of any length.
  */
 export function clientAddress(req: IncomingMessage, trustProxy: boolean): string {
   const header = trustProxy ? req.headers["x-forwarded-for"] : undefined;
-  const first = typeof header === "string" ? (header.split(",")[0] ?? "").trim() : "";
-  return isIP(first) === 0 ? (req.socket.remoteAddress ?? "") : first;
+  const last = typeof header === "string" ? (header.split(",").at(-1) ?? "").trim() : "";
+  const usable = isIP(last) !== 0 && !last.includes("%");
+  // A link-local socket address names its interface after "%".
+  return keyOf(usable ? last : ((req.socket.remoteAddress ?? "").split("%")[0] ?? ""));
 }

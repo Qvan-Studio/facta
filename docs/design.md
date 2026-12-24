@@ -644,7 +644,8 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   recovery key that is not its owner's: a client must verify a group before it trusts it.
 - **Pairing mailbox.** In memory only. Each slot takes one message of its own schema, once. A slot is
   at most 64 KiB and a mailbox 256 KiB; it lives 10 minutes; at most 1,000 are open; requests are
-  limited per client address.
+  limited per client address (IPv6 by its /64; behind a trusted proxy, the last `x-forwarded-for`
+  entry).
 - **Liveness.** `GET /healthz` is unsigned and returns liveness and the wire protocol version,
   nothing else.
 - **Files.** Body and snapshot directories are named by the hex of the group id, not its base64url text: two
