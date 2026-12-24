@@ -294,8 +294,8 @@ module.exports = {
     {
       name: "relay-only-from-cli-wire", // #30
       severity: "error",
-      comment: "Outside the relay itself, only facta's cli/wire.ts imports it.",
-      from: { path: "^packages/", pathNot: ["^packages/relay/", "^packages/facta/src/cli/wire\\.ts$"] },
+      comment: "Outside the relay itself, only facta's cli/wire.ts imports it, and tests, which start it in-process (#32).",
+      from: { path: "^packages/", pathNot: ["^packages/relay/", "^packages/facta/test/", "^packages/facta/src/cli/wire\\.ts$"] },
       to: { path: "^packages/relay/" },
     },
     {
