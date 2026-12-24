@@ -11,7 +11,8 @@ import { offline, useWorld, write } from "./sync/world.ts";
 /* `facta recovery rotate`: a new phrase that restores, and an old one that no longer does. */
 
 const NOW = START + 1_000;
-const NOTHING = "Nothing was changed. Your old recovery phrase still works.";
+const NOT_ROTATED =
+  "This rotation did not happen: the phrase just shown does not count. Keep every phrase you had before.";
 const NO_GROUP = "No sync group on this relay uses this recovery phrase.";
 
 const keep: RestoreUi = { confirmDiscard: async () => true, confirmRemoval: async () => false, write: () => undefined };
@@ -142,7 +143,7 @@ describe("facta recovery rotate", () => {
     const before = [(await a.store.ops.groupOps()).length, a.crypto.currentEpochId()];
     world.relay().failNext("pullHeaders", offline());
 
-    await expect(rotate(a)).rejects.toThrow(NOTHING);
+    await expect(rotate(a)).rejects.toThrow(NOT_ROTATED);
 
     expect([(await a.store.ops.groupOps()).length, a.crypto.currentEpochId()]).toEqual(before);
   });
@@ -156,8 +157,7 @@ describe("facta recovery rotate", () => {
     };
 
     await expect(rotate(a, { connect })).rejects.toThrow(
-      "Nothing was rotated. Your old recovery phrase still works. The keys for the new phrase were sent, " +
-        "but the relay could not be read again.",
+      `${NOT_ROTATED} The keys for the new phrase were sent, but the relay could not be read again.`,
     );
 
     const rotations = (await a.store.ops.groupOps()).filter((op) => op.structure.type === "recovery-rotate/v1");
@@ -178,7 +178,7 @@ describe("facta recovery rotate", () => {
       };
     };
 
-    await expect(rotate(a, { connect })).rejects.toThrow("Nothing was rotated. Your old recovery phrase still works.");
+    await expect(rotate(a, { connect })).rejects.toThrow(NOT_ROTATED);
 
     expect(a.crypto.currentEpochId()).toBe(epoch);
     const types = (await a.store.ops.groupOps()).map((op) => op.structure.type);
@@ -232,15 +232,48 @@ describe("facta recovery rotate", () => {
   it("does not rotate when the wraps to the new key cannot be sent", async () => {
     const { a, b, old } = await group();
 
-    await expect(rotate(a, { connect: losing(a, () => true) })).rejects.toThrow(
-      "Nothing was rotated. Your old recovery phrase still works.",
-    );
+    await expect(rotate(a, { connect: losing(a, () => true) })).rejects.toThrow(NOT_ROTATED);
 
     await a.restart().syncOnce();
     await syncAll(b, a);
     const rotations = (await b.store.ops.groupOps()).filter((op) => op.structure.type === "recovery-rotate/v1");
     expect(rotations).toEqual([]);
     expect(await textsOn(await restore(old))).toEqual(["before the rotation"]);
+  });
+
+  /** What breaks in the second rotation, after its first push has sent what the first left waiting. */
+  const breaks: [string, (real: Transport) => Transport][] = [
+    ["the log cannot be read", (real) => ({ ...real, pullHeaders: async () => Promise.reject(offline()) })],
+    [
+      "the wraps cannot be sent",
+      (real) => {
+        let pulled = false;
+        return {
+          ...real,
+          pullHeaders: async (...args) => ((pulled = true), real.pullHeaders(...args)),
+          pushHeaders: async (headers) => (pulled ? Promise.reject(offline()) : real.pushHeaders(headers)),
+        };
+      },
+    ],
+  ];
+
+  it.each(breaks)("names no older phrase as the one that counts, when %s after an unfinished rotation", async (_, cut) => {
+    const { a, old } = await group();
+    const first = await rotate(a, { connect: losing(a, (headers) => headers.some((h) => h.trustType === "recovery-rotate")) });
+    expect(first.inForce).toBe(false);
+    a.clock.advance(1_000);
+    const connect = (id: string): Transport => cut(partsOf(a, world.relay()).connect(id));
+
+    const refused = await rotate(a, { connect }).then(
+      () => "rotated",
+      (error: Error) => error.message,
+    );
+
+    expect(refused.startsWith(NOT_ROTATED)).toBe(true);
+    expect(refused).not.toContain("still works");
+    // Why no older phrase is named: the second command put the first rotation in force.
+    await expect(restore(old)).rejects.toThrow(NO_GROUP);
+    expect(await textsOn(await restore(first.phrase))).toEqual(["before the rotation"]);
   });
 
   it("says why the relay does not know yet, when the push of the rotation fails", async () => {

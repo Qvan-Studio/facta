@@ -3,7 +3,7 @@ import type { Op, Structure } from "../core/op/types.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
 import { newEpochWouldNotCount } from "../core/trust/epochs.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
-import { DATED_AHEAD, DeviceCommandError } from "./device-errors.ts";
+import { DATED_AHEAD, DeviceCommandError, NOT_ROTATED } from "./device-errors.ts";
 import { applySealed, sealWith } from "./sealed-trust-op.ts";
 import { discardRefused } from "./sync/discard.ts";
 import { createSyncService, type SyncService } from "./sync/index.ts";
@@ -28,8 +28,6 @@ export interface Rotation {
   readonly notSent: string | null;
 }
 
-export const NOTHING_ROTATED = "Nothing was changed. Your old recovery phrase still works.";
-const NOT_ROTATED = "Nothing was rotated. Your old recovery phrase still works.";
 const NO_ROOM = "the group's storage on the relay is full (free space or raise its limit first)";
 const NO_GROUP = "This device has no sync group on a relay yet.";
 const NOT_MEMBER = "This device is not in the sync group any more.";
@@ -154,7 +152,7 @@ export async function rotateRecovery(parts: SyncParts, session: RecoverySession)
   const how = { deviceId: parts.crypto.device().deviceId, syncGroupId: group.syncGroupId };
   const sync = createSyncService(syncDepsFor(parts, how));
   await requireRoom(sync); // before the pull: the answer of its push can be lost
-  await pullAll(sync, NOTHING_ROTATED);
+  await pullAll(sync, NOT_ROTATED);
   await requireMember(parts); // the pull may have brought this device's removal
   const { store, crypto, clock, log } = parts;
   const deps = { store, crypto, clock, log, ...how };

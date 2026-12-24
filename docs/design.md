@@ -1176,13 +1176,17 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   two steps, because the relay switches the recovery key at the `RecoveryRotate` header while wraps
   are bodies that follow:
   1. Wrap every epoch this device holds to the new key, and push. If the relay does not have all of
-     it, nothing is rotated and the old phrase stays the only one.
+     it, nothing is rotated.
      Then pull again: the answer of that push can be lost, and step 2 is stamped ahead of what is
      still unsent. This pull re-keys nothing. If it fails, nothing is rotated either.
   2. Commit and push a `RecoveryRotate` (signed by this device), a `DeviceRemove` of the genesis
      recovery key signed by the **new** recovery key, and a new epoch. The first two are sealed with
      the epoch from before, so the other devices open them at once. If the group is full and the
      relay has none of it, the three are taken back.
+
+  A run that stops before step 2 says that the phrase it showed does not count, and names no older
+  one as the one that does. A rotation that an earlier run left unsent goes out with the first push
+  of the next run, or with any sync before it, and counts from then on.
 
   The genesis key stays the root of the trust replay: its removal takes no device off the list, and
   is what lets a restore with the new phrase find where the log starts. The command says the new

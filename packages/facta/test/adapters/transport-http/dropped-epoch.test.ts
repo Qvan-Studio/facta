@@ -62,7 +62,7 @@ describe("memories written while a key epoch waits to be sent, over the real rel
     const session = a.crypto.recovery.open(a.crypto.recovery.generatePhrase());
     const outcome = await rotateRecovery(partsOver(a, { url, spy }), session).catch((error: Error) => error);
     session.dispose();
-    expect((outcome as Error).message).toContain("Nothing was rotated");
+    expect((outcome as Error).message).toContain("This rotation did not happen");
 
     for (let cycle = 0; cycle < 3; cycle++) for (const on of [a, b]) await serviceOver(on, { url: relay.url }).syncOnce();
 

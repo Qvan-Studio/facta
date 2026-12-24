@@ -166,7 +166,8 @@ describe("facta recovery restore", { timeout: 60_000 }, () => {
 describe("facta recovery rotate", { timeout: 60_000 }, () => {
   const relays = useRelays();
   const { home, daemon } = useSyncHomes();
-  const NOTHING = "Nothing was changed. Your old recovery phrase still works.";
+  const NOTHING =
+    "This rotation did not happen: the phrase just shown does not count. Keep every phrase you had before.";
   const DONE = "The new recovery phrase is in force. The old one no longer adds devices.";
 
   async function group() {

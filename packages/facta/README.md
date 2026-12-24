@@ -210,14 +210,14 @@ If one of them is killed or loses the network:
 - `reset`: run it again. Sync is refused until it has finished. If it says the group's storage is
   full, run `facta recovery restore`, or free space from another device first.
 - `restore`: run it again. If it says the device is already in the group, run `facta sync`.
-- `rotate`: if it said that nothing was rotated, the old phrase is the one that counts. If it did
-  not say which, or said it is not known which phrase counts, keep both phrases and run
-  `facta sync`; then
-  `rotate` again if you want to be sure. If the relay's storage is full, syncing does not help:
-  make room or raise the relay's limit first. `rotate` itself takes some of that room, so make
-  room before you rotate in a nearly full group. If the device that rotated cannot come back,
-  `facta status` on the others says that no phrase recovers what they write now: run `rotate` on
-  one of them.
+- `rotate`: if it said that this rotation did not happen, the phrase it just showed does not
+  count; keep every phrase you had before, because an earlier `rotate` that was cut off may still
+  have come into force. If it did not say, or said it is not known which phrase counts, keep that
+  phrase and the earlier ones and run `facta sync`; then `rotate` again if you want to be sure. If
+  the relay's storage is full, syncing does not help: make room or raise the relay's limit first.
+  `rotate` itself takes some of that room, so make room before you rotate in a nearly full group.
+  If the device that rotated cannot come back, `facta status` on the others says that no phrase
+  recovers what they write now: run `rotate` on one of them.
 - `remove`: run `facta sync`, or remove it again if `facta device list` still shows it.
 
 `init --relay` needs sync keys, which `init` makes in a terminal. It saves the URL and registers

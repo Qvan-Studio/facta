@@ -1,5 +1,6 @@
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
+import { NOT_ROTATED } from "../../app/device-errors.ts";
 import type { Rotation } from "../../app/recovery-rotate.ts";
 import { loadConfig, relayOrigin } from "../../home/config.ts";
 import { factaPaths, type FactaPaths } from "../../home/paths.ts";
@@ -18,7 +19,6 @@ const USAGE = "usage: facta recovery restore [--relay <url>] [--group <id>] | fa
 /** Never echoes the value: a URL can carry a password. */
 const BAD_RELAY = "--relay must be https://host[:port] (http: only for this machine)";
 const NEEDS_RELAY = "--relay <url> is needed";
-const NOTHING_ROTATED = "Nothing was changed. Your old recovery phrase still works.";
 const NEEDS_TERMINAL = "Run this in a terminal: the recovery phrase is only typed or shown there.";
 const NOT_A_PHRASE = "That is not a valid 24-word recovery phrase.";
 const ATTEMPTS = 3;
@@ -99,7 +99,7 @@ async function rotate(io: RecoveryIo): Promise<number> {
   if (!io.prompt.isInteractive) return failed(io, "recovery", new Error(NEEDS_TERMINAL));
   const { draftRotationAt, rotateAt } = await import("../device-wire.ts");
   const { phrase, confirmPositions } = await draftRotationAt(io.paths);
-  if (!(await confirmed(io.prompt, phrase, confirmPositions))) return failed(io, "recovery", new Error(NOTHING_ROTATED));
+  if (!(await confirmed(io.prompt, phrase, confirmPositions))) return failed(io, "recovery", new Error(NOT_ROTATED));
   return reported(io, await rotateAt(io.paths, phrase, { control: io.control, say: io.out }));
 }
 
@@ -107,7 +107,7 @@ async function rotate(io: RecoveryIo): Promise<number> {
 function reported(io: RecoveryIo, { inForce, notSent }: Rotation): number {
   if (!inForce) {
     // Only the answer may be missing: the relay can have the rotation and count the new phrase already.
-    io.err(`It is not known which recovery phrase counts now: ${notSent}. Keep both phrases and run "facta sync".`);
+    io.err(`It is not known which recovery phrase counts now: ${notSent}. Keep this phrase and every one you had before, and run "facta sync".`);
     return 1;
   }
   if (notSent !== null) io.err(`The relay does not have all of it yet: ${notSent}. Run "facta sync".`);

@@ -12,3 +12,10 @@ export const CURRENT_DEVICE = 'This is the current device. Use "facta device res
 export const DATED_AHEAD =
   "A key change of this group is dated ahead of this device's clock, so a new key would not count yet. " +
   "Check the clocks and try again.";
+
+/*
+ * A rotation this run did not make. It names no older phrase as the one that works: a rotation that
+ * an earlier run left unsent goes out with this run's first push, or went out since.
+ */
+export const NOT_ROTATED =
+  "This rotation did not happen: the phrase just shown does not count. Keep every phrase you had before.";

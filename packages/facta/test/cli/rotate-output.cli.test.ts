@@ -30,7 +30,7 @@ describe("what facta recovery rotate reports", () => {
     expect(done.exit).toBe(1);
     expect(done.out).toEqual([]);
     expect(done.err).toEqual([
-      'It is not known which recovery phrase counts now: made up outage. Keep both phrases and run "facta sync".',
+      'It is not known which recovery phrase counts now: made up outage. Keep this phrase and every one you had before, and run "facta sync".',
     ]);
   });
 

@@ -71,7 +71,7 @@ describe("recovery rotate that the relay cuts off, over the real relay", { timeo
 
     const { outcome } = await rotate(a, { url });
 
-    expect((outcome as Error).message).toContain("Nothing was rotated");
+    expect((outcome as Error).message).toContain("This rotation did not happen");
     expect((outcome as Error).message).toContain("Forget");
     const waiting = await a.store.sync.outbox(a.deviceId, 10);
     expect(waiting.map((entry) => entry.op.structure.type)).toEqual(["remember/v1"]);
@@ -117,7 +117,7 @@ describe("recovery rotate that the relay cuts off, over the real relay", { timeo
     const { outcome } = await rotate(a, { url: relay.url, spy });
 
     expect(outcome).toBeInstanceOf(Error);
-    expect((outcome as Error).message).toContain("Your old recovery phrase still works.");
+    expect((outcome as Error).message).toContain("This rotation did not happen");
     expect(await restores(old, replica, relay.url)).toEqual([LONG]);
   });
 });
