@@ -72,14 +72,28 @@ export function sendError(res: ServerResponse, error: RelayError, lingerMs: numb
   writeThenLinger(res, body, lingerMs);
 }
 
+/** What pipeline rejects with when the response closed under it: the client's doing, not ours. */
+const CLIENT_GONE: ReadonlySet<string> = new Set(["ERR_STREAM_PREMATURE_CLOSE", "ERR_STREAM_UNABLE_TO_PIPE"]);
+
 export async function send(res: ServerResponse, response: RelayResponse): Promise<void> {
   if ("json" in response) return sendJson(res, response.status, response.json);
   res.writeHead(response.status, { "content-type": "application/octet-stream", "content-length": response.size });
-  await pipeline(response.file.createReadStream(), res); // closes the file
+  const file = response.file.createReadStream(); // closes the file when done or destroyed
+  try {
+    await pipeline(file, res);
+  } catch (error) {
+    file.destroy(); // pipeline leaves it open when the response was gone before it started
+    if (!CLIENT_GONE.has((error as NodeJS.ErrnoException).code ?? "")) throw error;
+  }
 }
 
 /** How long a refused socket may take to accept its answer before it is dropped anyway. */
 const REFUSAL_FLUSH_MS = 1_000;
+
+const refusals = new WeakMap<Duplex, number>();
+
+/** The status `refuseSocket` answered with on this socket, if it did. */
+export const refusedStatus = (socket: Duplex): number | undefined => refusals.get(socket);
 
 /**
  * For requests node:http refuses or times out, answered on the bare socket. It is destroyed, not
@@ -98,6 +112,7 @@ export function refuseSocket(socket: Duplex, status: number): void {
     connection: "close",
   };
   const lines = Object.entries(headers).map(([name, value]) => `${name}: ${value}`);
+  refusals.set(socket, status);
   const fallback = setTimeout(() => socket.destroy(), REFUSAL_FLUSH_MS);
   socket.once("close", () => clearTimeout(fallback));
   socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status] ?? ""}\r\n${lines.join("\r\n")}\r\n\r\n${body}`, () => socket.destroy());

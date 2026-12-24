@@ -9,7 +9,7 @@ import type { PushDeps } from "../services/context.ts";
 import { authenticate, type AuthOptions } from "./auth.ts";
 import { readBody } from "./body.ts";
 import type { RateLimiter } from "./rate-limit.ts";
-import { send, sendError, type RelayResponse } from "./respond.ts";
+import { refusedStatus, send, sendError, type RelayResponse } from "./respond.ts";
 
 export interface RouteRequest {
   readonly signer: string;
@@ -73,6 +73,7 @@ function fail(deps: RouterDeps, res: ServerResponse, error: unknown): void {
     // The name only: a message can carry paths or data.
     deps.log("error", "request failed", { errName: error instanceof Error ? error.name : "unknown" });
   }
+  if (refusedStatus(res.req.socket) !== undefined) return; // refuseSocket answers and drops the socket
   if (res.headersSent) res.destroy();
   else sendError(res, error instanceof RelayError ? error : new RelayError("internal", "Internal error"), deps.lingerMs);
 }
@@ -93,7 +94,8 @@ export function createRouter(routes: readonly Route[], deps: RouterDeps) {
     deps.log("info", "request", {
       method: req.method,
       route: match?.route.pattern ?? "unmatched",
-      status: res.headersSent ? res.statusCode : STATUS_OF.internal,
+      // A timed-out upload was answered on the bare socket, not through `res`.
+      status: res.headersSent ? res.statusCode : (refusedStatus(req.socket) ?? STATUS_OF.internal),
       ms: Math.round(performance.now() - started),
     });
   };

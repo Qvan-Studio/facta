@@ -2,10 +2,12 @@
  * What happens to a connection after the relay refused it: it is closed, whatever the client does,
  * and a client that is still uploading gets the answer rather than a reset.
  */
+import { mkdir, rm } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { groupId, opId } from "./helpers/signer.ts";
-import { startTestRelay, type TestRelay } from "./helpers/test-relay.ts";
+import { blobPath } from "../src/storage/blob-files.ts";
+import { groupId, makeHeader, opId, signRequest } from "./helpers/signer.ts";
+import { createGroup, push, startTestRelay, type TestRelay } from "./helpers/test-relay.ts";
 
 const bodyPath = `/v1/groups/${groupId(1)}/bodies/${opId(1)}/content`;
 const sockets: Socket[] = [];
@@ -35,6 +37,15 @@ describe("a request that times out", () => {
     const client = halfOpenClient(relay, request);
     expect(await client.answer).toMatch(/^HTTP\/1\.1 408 /);
     await expectNoConnections(relay);
+  });
+
+  it("logs the 408 it sent for a stalled body", async () => {
+    const relay = await startTestRelay({}, undefined, { timeouts: fast });
+    const client = halfOpenClient(relay, `PUT ${bodyPath} HTTP/1.1\r\ncontent-length: 500\r\n\r\nab`);
+    expect(await client.answer).toMatch(/^HTTP\/1\.1 408 /);
+    await vi.waitFor(() => expect(relay.logs.join("\n")).toContain('"msg":"request"'));
+    expect(relay.logs.join("\n")).toContain('"status":408');
+    expect(relay.logs.join("\n")).not.toContain('"level":"error"');
   });
 });
 
@@ -79,5 +90,46 @@ describe("a client that disconnects during an upload", () => {
     await vi.waitFor(() => expect(relay.logs.join("\n")).toContain('"msg":"request"'));
     expect(relay.logs.join("\n")).not.toContain('"level":"error"');
     expect(relay.logs.join("\n")).toContain('"status":400');
+  });
+});
+
+/** A group with one stored content part, large enough that it cannot all sit in socket buffers. */
+async function storedBody() {
+  const content = Buffer.alloc(20_000_000, 1);
+  const relay = await startTestRelay({ maxBodyBytes: content.length });
+  const group = await createGroup(relay);
+  const header = makeHeader({ group: group.id, n: 3, author: group.device, content });
+  expect((await push(relay, group, group.device, [header])).status).toBe(200);
+  const url = `${group.path}/bodies/${opId(3)}/content`;
+  expect((await relay.send(group.device, "PUT", url, content)).status).toBe(200);
+  relay.logs.splice(0);
+  return { relay, group, url };
+}
+
+const lastRequestLog = async (relay: TestRelay): Promise<string> => {
+  await vi.waitFor(() => expect(relay.logs.join("\n")).toContain('"msg":"request"'));
+  return relay.logs.join("\n");
+};
+
+describe("a download that does not finish", () => {
+  it("is not a relay error when the client disconnects", async () => {
+    const { relay, group, url } = await storedBody();
+    const signed = signRequest(group.device, { method: "GET", path: url, body: new Uint8Array(), timestamp: relay.now() });
+    const lines = Object.entries(signed).map(([name, value]) => `${name}: ${value}\r\n`);
+    const client = halfOpenClient(relay, `GET ${url} HTTP/1.1\r\n${lines.join("")}\r\n`);
+    expect(await client.answer).toMatch(/^HTTP\/1\.1 200 /);
+    client.socket.destroy();
+    const logs = await lastRequestLog(relay);
+    expect(logs).not.toContain('"level":"error"');
+    expect(logs).toContain('"status":200');
+  });
+
+  it("is a relay error when the file cannot be read", async () => {
+    const { relay, group, url } = await storedBody();
+    const path = blobPath(relay.dataDir, group.id, opId(3), "content");
+    await rm(path);
+    await mkdir(path); // opens like a file, and reading it fails
+    await expect(relay.send(group.device, "GET", url)).rejects.toThrow();
+    expect(await lastRequestLog(relay)).toContain('"level":"error"');
   });
 });
