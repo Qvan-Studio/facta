@@ -57,6 +57,13 @@ describe("isSelfContained", () => {
     expect(isSelfContained({ node_shared: false, node_shared_zlib: value })).toBe(false);
   });
 
+  // Official builds of Node 26 list include directories and libraries beside the flags.
+  it("is true when the lists beside the flags are empty, and false when one is not", () => {
+    const flags = { node_shared: "false", node_shared_zlib: "false", node_shared_openssl_include_dirs: [] };
+    expect(isSelfContained({ ...flags, node_shared_zlib_include_dirs: [] })).toBe(true);
+    expect(isSelfContained({ ...flags, node_shared_zlib_include_dirs: ["/opt/zlib/include"] })).toBe(false);
+  });
+
   it("is false when there is no node_shared variable to judge by", () => {
     expect(isSelfContained({})).toBe(false);
     expect(isSelfContained({ node_use_openssl: true })).toBe(false);

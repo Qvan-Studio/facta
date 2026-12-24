@@ -31,11 +31,14 @@ export async function stableNodePath(execPath: string, realpath: (path: string) 
 /** What `process.config.variables` says about a library that is built in. */
 const NOT_SHARED: ReadonlySet<unknown> = new Set([false, 0, "false", undefined]);
 
+/** Beside the flags, Node 26 lists each library's directories; a library that is built in has none. */
+const isShared = (value: unknown): boolean => (Array.isArray(value) ? value.length > 0 : !NOT_SHARED.has(value));
+
 /** False when this Node needs shared libraries that a copy would leave behind. */
 export function isSelfContained(variables: Readonly<Record<string, unknown>>): boolean {
   const shared = Object.entries(variables).filter(([name]) => name.startsWith("node_shared"));
   // Without a single such variable nothing is known about this build.
-  return shared.length > 0 && shared.every(([, value]) => NOT_SHARED.has(value));
+  return shared.length > 0 && !shared.some(([, value]) => isShared(value));
 }
 
 export interface NodeChoice {
