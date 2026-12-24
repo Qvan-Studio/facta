@@ -85,7 +85,7 @@ export function renderHistory(result: MethodResult<"memory.history">): string {
     const agent = v.origin?.agent === undefined ? "" : `, agent ${v.origin.agent}`;
     const who = `device ${v.deviceId.slice(0, ID_PREVIEW_CHARS)}${agent}`;
     const when = new Date(v.createdAt).toISOString();
-    return `${index + 1}. ${v.status} · ${when} · ${who} · ${v.text ?? "(text removed)"} (id ${v.id})`;
+    return `${index + 1}. ${v.status} · ${when} · ${who} · ${v.text ?? "(content deleted)"} (id ${v.id})`;
   });
   const events = result.events.map((e) => `- ${e.type} by device ${e.deviceId.slice(0, ID_PREVIEW_CHARS)}`);
   const tail = events.length === 0 ? "" : `\nEvents:\n${events.join("\n")}`;

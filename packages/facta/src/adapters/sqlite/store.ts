@@ -54,7 +54,7 @@ export async function createSqliteStore(opts: SqliteStoreOptions): Promise<Store
     createTx: (hooks) => ({
       ops: createTxOps(db, now, hooks.markContentDropped),
       memories: createTxMemories(db, hooks.markContentDropped),
-      sync: createSyncWrites(db),
+      sync: createSyncWrites(db, now),
     }),
   });
 

@@ -37,7 +37,7 @@ For installing, upgrading and what `init` changes on your machine, see
 
 ## How it works
 
-The diagrams show the target. Pairing a second device, automatic pruning and Facta Cloud are not built
+The diagrams show the target. Pairing a second device and Facta Cloud are not built
 yet.
 
 ```

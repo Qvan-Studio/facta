@@ -1,7 +1,8 @@
 import { decodeHlc, MAX_DRIFT_MS } from "../../core/hlc.ts";
-import type { Frontier, Op } from "../../core/op/types.ts";
+import { isMemoryOp, type Frontier, type Op } from "../../core/op/types.ts";
 import type { PendingEntry, StoreTx } from "../../core/ports/index.ts";
 import { applyOpsInTx } from "../apply-ops.ts";
+import { CAUGHT_UP_GROUP, LOST_STRUCTURE_RETRY_MS } from "../retention.ts";
 import type { Outcome, SyncDeps } from "./types.ts";
 
 /* The one place a pull writes: one transaction, then the clock and the embed queue. */
@@ -12,7 +13,9 @@ const RETRY_MAX_MS = 3_600_000;
 /** When a held op is worth another look. Only a missing body costs a request, so only it backs off. */
 function nextAttemptAt(reason: PendingEntry["reason"], op: Op | null, nowMs: number): number {
   if (reason.kind === "clock-ahead" && op !== null) return decodeHlc(op.hlc).wallMs - MAX_DRIFT_MS;
-  if (reason.kind !== "awaiting-body" || reason.attempts <= 1) return nowMs;
+  if (reason.kind !== "awaiting-body") return nowMs;
+  if (reason.part === "structure" && reason.lastError === "gone") return nowMs + LOST_STRUCTURE_RETRY_MS;
+  if (reason.attempts <= 1) return nowMs;
   return nowMs + Math.min(RETRY_BASE_MS * 2 ** (reason.attempts - 2), RETRY_MAX_MS);
 }
 
@@ -48,7 +51,13 @@ export interface Commit {
   readonly releasing?: boolean;
 }
 
-function writeOutcome(tx: StoreTx, commit: Commit, outcome: Outcome, nowMs: number): void {
+interface Written {
+  readonly nowMs: number;
+  /** Ops whose missing content the reduced state accounts for. */
+  readonly explained: ReadonlySet<string>;
+}
+
+function writeOutcome(tx: StoreTx, commit: Commit, outcome: Outcome, { nowMs, explained }: Written): void {
   const { header } = outcome;
   const { opId, deviceId } = header;
   if (outcome.kind === "apply") {
@@ -57,6 +66,10 @@ function writeOutcome(tx: StoreTx, commit: Commit, outcome: Outcome, nowMs: numb
     // Never push back what came from the relay, even under this device's own id.
     tx.sync.setPushState([opId], "complete");
     tx.sync.removePending(opId);
+    // No content ciphertext means the relay said `gone`: the op applied without it.
+    if (outcome.envelope.contentCiphertext === null && isMemoryOp(outcome.op) && !explained.has(opId)) {
+      tx.sync.recordContentGone(opId, deviceId, nowMs);
+    }
   } else if (outcome.kind === "hold") {
     tx.sync.putPending(heldEntry(outcome, commit.previous.get(opId), nowMs));
   } else if (outcome.kind === "reject") {
@@ -80,9 +93,14 @@ export async function commitOutcomes(deps: SyncDeps, commit: Commit): Promise<vo
   const ops = commit.outcomes.flatMap((o) => (o.kind === "apply" ? [o.op] : []));
   const nowMs = deps.clock.wallMs();
   await deps.store.transact((tx) => {
-    applyOpsInTx(tx, ops);
-    for (const outcome of commit.outcomes) writeOutcome(tx, commit, outcome, nowMs);
-    if (commit.frontier !== undefined) tx.sync.setPullFrontier(commit.frontier);
+    const { states } = applyOpsInTx(tx, ops);
+    const written = { nowMs, explained: new Set<string>(states.flatMap((state) => state.contentToDrop)) };
+    for (const outcome of commit.outcomes) writeOutcome(tx, commit, outcome, written);
+    if (commit.frontier !== undefined) {
+      tx.sync.setPullFrontier(commit.frontier);
+      // Until the last page is in, a later one may undo what these say (app/sync/pull.ts).
+      tx.sync.setValue(CAUGHT_UP_GROUP, "");
+    }
   });
   report(deps, commit);
   // Only applied ops are observed: a held one must not drag the clock forward.

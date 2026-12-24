@@ -41,7 +41,6 @@ export function createTxOps(db: SqliteDriver, now: () => number, markContentDrop
     "INSERT INTO op_targets (memory_id, op_id) VALUES (?, ?) ON CONFLICT (memory_id, op_id) DO NOTHING",
   );
   const dropBody = db.prepare("UPDATE ops SET content = NULL, body_dropped = 1 WHERE op_id = ?");
-
   const dropSealed = db.prepare("UPDATE sync_envelope SET content = NULL WHERE op_id = ?");
 
   return {
@@ -51,6 +50,7 @@ export function createTxOps(db: SqliteDriver, now: () => number, markContentDrop
       return "inserted";
     },
     component: (op) => (isComponentOp(op) ? componentOps(db, opRefs(op)) : []),
+    forComponent: (id) => componentOps(db, [id]),
     dropBody(opId) {
       if (dropBody.run(opId).changes === 0) return;
       dropSealed.run(opId);

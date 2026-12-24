@@ -1,5 +1,5 @@
 import { compareOrderKey, sortByOrderKey } from "../../core/op/order.ts";
-import type { OutboxEntry, PushState, SyncStateReads, SyncStateWrites } from "../../core/ports/index.ts";
+import type { OutboxEntry, PushState, SyncStateReads, SyncStateTxReads, SyncStateWrites } from "../../core/ports/index.ts";
 import { attempt, type Tables } from "./tables.ts";
 
 /* The sync sub-port over `Tables`. Everything is cloned on the way in and out, bytes included. */
@@ -18,14 +18,54 @@ function outboxOf(t: Tables, localDeviceId: string): OutboxEntry[] {
   }));
 }
 
+function readyDeletes(t: Tables): string[] {
+  const onRelay = (opId: string): boolean => ["headers-pushed", "complete"].includes(stateOf(t, opId));
+  return [...t.sync.relayDeletes]
+    .filter(([opId, { reasonOpId, sent }]) => !sent && onRelay(opId) && stateOf(t, reasonOpId) === "complete")
+    .map(([opId]) => opId);
+}
+
+function retentionReads(read: () => Tables) {
+  return {
+    relayDeletesReady: (limit: number, skip = 0) => attempt(() => readyDeletes(read()).slice(skip, skip + limit)),
+    relayDeletesQueued: () => attempt(() => [...read().sync.relayDeletes.values()].filter((d) => !d.sent).length),
+    contentGone: () =>
+      attempt(() =>
+        [...read().sync.contentGone.values()]
+          .sort((a, b) => a.seenAt - b.seenAt || (a.opId < b.opId ? -1 : 1))
+          .map((entry) => ({ ...entry })),
+      ),
+  };
+}
+
+function retentionWrites({ sync }: Tables) {
+  return {
+    queueRelayDelete: (opId: string, reasonOpId: string) => {
+      if (sync.relayDeletes.get(opId)?.sent !== true) sync.relayDeletes.set(opId, { reasonOpId, sent: false });
+    },
+    markRelayDeleted: (opIds: readonly string[]) => {
+      for (const opId of opIds) {
+        const queued = sync.relayDeletes.get(opId);
+        if (queued !== undefined) sync.relayDeletes.set(opId, { ...queued, sent: true });
+      }
+    },
+    recordContentGone: (opId: string, deviceId: string, seenAt: number) => {
+      if (!sync.contentGone.has(opId)) sync.contentGone.set(opId, { opId, deviceId, seenAt });
+    },
+    clearContentGone: (opIds: readonly string[]) => opIds.forEach((opId) => sync.contentGone.delete(opId)),
+  };
+}
+
+const pendingOf = (t: Tables) =>
+  structuredClone([...t.sync.pending.values()].sort((a, b) => compareOrderKey(a.header, b.header)));
+
 export function createSyncReads(read: () => Tables): SyncStateReads {
   return {
     envelope: (opId) => attempt(() => structuredClone(read().sync.envelopes.get(opId))),
     outbox: (localDeviceId, limit) => attempt(() => outboxOf(read(), localDeviceId).slice(0, limit)),
     outboxCount: (localDeviceId) => attempt(() => outboxOf(read(), localDeviceId).length),
     pullFrontier: () => attempt(() => Object.fromEntries(read().sync.frontier)),
-    pending: () =>
-      attempt(() => structuredClone([...read().sync.pending.values()].sort((a, b) => compareOrderKey(a.header, b.header)))),
+    pending: () => attempt(() => pendingOf(read())),
     rejected: (limit) =>
       attempt(() =>
         [...read().sync.rejected.values()]
@@ -34,14 +74,17 @@ export function createSyncReads(read: () => Tables): SyncStateReads {
       ),
     rejectedCount: () => attempt(() => read().sync.rejected.size),
     getValue: (key) => attempt(() => read().sync.values.get(key)),
+    ...retentionReads(read),
   };
 }
 
-export function createSyncWrites(t: Tables): SyncStateWrites {
+export function createSyncWrites(t: Tables): SyncStateWrites & SyncStateTxReads {
   const { sync } = t;
   return {
+    pending: () => pendingOf(t),
+    getValue: (key) => sync.values.get(key),
     saveEnvelope: (opId, envelope) => {
-      // An op whose content was dropped gets none back: a push may seal what it read before.
+      // Nothing sealed may outlive the content of its op.
       const dropped = t.ops.get(opId)?.contentDropped === true;
       sync.envelopes.set(opId, structuredClone(dropped ? { ...envelope, contentCiphertext: null } : envelope));
     },
@@ -60,5 +103,6 @@ export function createSyncWrites(t: Tables): SyncStateWrites {
       if (!sync.rejected.has(entry.opId)) sync.rejected.set(entry.opId, { ...entry });
     },
     setValue: (key, value) => void sync.values.set(key, value),
+    ...retentionWrites(t),
   };
 }

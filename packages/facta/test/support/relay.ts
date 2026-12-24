@@ -7,7 +7,9 @@ import type { Transport } from "../../src/core/ports/index.ts";
 import { useTempDirs } from "./temp-dir.ts";
 
 /** Real relays on port 0, each in its own temporary directory. Call inside `describe`. */
-export function useRelays(): (now?: () => number) => Promise<RunningRelay & { dataDir: string }> {
+export function useRelays(
+  extraArgs: readonly string[] = [],
+): (now?: () => number) => Promise<RunningRelay & { dataDir: string }> {
   const tempDir = useTempDirs();
   const running: RunningRelay[] = [];
   afterEach(async () => {
@@ -15,7 +17,7 @@ export function useRelays(): (now?: () => number) => Promise<RunningRelay & { da
   });
   return async (now) => {
     const dataDir = await tempDir();
-    const config = parseRelayConfig(["--port", "0", "--data-dir", dataDir, "--requests-per-minute", "100000"], {});
+    const config = parseRelayConfig(["--port", "0", "--data-dir", dataDir, "--requests-per-minute", "100000", ...extraArgs], {});
     const relay = await startRelay(config, { log: () => undefined, ...(now === undefined ? {} : { now }) });
     running.push(relay);
     return { ...relay, dataDir };

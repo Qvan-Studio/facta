@@ -31,6 +31,11 @@ function dropBody(t: Tables, opId: OpId): void {
   if (envelope !== undefined) t.sync.envelopes.set(opId, { ...envelope, contentCiphertext: null });
 }
 
+/** The component of memory `id`; [] for an unknown id. */
+function componentById(t: Tables, id: MemoryId): Op[] {
+  return closure(t, [...(t.refs.get(id) ?? [])].flatMap((opId) => opOf(t, opId) ?? []));
+}
+
 /** Closure over shared opRefs (the same set as #7's componentOf), order-key ascending. */
 function closure(t: Tables, seeds: readonly Op[]): Op[] {
   const seen = new Map<OpId, Op>();
@@ -56,6 +61,7 @@ export function createTxOps(t: Tables): StoreTx["ops"] {
   return {
     append: (op) => appendOp(t, op),
     component: (op) => closure(t, [op]),
+    forComponent: (id) => componentById(t, id),
     dropBody: (opId) => dropBody(t, opId),
   };
 }
@@ -103,12 +109,7 @@ export function createOpReads(read: () => Tables): OpReads {
       }),
     frontier: () => attempt(() => maxHlcPerDevice(read())),
     header: (opId) => attempt(() => headerOf(read(), opId)),
-    forComponent: (id: MemoryId) =>
-      attempt(() => {
-        const t = read();
-        const seeds = [...(t.refs.get(id) ?? [])].flatMap((opId) => opOf(t, opId) ?? []);
-        return closure(t, seeds);
-      }),
+    forComponent: (id: MemoryId) => attempt(() => componentById(read(), id)),
     groupOps: () => attempt(() => sortedOps(read()).filter(isGroupOp)),
   };
 }

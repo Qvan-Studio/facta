@@ -21,7 +21,7 @@ export interface HandlerContext {
   readonly status: () => Promise<MethodResult<"daemon.status">>;
   /** A new single-use viewer URL. */
   readonly viewerLaunch: () => Promise<MethodResult<"viewer.launchCode">>;
-  readonly sync: Omit<DaemonSync, "start" | "stop" | "notifyLocalWrite">;
+  readonly sync: Omit<DaemonSync, "start" | "stop" | "notifyLocalWrite" | "openLogGate">;
   /** Starts the shutdown and returns at once, so `daemon.shutdown` can answer first. */
   readonly requestShutdown: () => void;
 }

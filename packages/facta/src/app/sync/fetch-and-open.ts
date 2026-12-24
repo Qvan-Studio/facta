@@ -83,7 +83,8 @@ export async function fetchAndOpen(deps: SyncDeps, header: OpHeader): Promise<Op
   if (deps.crypto.hash(structure.bytes) !== header.structureHash) return awaiting(header, "structure", "hash-mismatch");
   const content = await deps.transport.getBody(header.opId, "content");
   if (content.kind === "missing") return awaiting(header, "content", "missing");
-  // Gone content is never refetched: the op applies without it, as if dropBody had run (#34).
+  // Gone content is never refetched: the op applies without it, as if dropBody had run. The commit
+  // records it until the log explains why it went.
   const bytes = content.kind === "gone" ? null : content.bytes;
   if (bytes !== null && deps.crypto.hash(bytes) !== header.contentHash) return awaiting(header, "content", "hash-mismatch");
   return openEnvelope(deps, { header, structureCiphertext: structure.bytes, contentCiphertext: bytes });

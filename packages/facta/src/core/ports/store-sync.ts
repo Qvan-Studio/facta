@@ -52,6 +52,13 @@ export interface RejectedEntry {
   readonly at: number;
 }
 
+/** Content a relay said was deleted when this device had never held it. */
+export interface ContentGoneEntry {
+  readonly opId: string;
+  readonly deviceId: string; // the op's author
+  readonly seenAt: number; // local wall ms
+}
+
 export interface SyncStateReads {
   envelope(opId: string): Promise<Envelope | undefined>;
   /** Ops authored by `localDeviceId` still to be sent: push state neither `complete` nor
@@ -65,6 +72,22 @@ export interface SyncStateReads {
   rejected(limit: number): Promise<readonly RejectedEntry[]>;
   rejectedCount(): Promise<number>;
   getValue(key: string): Promise<string | undefined>;
+  /**
+   * Queued relay deletes that may be sent now, oldest first: the relay has the deleted op's header
+   * (`headers-pushed` or `complete`) and all of the justifying op (`complete`). An op received
+   * from the relay is `complete` from the start, so it counts. `skip` passes over that many of the
+   * oldest, for a caller that is holding them back.
+   */
+  relayDeletesReady(limit: number, skip?: number): Promise<readonly string[]>;
+  /** Every queued delete not sent yet, ready or not. */
+  relayDeletesQueued(): Promise<number>;
+  contentGone(): Promise<readonly ContentGoneEntry[]>; // oldest first
+}
+
+/** The reads a delete must make inside its own transaction; each as in `SyncStateReads`. */
+export interface SyncStateTxReads {
+  pending(): readonly PendingEntry[];
+  getValue(key: string): string | undefined;
 }
 
 export interface SyncStateWrites {
@@ -77,4 +100,9 @@ export interface SyncStateWrites {
   removePending(opId: string): void;
   recordRejected(entry: RejectedEntry): void; // insert-or-ignore by opId
   setValue(key: string, value: string): void;
+  /** One row per opId. Until it is sent, it takes the latest reason: that one must be on the relay. */
+  queueRelayDelete(opId: string, reasonOpId: string): void;
+  markRelayDeleted(opIds: readonly string[]): void;
+  recordContentGone(opId: string, deviceId: string, seenAt: number): void; // insert-or-ignore
+  clearContentGone(opIds: readonly string[]): void;
 }

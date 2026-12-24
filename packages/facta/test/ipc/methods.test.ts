@@ -115,6 +115,7 @@ const EXAMPLES: Record<MethodName, { params: unknown; result: unknown }> = {
         droppedVersions: [],
         indexingBacklog: 0,
         totals: { held: 0, rejected: 0, forks: 0, droppedVersions: 0 },
+        retention: { lastPruneAt: null, pruneWaitsForPull: false, queuedRelayDeletes: 0, contentGone: [], lostStructures: [], totals: { contentGone: 0, lostStructures: 0 } },
       },
       heads: { count: 0, digest: "0".repeat(64) },
     },

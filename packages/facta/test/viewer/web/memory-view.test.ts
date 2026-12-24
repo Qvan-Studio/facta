@@ -70,7 +70,7 @@ afterEach(() => {
 describe("a memory whose detail answers 404", () => {
   it("still shows its history and blame, with no pin or forget button", async () => {
     const view = await draw({ history: { versions: [version] }, blame: { ops: [] } });
-    await vi.waitFor(() => expect(texts(view)).toContain("content removed"));
+    await vi.waitFor(() => expect(texts(view)).toContain("(content deleted)"));
     expect(buttons(view)).toEqual(["History", "Blame"]);
     expect(texts(view)).not.toContain("No such memory");
   });

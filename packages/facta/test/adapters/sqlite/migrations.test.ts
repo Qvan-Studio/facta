@@ -74,12 +74,14 @@ describe("migrations", () => {
         "ops",
         "schema_migrations",
         "scopes",
+        "sync_content_gone",
         "sync_envelope",
         "sync_frontier",
         "sync_kv",
         "sync_pending",
         "sync_push_state",
         "sync_rejected",
+        "sync_relay_delete",
         "usage",
         "vec_indexes",
         "vector_rows",
@@ -89,7 +91,38 @@ describe("migrations", () => {
       { version: 1, name: "initial", applied_at: NOW },
       { version: 2, name: "extraction-jobs", applied_at: NOW },
       { version: 3, name: "sync", applied_at: NOW },
+      { version: 4, name: "retention", applied_at: NOW },
     ]);
+  });
+
+  it("queues what was forgotten or trimmed before retention existed, and removes its sealed content", async () => {
+    const db = await openAt(await freshPath());
+    migrate(db, MIGRATIONS.slice(0, 3), now);
+    const op = db.prepare(
+      `INSERT INTO ops (op_id, hlc, device_id, op_type, is_group, structure, content, body_dropped, received_at)
+       VALUES (?, ?, 'made-up-device', 'remember/v1', 0, '{}', NULL, ?, 0)`,
+    );
+    const version = db.prepare(
+      `INSERT INTO memories (id, component_root, hlc, device_id, created_at, source, status, fork_demoted, pinned,
+                             forgotten_by, trimmed_by)
+       VALUES (?, ?, ?, 'made-up-device', 0, 'agent', ?, 0, 0, ?, ?)`,
+    );
+    const envelope = db.prepare("INSERT INTO sync_envelope (op_id, header, structure, content) VALUES (?, '{}', x'01', x'02')");
+    for (const [id, dropped] of [["forgotten", 1], ["trimmed", 1], ["kept", 0]] as const) {
+      op.run(id, id, dropped);
+      envelope.run(id);
+    }
+    version.run("forgotten", "forgotten", "1", "forgotten", "the-forget", null);
+    version.run("trimmed", "trimmed", "2", "superseded", null, "the-trim");
+    version.run("kept", "kept", "3", "live", null, null);
+
+    migrate(db, MIGRATIONS, now);
+
+    expect(db.prepare("SELECT op_id, reason_op_id, sent_at FROM sync_relay_delete ORDER BY op_id").all()).toEqual([
+      { op_id: "forgotten", reason_op_id: "the-forget", sent_at: null },
+      { op_id: "trimmed", reason_op_id: "the-trim", sent_at: null },
+    ]);
+    expect(db.prepare("SELECT op_id FROM sync_envelope WHERE content IS NOT NULL").all()).toEqual([{ op_id: "kept" }]);
   });
 
   it("applies each migration once: a second open leaves the schema and the rows identical", async () => {

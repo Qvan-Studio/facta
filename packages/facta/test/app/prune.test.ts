@@ -40,6 +40,15 @@ describe("prune", () => {
     expect(result.expired).toHaveLength(WORDS.length);
   });
 
+  it("asks the log gate inside every Expire's transaction, and writes nothing more once it closes", async () => {
+    const { deps, ids } = await seededOldChains();
+    let asked = 0;
+    const result = await prune({ ...deps, logGate: async () => () => (asked += 1) === 1 }, CTX);
+    expect(result.expired).toHaveLength(1);
+    expect(ids).toContain(result.expired[0]);
+    expect([asked, result.trimmed, result.more]).toEqual([2, [], false]);
+  });
+
   it("counts expires and trims against the same cap", async () => {
     const { deps, service } = makeService();
     const manual = await service.remember(CTX, { text: "Use pnpm", scope: SCOPE, source: "manual" });

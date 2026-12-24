@@ -34,6 +34,7 @@ const SYNC: SyncStatus = {
   droppedVersions: [{ versionId: "version-id-0", forgetOpId: "forget-op", forgottenBy: "laptop", at: "2026-01-01T07:00:00.000Z" }],
   indexingBacklog: 2,
   totals: { held: 2, rejected: 1, forks: 2, droppedVersions: 1 },
+  retention: { lastPruneAt: null, pruneWaitsForPull: false, queuedRelayDeletes: 0, contentGone: [], lostStructures: [], totals: { contentGone: 0, lostStructures: 0 } },
 };
 
 const REPORT: StatusReport = {
@@ -67,6 +68,7 @@ describe("facta status, the sync section", () => {
         remember/v1  repo:acme/widgets  "Use ]0;x  pnpm"  2026-01-01 09:59
         and 51 more
       to receive   1 waiting for their content
+      to delete    0 on the relay
       held ops     2
         01234567 from desk top: clock-ahead, its clock is 10 min ahead; held since 2026-01-01 09:00
         abcdefgh from desktop: awaiting-body; held since 2026-01-01 09:01
@@ -77,6 +79,7 @@ describe("facta status, the sync section", () => {
         winner-i kept, demoted- demoted
       dropped      1
         version-: forgotten by laptop on 2026-01-01 07:00
+      last prune   never
       indexing     2 to embed"
     `);
   });
@@ -92,7 +95,29 @@ describe("facta status, the sync section", () => {
       outbound: { count: 0, items: [] }, inbound: { awaitingBody: 0 }, held: [], rejected: [], forks: [], droppedVersions: [], indexingBacklog: 0,
       totals: { held: 0, rejected: 0, forks: 0, droppedVersions: 0 },
     };
-    expect(syncSection({ ...REPORT, sync: off })).toBe("sync         off; run facta init --relay <url>");
+    expect(syncSection({ ...REPORT, sync: off })).toBe("sync         off; run facta init --relay <url>\nlast prune   never");
+  });
+
+  it("shows the last prune, the queued deletes and what the relay lost", () => {
+    const retention: SyncStatus["retention"] = {
+      lastPruneAt: "2026-01-01T06:00:00.000Z",
+      pruneWaitsForPull: true,
+      queuedRelayDeletes: 3,
+      contentGone: [{ opId: "gone-op-id-00", deviceId: DEVICE, seenAt: Date.UTC(2026, 0, 1, 5) }],
+      lostStructures: [{ opId: "lost-op-id-00", deviceId: DEVICE, since: "2026-01-01T04:00:00.000Z" }],
+      totals: { contentGone: 1, lostStructures: 2 },
+    };
+    const shown = syncSection({ ...REPORT, sync: { ...SYNC, retention } });
+    expect(shown).toContain("to delete    3 on the relay\n");
+    expect(shown).toContain(
+      [
+        "last prune   2026-01-01 06:00",
+        "  warning: prune waits for a pull that reached the end of the log in the last 24 hours",
+        "  warning: content deleted on the relay without a matching Forget, Trim or Expire: gone-op- from dddddddd; 2026-01-01 05:00",
+        "  error: the relay says the structure of lost-op- from dddddddd is gone, so it is not applied; since 2026-01-01 04:00",
+        "  and 1 more",
+      ].join("\n"),
+    );
   });
 
   it("says why there is no sync section", () => {

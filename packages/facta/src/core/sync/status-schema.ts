@@ -11,6 +11,20 @@ const time = z.iso.datetime();
 
 export const syncStateSchema = z.enum(["idle", "syncing", "offline", "rate-limited", "over-quota", "error", "off"]);
 
+const retentionSchema = z.strictObject({
+  lastPruneAt: time.nullable(),
+  /** No pull reached the end of the log in the last 24 hours, so prune deletes and expires nothing. */
+  pruneWaitsForPull: z.boolean(),
+  /** Dropped content parts not yet deleted on the relay. */
+  queuedRelayDeletes: count,
+  /** Content the relay deleted that no Forget, Trim or Expire has explained for 7 days. */
+  contentGone: z.array(z.strictObject({ opId: z.string(), deviceId: z.string(), seenAt: z.number().int() })),
+  /** Ops that cannot be applied because the relay says their structure is gone. */
+  lostStructures: z.array(z.strictObject({ opId: z.string(), deviceId: z.string(), since: time })),
+  totals: z.strictObject({ contentGone: count, lostStructures: count }),
+});
+export type RetentionStatus = z.infer<typeof retentionSchema>;
+
 export const syncStatusSchema = z.strictObject({
   mode: z.enum(["auto", "manual", "off"]),
   relayUrl: z.string().nullable(),
@@ -49,6 +63,7 @@ export const syncStatusSchema = z.strictObject({
   indexingBacklog: count,
   /** How many there are: the lists above are capped. */
   totals: z.strictObject({ held: count, rejected: count, forks: count, droppedVersions: count }),
+  retention: retentionSchema,
 });
 export type SyncStatus = z.infer<typeof syncStatusSchema>;
 

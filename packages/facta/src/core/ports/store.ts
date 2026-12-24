@@ -2,7 +2,7 @@ import type { HlcString } from "../hlc.ts";
 import type { DeviceId, MemoryId, OpId } from "../op/ids.ts";
 import type { Frontier, HistoryRetention, MemoryKind, MemoryScope, Op, OpType } from "../op/types.ts";
 import type { ComponentState, VersionState } from "../reduce/state.ts";
-import type { SyncStateReads, SyncStateWrites } from "./store-sync.ts";
+import type { SyncStateReads, SyncStateTxReads, SyncStateWrites } from "./store-sync.ts";
 
 /*
  * The Store port: one interface for ops, memories, usage, settings and the embed queue, because
@@ -36,6 +36,8 @@ export interface StoreTx {
     /** Every op of `op`'s component (closure over #7's opRefs), order-key ascending, `op`
      *  included. [] for a group op. `op` must already be appended. */
     component(op: Op): Op[];
+    /** `OpReads.forComponent` inside the transaction. */
+    forComponent(id: MemoryId): Op[];
     /** Drop the content part (Forget, Trim, Expire+90d), its sealed copy in the sync envelope
      *  included. Idempotent; unknown opId is a no-op.
      *  Structure and op metadata are kept forever. */
@@ -45,7 +47,7 @@ export interface StoreTx {
     /** Replace every materialized row of the component with `state`. */
     replaceComponent(state: ComponentState): void;
   };
-  readonly sync: SyncStateWrites;
+  readonly sync: SyncStateWrites & SyncStateTxReads;
 }
 
 // ---- Store.ops (reads) ----
@@ -94,7 +96,7 @@ export interface MemoryRecord extends VersionState {
 }
 export type HeadStatus = "live" | "expired";
 export interface HeadFilter {
-  readonly scopes?: readonly MemoryScope[]; // omitted = every scope (heads without content included)
+  readonly scopes?: readonly MemoryScope[]; // omitted = every scope
   readonly statuses?: readonly HeadStatus[]; // omitted = ['live']
   readonly kinds?: readonly MemoryKind[];
   readonly pinned?: boolean;
@@ -170,9 +172,13 @@ export interface TrimCandidatePage {
   readonly items: readonly TrimCandidateRow[];
   readonly cursor: string | null;
 }
+export interface ExpiredComponentPage {
+  readonly componentIds: readonly MemoryId[];
+  readonly cursor: string | null;
+}
 export interface MemoryReads {
   get(id: MemoryId): Promise<MemoryRecord | null>;
-  /** Newest first by order key; `nextCursor` is null on the last page. */
+  /** Heads that hold content, newest first by order key; `nextCursor` is null on the last page. */
   heads(filter: HeadFilter, page: PageRequest): Promise<Page<MemoryRecord>>;
   scopeCounts(): Promise<readonly ScopeCount[]>;
   nearestInScope(scope: MemoryScope, query: VectorQuery, k: number): Promise<readonly VectorHit[]>;
@@ -185,6 +191,8 @@ export interface MemoryReads {
   /** Every non-head version, keyset-paged by versionId ascending. Eligibility (#11's
    *  isTrimEligible) is decided by the caller, never filtered here. */
   trimCandidates(page: CursorPage): Promise<TrimCandidatePage>;
+  /** Components with an expired chain, keyset-paged by componentId ascending (retention, #34). */
+  expiredComponents(page: CursorPage): Promise<ExpiredComponentPage>;
 }
 
 // ---- Store.usage ----
