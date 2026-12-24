@@ -1,10 +1,11 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isComplete, readInstallJson } from "../../../src/cli/install/copy-version.ts";
 import { readCurrent, switchCurrent } from "../../../src/cli/install/current-link.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
+import { factaPaths } from "../../../src/home/paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { runStep, snapshot, step, useWorlds, type FakeWorld } from "./context.ts";
 
@@ -64,5 +65,20 @@ describe("the version, launchers and current steps", () => {
     expect((await runStep("current", world.ctx)).state).toBe("change");
     expect((await readdir(layout.versionsDir)).sort()).toEqual(["0.0.2", FACTA_VERSION]);
     expect(existsSync(leftover)).toBe(false);
+  });
+
+  it("current keeps the previous version when the home is reached by another path", async () => {
+    const world = await makeWorld();
+    const { layout } = await installed(world);
+    for (const version of ["0.0.1", "0.0.2"]) {
+      await mkdir(layout.versionDir(version), { recursive: true });
+      await writeFile(join(layout.versionDir(version), ".complete"), "");
+    }
+    await switchCurrent(layout, "0.0.2");
+    const alias = join(world.root, "alias");
+    await symlink(world.userHome, alias, "junction");
+    const ctx = { ...world.ctx, paths: factaPaths({ ...world.ctx.env, FACTA_HOME: join(alias, "fh") }) };
+    expect(await runStep("current", ctx)).toMatchObject({ state: "change", detail: `point current at ${FACTA_VERSION} (now 0.0.2)` });
+    expect((await readdir(layout.versionsDir)).sort()).toEqual(["0.0.2", FACTA_VERSION]);
   });
 });

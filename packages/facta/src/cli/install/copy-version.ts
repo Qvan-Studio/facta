@@ -63,12 +63,24 @@ function isOtherPlatform(path: string, { platform, arch }: Pick<InstallDeps, "pl
 }
 
 /**
- * Skips `node_modules/.bin`, other platforms' binaries, and any link that would not resolve inside
- * the copied package.
+ * A package folder in a needed package's own `node_modules` that Facta does not need. One deeper in
+ * a package's files is that package's content.
  */
-function packageFilter(root: string, deps: InstallDeps): (from: string) => Promise<boolean> {
+function isUnneededPackage(path: string, needed: ReadonlySet<string>): boolean {
+  const scoped = basename(dirname(path)).startsWith("@");
+  const modules = scoped ? dirname(dirname(path)) : dirname(path);
+  if (basename(modules) !== "node_modules" || !needed.has(dirname(modules))) return false;
+  if (!scoped && basename(path).startsWith("@")) return false; // a scope: its packages are checked
+  return !needed.has(path);
+}
+
+/**
+ * Skips `node_modules/.bin`, packages Facta does not need, other platforms' binaries, and any link
+ * that would not resolve inside the copied package.
+ */
+function packageFilter(root: string, needed: ReadonlySet<string>, deps: InstallDeps): (from: string) => Promise<boolean> {
   return async (from) => {
-    if (isOtherPlatform(from, deps)) return false;
+    if (isOtherPlatform(from, deps) || isUnneededPackage(from, needed)) return false;
     if (basename(from) === ".bin" && basename(dirname(from)) === "node_modules") return false;
     if (!(await lstat(from)).isSymbolicLink()) return true;
     const target = await readlink(from);
@@ -85,13 +97,14 @@ export async function writeLauncher(dir: string, { name, content }: Launcher): P
 
 async function fillVersion(dir: string, options: InstallVersionOptions, deps: InstallDeps): Promise<void> {
   const { source, install, launcher } = options;
+  const needed = new Set(source.packages.map((dir) => join(source.baseDir, dir)));
   for (const relative of source.directories) {
     const from = join(source.baseDir, relative);
     await deps.copy(from, join(dir, relative), {
       recursive: true,
       verbatimSymlinks: true,
       mode: constants.COPYFILE_FICLONE, // a clone on APFS and btrfs, a plain copy elsewhere
-      filter: packageFilter(from, deps),
+      filter: packageFilter(from, needed, deps),
     });
   }
   const info: InstallJson = { version: source.version, ...install, sourceKind: source.sourceKind };

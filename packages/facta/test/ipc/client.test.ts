@@ -7,6 +7,7 @@ import {
   DaemonCallError,
   DaemonConnectionClosedError,
   DaemonConnectionError,
+  DaemonHandshakeTimeoutError,
   type DaemonClient,
 } from "../../src/ipc/client.ts";
 import { createFrameDecoder, encodeFrame } from "../../src/ipc/framing.ts";
@@ -120,11 +121,14 @@ describe("connectDaemon", () => {
     expect(client.closed).toBe(true);
   });
 
-  it("gives up with DaemonConnectionError when the server never answers hello", async () => {
+  it("gives up with DaemonHandshakeTimeoutError when the server never answers hello", async () => {
     const daemon = await fake({ silentHello: true });
-    await expect(connectDaemon({ socketPath: daemon.socketPath, token: TOKEN, handshakeTimeoutMs: 50 })).rejects.toBeInstanceOf(
-      DaemonConnectionError,
-    );
+    const error = await connectDaemon({ socketPath: daemon.socketPath, token: TOKEN, handshakeTimeoutMs: 50 }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DaemonHandshakeTimeoutError);
+    expect(error).toBeInstanceOf(DaemonConnectionError);
+    // `isUnreachable` reads the name, so the subclass must keep it.
+    expect((error as Error).name).toBe("DaemonConnectionError");
+    expect((error as Error).message).toBe("The Facta daemon did not complete the handshake within 50 ms");
   });
 
   it("rejects a malformed hello reply with DaemonConnectionError, not a ZodError", async () => {

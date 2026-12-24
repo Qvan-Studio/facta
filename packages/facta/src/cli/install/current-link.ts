@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { readlink, rename, rmdir, symlink, unlink } from "node:fs/promises";
+import { readlink, realpath, rename, rmdir, symlink, unlink } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { isComplete } from "./copy-version.ts";
 import type { InstallLayout } from "./layout.ts";
@@ -33,6 +33,17 @@ const RENAME_WAIT_MS = 100;
 
 const errorCode = (error: unknown): string => (error as NodeJS.ErrnoException).code ?? "";
 
+/** False when either path does not exist. */
+async function isSameDirectory(a: string, b: string): Promise<boolean> {
+  try {
+    const [realA, realB] = await Promise.all([realpath(a), realpath(b)]);
+    return realA === realB;
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return false;
+    throw error;
+  }
+}
+
 /** The version `current` leads to, or null when it is no link into `versions/`. */
 export async function readCurrent(layout: InstallLayout): Promise<string | null> {
   let target: string;
@@ -43,7 +54,9 @@ export async function readCurrent(layout: InstallLayout): Promise<string | null>
     throw error;
   }
   const version = basename(target);
-  return target === layout.versionDir(version) ? version : null;
+  if (target === layout.versionDir(version)) return version;
+  // The same home by another path. The parents are compared: the version may have been deleted.
+  return (await isSameDirectory(dirname(target), layout.versionsDir)) ? version : null;
 }
 
 /** A junction cannot be renamed over another, so the old one goes first: not atomic, for milliseconds. */

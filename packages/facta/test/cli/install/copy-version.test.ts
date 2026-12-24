@@ -60,6 +60,43 @@ describe("installVersion", () => {
     expect(existsSync(join(versionDir, FACTA_DIR, "node_modules"))).toBe(true);
   });
 
+  const NESTED = `${FACTA_DIR}/node_modules`;
+
+  it("leaves what Facta does not need out of a nested copy", async () => {
+    const { options, versionDir } = await fixture({
+      ...factaPkg({ dependencies: { transformers: "1" } }),
+      ...pkg(`${NESTED}/transformers`, { dependencies: { "onnxruntime-web": "1", a: "1" } }),
+      ...pkg(`${NESTED}/onnxruntime-web`, { dependencies: { "only-web": "1" } }),
+      ...pkg(`${NESTED}/only-web`),
+      ...pkg(`${NESTED}/a`),
+      ...pkg(`${NESTED}/a/node_modules/unused`),
+    });
+    await installVersion(options);
+    expect((await readdir(join(versionDir, NESTED))).sort()).toEqual(["a", "transformers"]);
+    expect(existsSync(join(versionDir, NESTED, "a/node_modules/unused"))).toBe(false);
+  });
+
+  it("leaves an unneeded scoped package out and keeps a needed one of the same scope", async () => {
+    const { options, versionDir } = await fixture({
+      ...factaPkg({ dependencies: { "@scope/used": "1" } }),
+      ...pkg(`${NESTED}/@scope/used`),
+      ...pkg(`${NESTED}/@scope/unused`),
+    });
+    await installVersion(options);
+    expect(await readdir(join(versionDir, NESTED, "@scope"))).toEqual(["used"]);
+  });
+
+  it("copies a node_modules folder that a package ships among its own files", async () => {
+    const shipped = `${NESTED}/transformers/dist/node_modules/x/index.js`;
+    const { options, versionDir } = await fixture({
+      ...factaPkg({ dependencies: { transformers: "1" } }),
+      ...pkg(`${NESTED}/transformers`),
+      [shipped]: "// shipped",
+    });
+    await installVersion(options);
+    expect(await readFile(join(versionDir, shipped), "utf8")).toBe("// shipped");
+  });
+
   const ORT = "node_modules/onnxruntime-node";
   const BINDINGS = ["darwin/arm64", "darwin/x64", "linux/x64", "win32/arm64", "win32/x64"];
 

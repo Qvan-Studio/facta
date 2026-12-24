@@ -40,7 +40,10 @@ export interface InitContext {
     ensure(onProgress?: (event: { file: string; receivedBytes: number; totalBytes: number }) => void): Promise<void>;
   };
   readonly daemon: {
-    /** Null when none is listening. Never starts one. Throws `DaemonRefusedError`. */
+    /**
+     * Null when none is listening. Never starts one. A daemon too busy to answer counts as the version
+     * in `daemon.json`; otherwise, and for one that refuses, throws `DaemonRefusedError`.
+     */
     version(): Promise<string | null>;
     shutdown(): Promise<void>;
   };

@@ -16,7 +16,7 @@ export interface Received {
 
 export type Reply = (request: Received, socket: Socket, state: { serverNonce: string }) => void;
 
-export interface FakeOptions { wrongProof?: boolean; mismatch?: boolean; silentHello?: boolean; badHello?: boolean; closeOnHello?: boolean; onMethod?: Reply; token?: string; socketPath?: string; daemonVersion?: string }
+export interface FakeOptions { wrongProof?: boolean; mismatch?: boolean; silentHello?: boolean; badHello?: boolean; closeOnHello?: boolean; onMethod?: Reply; token?: string; socketPath?: string; daemonVersion?: string; helloDelayMs?: number }
 
 /** A scripted daemon: answers hello (optionally with a wrong proof), authenticate, then `onMethod`. */
 export class FakeDaemon {
@@ -56,7 +56,9 @@ export class FakeDaemon {
       for (const line of decoder.push(typeof data === "string" ? Buffer.from(data) : data)) {
         const request = JSON.parse(line) as Received;
         this.received.push(request);
-        this.reply(request, socket, state);
+        const delay = request.method === "hello" ? this.options.helloDelayMs : undefined;
+        if (delay === undefined) this.reply(request, socket, state);
+        else setTimeout(() => this.reply(request, socket, state), delay); // a busy daemon
       }
     });
   }

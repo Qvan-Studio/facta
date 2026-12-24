@@ -211,7 +211,7 @@ describe("the fake claude CLI", () => {
     const { CLAUDE_CONFIG_DIR: _unset, ...rest } = process.env;
     return { ...rest, HOME: scratch, USERPROFILE: scratch, FAKE_CLAUDE_LOG: join(scratch, "claude.log") };
   };
-  /** The same runner `facta init` uses, so the `.cmd` goes through cmd.exe on Windows. */
+  /** Starts `fake-claude.mjs` with Node; only the last test here uses `exec`, the runner `facta init` uses. */
   const claude = (args: string[], extra: NodeJS.ProcessEnv = {}): Promise<Ran> => run(process.execPath, [join(E2E, "fake-bin/fake-claude.mjs"), ...args], { ...env(), ...extra });
   const state = async (dir = scratch): Promise<unknown> => JSON.parse(await readFile(join(dir, ".claude.json"), "utf8"));
 

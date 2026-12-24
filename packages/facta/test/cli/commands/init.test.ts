@@ -5,6 +5,7 @@ import { parse } from "smol-toml";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInit, type InitIo } from "../../../src/cli/commands/init.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
+import { factaPaths } from "../../../src/home/paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { snapshot, useWorlds, type FakeWorld } from "../init-steps/context.ts";
 
@@ -182,6 +183,20 @@ describe("facta init", () => {
     const before = await snapshot(world.root);
     const older = { ...world, ctx: { ...world.ctx, version: "0.0.9" } };
     const run = await init(older);
+    expect(run.code).toBe(1);
+    expect(run.err).toContain(`Facta ${FACTA_VERSION} is installed, which is newer than this package (0.0.9)`);
+    expect(await snapshot(world.root)).toEqual(before);
+  });
+
+  it("refuses an older package when the home is reached by another path", async () => {
+    const world = await makeWorld();
+    await init(world);
+    // A link above the home, as /tmp is on macOS: a home that is itself a link is refused anyway.
+    const alias = join(world.root, "alias");
+    await symlink(world.userHome, alias, "junction");
+    const before = await snapshot(world.root);
+    const paths = factaPaths({ ...world.ctx.env, FACTA_HOME: join(alias, "fh") });
+    const run = await init({ ...world, ctx: { ...world.ctx, paths, version: "0.0.9" } });
     expect(run.code).toBe(1);
     expect(run.err).toContain(`Facta ${FACTA_VERSION} is installed, which is newer than this package (0.0.9)`);
     expect(await snapshot(world.root)).toEqual(before);
