@@ -128,6 +128,7 @@ describe("nothing else uses the reserve", () => {
 
   it("refuses the structure body of an op that did not qualify", async () => {
     const { put } = await fullGroup();
+    expectStatus(await put(a, 1), 429); // the creating device-add
     expectStatus(await put(a, 2), 429); // the group's first key-epoch
     expectStatus(await put(b, 3), 429); // a device-add signed by a device
     expectStatus(await put(b, 4), 429); // an ordinary op
