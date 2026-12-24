@@ -1,5 +1,6 @@
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
+import type { Rotation } from "../../app/recovery-rotate.ts";
 import { loadConfig, relayOrigin } from "../../home/config.ts";
 import { factaPaths, type FactaPaths } from "../../home/paths.ts";
 import type { DaemonControl } from "../exclusive.ts";
@@ -99,10 +100,19 @@ async function rotate(io: RecoveryIo): Promise<number> {
   const { draftRotationAt, rotateAt } = await import("../device-wire.ts");
   const { phrase, confirmPositions } = await draftRotationAt(io.paths);
   if (!(await confirmed(io.prompt, phrase, confirmPositions))) return failed(io, "recovery", new Error(NOTHING_ROTATED));
-  const { notSent } = await rotateAt(io.paths, phrase, { control: io.control, say: io.out });
-  if (notSent !== null) {
-    io.err(`The relay does not know yet: ${notSent}. Keep both phrases until "facta sync" has worked.`);
+  return reported(io, await rotateAt(io.paths, phrase, { control: io.control, say: io.out }));
+}
+
+/** Says the new phrase is in force only once the relay has the rotation. */
+function reported(io: RecoveryIo, { inForce, notSent }: Rotation): number {
+  if (!inForce) {
+    io.err(
+      `The relay does not know yet: ${notSent}. Keep both phrases: the old one counts until "facta sync" has ` +
+        "worked, and the new one from then on.",
+    );
+    return 1;
   }
+  if (notSent !== null) io.err(`The relay does not have all of it yet: ${notSent}. Run "facta sync".`);
   io.out("The new recovery phrase is in force. The old one no longer adds devices.");
   io.out("Anyone who has the old phrase and a copy of the relay's data can still read what was written before now.");
   return notSent === null ? 0 : 1;

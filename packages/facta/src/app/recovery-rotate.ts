@@ -1,10 +1,9 @@
-import type { Clock, RecoverySession } from "../core/ports/index.ts";
+import { TransportError, type Clock, type RecoverySession } from "../core/ports/index.ts";
 import type { Op, Structure } from "../core/op/types.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
 import { epochDatedAhead, keyEpochViews } from "../core/trust/epochs.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
 import { DATED_AHEAD, DeviceCommandError } from "./device-errors.ts";
-import { whyNotSent } from "./device-remove.ts";
 import { applySealed, sealWith } from "./sealed-trust-op.ts";
 import { createSyncService, type SyncService } from "./sync/index.ts";
 import { syncDepsFor, type SyncParts } from "./sync-parts.ts";
@@ -15,14 +14,22 @@ import { buildTrustOp, keyEpochStructure, recoveryWraps, type EpochOpDeps } from
  * `facta recovery rotate` (docs/design.md, "Devices and keys"): new recovery keys, committed with a
  * proof that they belong to this group and a new epoch. The key the group was created with stays
  * the root of the log. The caller holds the daemon lock and has had the new phrase confirmed.
+ *
+ * In two steps, because the relay takes a RecoveryRotate at its header while the wraps are bodies
+ * that follow: every held epoch is wrapped to the new key and is whole on the relay before anything
+ * names that key. So a relay that cuts either step off leaves a phrase that restores.
  */
 
 export interface Rotation {
-  /** Null when the relay has it. Otherwise why not, in words that may be shown. */
+  /** The relay has the RecoveryRotate: the new phrase is the group's and the old one is not. */
+  readonly inForce: boolean;
+  /** Null when the relay has all of it. Otherwise why not, in words that may be shown. */
   readonly notSent: string | null;
 }
 
 export const NOTHING_ROTATED = "Nothing was changed. Your old recovery phrase still works.";
+const NOT_ROTATED = "Nothing was rotated. Your old recovery phrase still works.";
+const NO_ROOM = "the group's storage on the relay is full";
 const NO_GROUP = "This device has no sync group on a relay yet.";
 const NOT_MEMBER = "This device is not in the sync group any more.";
 
@@ -34,20 +41,58 @@ export async function requireMember({ store, crypto }: Pick<SyncParts, "store" |
   if (!trust.trusted.includes(crypto.device().deviceId)) throw new DeviceCommandError(NOT_MEMBER);
 }
 
+/** A clock that puts this run's trust ops ahead of the unsent ops, and builds them with it. */
+async function builder(deps: EpochOpDeps): Promise<(structure: Structure) => Promise<Op>> {
+  const clock: Clock = (await clockBeforeUnsent(deps)) ?? deps.clock;
+  return (structure) => buildTrustOp({ ...deps, clock }, structure);
+}
+
+/** Step 1: every held epoch wrapped to the new key, and nothing that changes which key counts. */
+async function commitWraps(deps: EpochOpDeps, genesisKey: string, session: RecoverySession): Promise<string[]> {
+  const ops = await deps.store.ops.groupOps();
+  const { trust } = reduceGroup(ops, genesisKey);
+  if (epochDatedAhead(keyEpochViews(ops, trust), deps.clock.wallMs())) throw new DeviceCommandError(DATED_AHEAD);
+  const build = await builder(deps);
+  const wraps: Op[] = [];
+  for (const structure of recoveryWraps(deps.crypto, ops, session.publicKeys)) wraps.push(await build(structure));
+  await deps.store.transact((tx) => applyOpsInTx(tx, wraps));
+  return wraps.map((op) => op.opId);
+}
+
+/** Why the relay does not have every part of `opIds`, or null when it does. */
+async function shortOf(
+  deps: Pick<SyncParts, "store"> & { readonly deviceId: string },
+  sync: SyncService,
+  opIds: readonly string[],
+): Promise<string | null> {
+  const { store, deviceId } = deps;
+  let reason = "the relay has not taken it yet";
+  await sync.push().catch((error: unknown) => {
+    if (!(error instanceof TransportError)) throw error;
+    reason = error.kind === "over-quota" ? NO_ROOM : error.message;
+  });
+  const waiting = await store.sync.outbox(deviceId, Math.max(1, await store.sync.outboxCount(deviceId)));
+  const refused = await store.sync.rejected(await store.sync.rejectedCount());
+  const unsent = new Set([...waiting, ...refused].map((entry) => entry.opId));
+  for (const opId of opIds) {
+    // A re-wrap the relay had no room for has left the log (`push`).
+    if ((await store.ops.header(opId)) === null) return NO_ROOM;
+    if (unsent.has(opId)) return reason;
+  }
+  return null;
+}
+
 /**
- * Commits, in this order: the rotation, the removal of the genesis key signed by the new one, the
- * new epoch and a wrap of every older one. The first two are sealed now, with the epoch the peers
- * already hold, so they open them at once. The ids of the ops.
+ * Step 2, in this order: the rotation, the removal of the genesis key signed by the new one, and the
+ * new epoch. The first two are sealed now, with the epoch the peers already hold, so they open them
+ * at once. The ids of the ops.
  */
 async function commitRotation(deps: EpochOpDeps, genesisKey: string, session: RecoverySession): Promise<string[]> {
   const { crypto, store, syncGroupId } = deps;
   const keys = session.publicKeys;
   const ops = await store.ops.groupOps();
-  const clock: Clock = (await clockBeforeUnsent(deps)) ?? deps.clock;
-  const { trust } = reduceGroup(ops, genesisKey);
-  if (epochDatedAhead(keyEpochViews(ops, trust), deps.clock.wallMs())) throw new DeviceCommandError(DATED_AHEAD);
+  const build = await builder(deps);
   const epochId = await crypto.createEpoch();
-  const build = (structure: Structure): Promise<Op> => buildTrustOp({ ...deps, clock }, structure);
 
   const rotate = await build({ type: "recovery-rotate/v1", ...keys });
   // Removes no device: it is what shows a restore which key the group started with.
@@ -57,15 +102,28 @@ async function commitRotation(deps: EpochOpDeps, genesisKey: string, session: Re
     { op: removal, envelope: sealWith(crypto, syncGroupId, removal, (unsigned) => crypto.signHeader(unsigned, session)) },
   ];
   const epoch = await build(keyEpochStructure(deps, [...ops, rotate, removal], epochId));
-  const wraps: Op[] = [];
-  for (const structure of recoveryWraps(crypto, [...ops, rotate, removal, epoch], keys)) wraps.push(await build(structure));
 
   await store.transact((tx) => {
     for (const { op, envelope } of sealed) applySealed(tx, op, envelope);
-    applyOpsInTx(tx, [epoch, ...wraps]);
+    applyOpsInTx(tx, [epoch]);
   });
   await crypto.setCurrentEpoch(epochId);
-  return [rotate, removal, epoch, ...wraps].map((op) => op.opId);
+  return [rotate.opId, removal.opId, epoch.opId];
+}
+
+/** Takes back a rotation the relay had no room for, before it has any of it. */
+async function withdraw(deps: EpochOpDeps, opIds: readonly string[], previous: string): Promise<never> {
+  // The epoch first: cut off in between, the next push takes up the one the log still names.
+  await deps.crypto.setCurrentEpoch(previous);
+  await deps.store.transact((tx) => tx.ops.discardUnpushed(opIds));
+  throw new DeviceCommandError(`${NOT_ROTATED} The relay did not take it: ${NO_ROOM}.`);
+}
+
+/** Whether the relay has the header of `opId`, which is what makes it count there. */
+async function stored({ store, deviceId }: EpochOpDeps, opId: string): Promise<boolean> {
+  const waiting = await store.sync.outbox(deviceId, Math.max(1, await store.sync.outboxCount(deviceId)));
+  const entry = waiting.find((each) => each.opId === opId);
+  return entry === undefined || entry.state === "headers-pushed";
 }
 
 async function pullAll(service: SyncService): Promise<void> {
@@ -84,6 +142,19 @@ export async function rotateRecovery(parts: SyncParts, session: RecoverySession)
   await requireMember(parts); // the pull may have brought this device's removal
   const { store, crypto, clock, log } = parts;
   const deps = { store, crypto, clock, log, ...how };
-  const opIds = await commitRotation(deps, group.recovery.signPublicKey, session);
-  return { notSent: await whyNotSent({ store, deviceId: how.deviceId, sync }, opIds) };
+  const genesisKey = group.recovery.signPublicKey;
+
+  const wraps = await commitWraps(deps, genesisKey, session);
+  const missing = await shortOf(deps, sync, wraps);
+  if (missing !== null) {
+    throw new DeviceCommandError(`${NOT_ROTATED} The relay did not take the keys for the new phrase: ${missing}.`);
+  }
+
+  const previous = crypto.currentEpochId() as string;
+  const opIds = await commitRotation(deps, genesisKey, session);
+  const notSent = await shortOf(deps, sync, opIds);
+  if (notSent === null) return { inForce: true, notSent };
+  const inForce = await stored(deps, opIds[0] as string);
+  if (!inForce && notSent === NO_ROOM) return withdraw(deps, opIds, previous);
+  return { inForce, notSent };
 }

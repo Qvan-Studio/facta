@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { rotateRecovery } from "../../src/app/recovery-rotate.ts";
 import { restoreGroup, type RestoreUi } from "../../src/app/recovery-restore.ts";
 import { draftSyncIdentity } from "../../src/app/sync-identity.ts";
+import type { OpHeader } from "../../src/core/op/header.ts";
 import type { Transport } from "../../src/core/ports/index.ts";
 import { memoryOf, partsOf } from "./command-parts.ts";
 import { CTX, enroll, SCOPE, START, type Replica } from "./sync/replica.ts";
@@ -178,18 +179,36 @@ describe("facta recovery rotate", () => {
     expect(await textsOn(await restore(phrase))).toEqual(["before the rotation"]);
   });
 
-  it("says why the relay does not know yet, when the push fails", async () => {
+  /** A transport that loses the requests `lost` picks. */
+  const losing = (on: Replica, lost: (headers: readonly OpHeader[]) => boolean) => (id: string): Transport => {
+    const real = partsOf(on, world.relay()).connect(id);
+    return { ...real, pushHeaders: async (headers) => (lost(headers) ? Promise.reject(offline()) : real.pushHeaders(headers)) };
+  };
+
+  it("does not rotate when the wraps to the new key cannot be sent", async () => {
+    const { a, b, old } = await group();
+
+    await expect(rotate(a, { connect: losing(a, () => true) })).rejects.toThrow(
+      "Nothing was rotated. Your old recovery phrase still works.",
+    );
+
+    await a.restart().syncOnce();
+    await syncAll(b, a);
+    const rotations = (await b.store.ops.groupOps()).filter((op) => op.structure.type === "recovery-rotate/v1");
+    expect(rotations).toEqual([]);
+    expect(await textsOn(await restore(old))).toEqual(["before the rotation"]);
+  });
+
+  it("says why the relay does not know yet, when the push of the rotation fails", async () => {
     const { a, b } = await group();
-    const connect = (id: string): Transport => {
-      const real = partsOf(a, world.relay()).connect(id);
-      return { ...real, pushHeaders: async () => Promise.reject(offline()) };
-    };
+    const rotationLost = losing(a, (headers) => headers.some((header) => header.trustType === "recovery-rotate"));
 
-    const done = await rotate(a, { connect });
+    const done = await rotate(a, { connect: rotationLost });
 
-    expect(done.notSent).toBe("made up outage");
+    expect([done.inForce, done.notSent]).toEqual([false, "made up outage"]);
     await a.restart().syncOnce();
     await syncAll(b);
+    expect(await textsOn(await restore(done.phrase))).toEqual(["before the rotation"]);
   });
 
   it("is refused on a device that is in no group on a relay, or not in it any more", async () => {

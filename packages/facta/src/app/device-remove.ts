@@ -118,7 +118,7 @@ async function commitRemoval(deps: DeviceRemoveDeps, deviceIds: readonly string[
 }
 
 /** Why the relay does not have `opIds` after a push, or null when it does. */
-export async function whyNotSent(
+async function whyNotSent(
   deps: Pick<DeviceRemoveDeps, "store" | "deviceId" | "sync">,
   opIds: readonly string[],
 ): Promise<string | null> {
