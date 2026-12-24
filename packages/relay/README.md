@@ -35,6 +35,19 @@ Without `FACTA_RELAY_CREATE_TOKEN`, anyone who can reach the relay can create a 
 `--max-groups`. With it, `POST /v1/groups` needs the header `facta-create-token`. It is read from
 the environment only, so it does not land in shell history or `ps`.
 
+## Limits
+
+A group holds at most `--max-group-bytes` and 5,000 trust headers; both answer 429
+`quota-exceeded`. `device-remove` and `recovery-rotate` may go 64 KiB and 100 headers over, so a
+full group can still revoke a device. Deleting content frees bytes; nothing frees trust headers.
+
+An upload over its size cap gets 413 as soon as the relay sees it is too large. The relay then
+reads and discards up to 8 MiB more, for at most 2 seconds, so the answer is not lost to a
+connection reset; a client that sends more than that may see the reset instead.
+
+A request whose headers take over 10 seconds, or whole over 60, gets 408 and its socket is
+dropped. The relay checks every 30 seconds, so either can take that much longer.
+
 ## Put it behind TLS
 
 The relay speaks plain HTTP. To reach it from another machine, run a reverse proxy that terminates

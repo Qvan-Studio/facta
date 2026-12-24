@@ -599,8 +599,17 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   takes a query string.
 - **Group creation is trust on first use.** The genesis and the first `DeviceAdd` are signed by
   the recovery key, and the request by the device that op adds.
-- **Trust.** The list is recomputed with `replayTrust` from the genesis recovery key after every
-  accepted trust header. A trust header the replay ignores is refused, not stored.
+- **Trust.** The list always equals `replayTrust` from the genesis recovery key over the stored
+  trust headers: a header that sorts after all of them is applied as one step, a late one replays
+  everything. A trust header the replay ignores is refused, not stored.
+- **Who may write under a device id.** A header's `signerKey` may differ from its `deviceId` only
+  when the signer is the current recovery key, or the header is a `device-add` whose `subjectKey`
+  is its own `deviceId` and that id is new to the group: not trusted and with no stored header
+  (device reset). Otherwise one trusted device could push a far-future `hlc` under another's id
+  and block it for good.
+- **Limits that leave room to revoke.** A group holds at most 5,000 trust headers and its storage
+  quota. `device-remove` and `recovery-rotate` alone may go over, by a fixed reserve (100 headers,
+  64 KiB), so a full group can still revoke. A trusted device can use the reserve up too.
 - **Order per device.** A new header's `hlc` must be greater than the newest stored `hlc` of its
   `deviceId`, so a frontier pull never misses a header behind the frontier. A batch is all or
   nothing.
