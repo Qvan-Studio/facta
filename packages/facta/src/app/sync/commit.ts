@@ -5,7 +5,7 @@ import { applyOpsInTx } from "../apply-ops.ts";
 import { CAUGHT_UP_GROUP, LOST_STRUCTURE_RETRY_MS } from "../retention.ts";
 import type { Outcome, SyncDeps } from "./types.ts";
 
-/* The one place a pull writes: one transaction, then the clock and the embed queue. */
+/* The one place a pull or a snapshot writes: one transaction, then the clock and the embed queue. */
 
 const RETRY_BASE_MS = 30_000;
 const RETRY_MAX_MS = 3_600_000;
@@ -66,16 +66,22 @@ function writeOutcome(tx: StoreTx, commit: Commit, outcome: Outcome, { nowMs, ex
     // Never push back what came from the relay, even under this device's own id.
     tx.sync.setPushState([opId], "complete");
     tx.sync.removePending(opId);
-    // No content ciphertext means the relay said `gone`: the op applied without it.
-    if (outcome.envelope.contentCiphertext === null && isMemoryOp(outcome.op) && !explained.has(opId)) {
-      tx.sync.recordContentGone(opId, deviceId, nowMs);
-    }
   } else if (outcome.kind === "hold") {
     tx.sync.putPending(heldEntry(outcome, commit.previous.get(opId), nowMs));
   } else if (outcome.kind === "reject") {
     tx.sync.recordRejected({ opId, deviceId, why: outcome.why, at: nowMs });
     if (commit.releasing === true) tx.sync.removePending(opId);
   }
+}
+
+/** Content the relay says is gone is recorded until the log explains why it went. */
+function recordGone(tx: StoreTx, outcome: Outcome, { nowMs, explained }: Written): void {
+  if ((outcome.kind !== "apply" && outcome.kind !== "hold") || outcome.gone !== true) return;
+  const { opId, deviceId } = outcome.header;
+  // Anyone can put a header of an unknown signer on the relay, and only a memory op is explained.
+  if (outcome.kind === "hold" && outcome.reason.kind === "unknown-signer") return;
+  if (outcome.op !== null && !isMemoryOp(outcome.op)) return;
+  if (!explained.has(opId)) tx.sync.recordContentGone(opId, deviceId, nowMs);
 }
 
 function report(deps: SyncDeps, commit: Commit): void {
@@ -95,12 +101,14 @@ export async function commitOutcomes(deps: SyncDeps, commit: Commit): Promise<vo
   await deps.store.transact((tx) => {
     const { states } = applyOpsInTx(tx, ops);
     const written = { nowMs, explained: new Set<string>(states.flatMap((state) => state.contentToDrop)) };
-    for (const outcome of commit.outcomes) writeOutcome(tx, commit, outcome, written);
-    if (commit.frontier !== undefined) {
-      tx.sync.setPullFrontier(commit.frontier);
-      // Until the last page is in, a later one may undo what these say (app/sync/pull.ts).
-      tx.sync.setValue(CAUGHT_UP_GROUP, "");
+    for (const outcome of commit.outcomes) {
+      writeOutcome(tx, commit, outcome, written);
+      recordGone(tx, outcome, written);
     }
+    if (commit.frontier !== undefined) tx.sync.setPullFrontier(commit.frontier);
+    // Until a pull reaches its last page, a later op may undo what these say (app/sync/pull.ts).
+    // That holds for a page and for what a snapshot brings.
+    tx.sync.setValue(CAUGHT_UP_GROUP, "");
   });
   report(deps, commit);
   // Only applied ops are observed: a held one must not drag the clock forward.

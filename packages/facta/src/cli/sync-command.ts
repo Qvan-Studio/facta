@@ -6,7 +6,7 @@ import { openDaemon } from "./daemon-probe.ts";
 import { printable } from "./printable.ts";
 
 /*
- * `facta push`, `facta pull [--dry-run]` and `facta sync`: one cycle each, run by the daemon. They
+ * `facta push`, `facta pull [--dry-run]` and `facta sync [--resync]`: one cycle each, run by the daemon. They
  * never open the database: a second writer would race the daemon's loop. Exit 0 done, 1 failed or
  * a conflict, 2 usage.
  */
@@ -19,7 +19,7 @@ export interface SyncCommandIo {
   readonly relayConfigured: () => Promise<boolean>;
   /** Null when no daemon is listening. */
   readonly connect: () => Promise<{
-    call(method: MethodName, params: { dryRun?: boolean }): Promise<unknown>;
+    call(method: MethodName, params: { dryRun?: boolean; resync?: boolean }): Promise<unknown>;
     close(): void;
   } | null>;
   readonly out: (text: string) => void;
@@ -32,10 +32,19 @@ const NO_RELAY = "no relay configured; run facta init --relay <url>";
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-function parseDryRun(command: SyncCommand, args: readonly string[]): boolean {
-  const options = command === "pull" ? ({ "dry-run": { type: "boolean" } } as const) : {};
+interface Flags {
+  readonly dryRun: boolean;
+  readonly resync: boolean;
+}
+
+/** The one flag each command takes. */
+const FLAG_OF: Readonly<Record<SyncCommand, string | null>> = { push: null, pull: "dry-run", sync: "resync" };
+
+function parseFlags(command: SyncCommand, args: readonly string[]): Flags {
+  const flag = FLAG_OF[command];
+  const options = flag === null ? {} : { [flag]: { type: "boolean" as const } };
   const { values } = parseArgs({ args: [...args], options, allowPositionals: false, strict: true });
-  return (values as { "dry-run"?: boolean })["dry-run"] === true;
+  return { dryRun: values["dry-run"] === true, resync: values["resync"] === true };
 }
 
 function printPreview({ preview = [], previewOmitted = 0, pulled, held, rejected }: SyncPreview, out: SyncCommandIo["out"]): void {
@@ -47,13 +56,14 @@ function printPreview({ preview = [], previewOmitted = 0, pulled, held, rejected
   out(`would pull ${pulled}, held ${held}, rejected ${rejected} (nothing was applied)`);
 }
 
-async function ask(command: SyncCommand, dryRun: boolean, io: SyncCommandIo): Promise<number> {
+async function ask(command: SyncCommand, { dryRun, resync }: Flags, io: SyncCommandIo): Promise<number> {
   const fail = (message: string): number => (io.err(`facta ${command}: ${message}`), 1);
   if (!(await io.relayConfigured())) return fail(NO_RELAY);
   const daemon = await io.connect();
   if (daemon === null) return fail(NOT_RUNNING);
   try {
-    const reply = (await daemon.call(METHOD_OF[command], dryRun ? { dryRun } : {})) as SyncPreview;
+    const params = { ...(dryRun ? { dryRun } : {}), ...(resync ? { resync } : {}) };
+    const reply = (await daemon.call(METHOD_OF[command], params)) as SyncPreview;
     if (dryRun) {
       printPreview(reply, io.out);
       return 0;
@@ -67,15 +77,15 @@ async function ask(command: SyncCommand, dryRun: boolean, io: SyncCommandIo): Pr
 }
 
 export async function runSyncCommand(command: SyncCommand, args: readonly string[], io: SyncCommandIo): Promise<number> {
-  let dryRun: boolean;
+  let flags: Flags;
   try {
-    dryRun = parseDryRun(command, args);
+    flags = parseFlags(command, args);
   } catch (error) {
     io.err(`facta ${command}: ${messageOf(error)}`);
     return 2;
   }
   try {
-    return await ask(command, dryRun, io);
+    return await ask(command, flags, io);
   } catch (error) {
     io.err(`facta ${command}: ${messageOf(error)}`);
     return 1;

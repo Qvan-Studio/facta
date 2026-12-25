@@ -3,6 +3,7 @@ import type { Op } from "../../core/op/types.ts";
 import type {
   ContentGoneEntry,
   Envelope,
+  IgnoredAfterResync,
   MemoryRecord,
   PendingEntry,
   PushState,
@@ -20,7 +21,10 @@ import type { ChainState } from "../../core/reduce/index.ts";
 
 export interface StoredOp {
   readonly op: Op;
+  /** Without content, whether it was dropped or never had. */
   readonly contentDropped: boolean;
+  /** `dropBody` ran: the content never comes back. */
+  readonly dropped?: boolean;
 }
 export interface ChainRow {
   readonly componentId: MemoryId;
@@ -51,6 +55,7 @@ export interface SyncTables {
   /** keyed by the deleted op, in the order queued */
   readonly relayDeletes: Map<OpId, { readonly reasonOpId: OpId; readonly sent: boolean }>;
   readonly contentGone: Map<OpId, ContentGoneEntry>;
+  readonly ignored: Map<OpId, IgnoredAfterResync>;
 }
 
 export interface Tables {
@@ -84,6 +89,7 @@ export function emptyTables(): Tables {
       values: new Map(),
       relayDeletes: new Map(),
       contentGone: new Map(),
+      ignored: new Map(),
     },
   };
 }
@@ -105,6 +111,7 @@ export function copyTables(from: Tables): Tables {
       values: new Map(from.sync.values),
       relayDeletes: new Map(from.sync.relayDeletes),
       contentGone: new Map(from.sync.contentGone),
+      ignored: new Map(from.sync.ignored),
     },
   };
 }

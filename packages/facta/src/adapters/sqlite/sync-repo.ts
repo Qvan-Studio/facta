@@ -13,6 +13,7 @@ import type {
 } from "../../core/ports/index.ts";
 import type { SqliteDriver } from "./driver.ts";
 import { O_COLUMNS, rowToOp, type OpRow } from "./rows.ts";
+import { createSnapshotReads, createSnapshotWrites } from "./snapshot-repo.ts";
 
 /* The sync sub-port over the `sync_*` tables. Headers are stored as JSON, ciphertexts as BLOBs. */
 
@@ -146,6 +147,7 @@ const valueOf = (db: SqliteDriver, key: string) => db.prepare(VALUE).get<{ value
 
 export function createSyncReads(db: SqliteDriver): SyncStateReads {
   return {
+    ...createSnapshotReads(db),
     envelope: async (opId) => {
       const row = db.prepare("SELECT header, structure, content FROM sync_envelope WHERE op_id = ?").get<EnvelopeRow>(opId);
       return row === undefined ? undefined : (toEnvelope(row) ?? undefined);
@@ -208,6 +210,7 @@ export function createSyncWrites(db: SqliteDriver, now: () => number): SyncState
   return {
     pending: () => pendingOf(db),
     getValue: (key) => valueOf(db, key),
+    ...createSnapshotWrites(db),
     saveEnvelope: (opId, { header, structureCiphertext, contentCiphertext }) => {
       db.prepare(SAVE_ENVELOPE).run(opId, JSON.stringify(header), structureCiphertext, opId, contentCiphertext);
     },

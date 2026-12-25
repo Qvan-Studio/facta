@@ -1,6 +1,6 @@
 import { fromHex, toHex, utf8 } from "@qvan-studio/facta-protocol";
 import { CryptoError, type OpenInput, type SealInput } from "../../core/ports/crypto.ts";
-import { BLOCK_BYTES, pad, unpad } from "./padding.ts";
+import { BLOCK_BYTES, MAX_HEADS_PLAINTEXT_BYTES, pad, unpad } from "./padding.ts";
 import { aeadDecrypt, aeadEncrypt, NONCE_BYTES, randomBytes, TAG_BYTES, wipe } from "./primitives.ts";
 
 /*
@@ -29,11 +29,17 @@ function uuidFromBytes(bytes: Uint8Array): string {
 }
 
 export function sealPart(input: SealInput, epochId: string, key: Uint8Array): Uint8Array {
-  const padded = pad(input.plaintext);
+  const padded = pad(input.plaintext, input.part === "snapshot-heads" ? MAX_HEADS_PLAINTEXT_BYTES : undefined);
   const nonce = randomBytes(NONCE_BYTES);
   const box = aeadEncrypt(key, nonce, aadFor(input.opId, input.part), padded);
   wipe(padded);
-  return Uint8Array.from([SEALED, ...uuidToBytes(epochId), ...nonce, ...box]);
+  // Set, not spread: a heads section runs to megabytes.
+  const blob = new Uint8Array(HEADER_BYTES + box.length);
+  blob[0] = SEALED;
+  blob.set(uuidToBytes(epochId), 1);
+  blob.set(nonce, 1 + EPOCH_ID_BYTES);
+  blob.set(box, HEADER_BYTES);
+  return blob;
 }
 
 export function sealClearPart(plaintext: Uint8Array): Uint8Array {

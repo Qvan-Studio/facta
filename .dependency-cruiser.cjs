@@ -62,8 +62,16 @@ module.exports = {
       name: "app-imports-only-core", // rule 2
       severity: "error",
       comment: "Application services call core and ports (and zod); never adapters, daemon or CLI.",
-      from: { path: "^packages/facta/src/app/" },
+      from: { path: "^packages/facta/src/app/(?!snapshot/)" },
       to: { pathNot: ["^packages/facta/src/(core|app)/", ...ALLOWED_NPM_IN_CORE_AND_APP] },
+    },
+    {
+      name: "app-snapshot-imports", // #35
+      severity: "error",
+      comment:
+        "app/snapshot is rule 2 plus the protocol package: it builds and checks the snapshot wire format and its Merkle tree.",
+      from: { path: "^packages/facta/src/app/snapshot/" },
+      to: { pathNot: ["^packages/facta/src/(core|app)/", "^packages/protocol/src/", ...ALLOWED_NPM_IN_CORE_AND_APP] },
     },
     {
       name: "adapters-only-from-composition-roots", // rule 3

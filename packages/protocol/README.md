@@ -8,7 +8,7 @@ Everything in `src/` is pure.
 
 | Entry | Contents |
 |---|---|
-| `@qvan-studio/facta-protocol` | `OpHeader` and `OpHeaderSchema`, `canonicalize` (RFC 8785), `headerSigningInput`, `requestSigningInput` and the auth headers, strict Ed25519 `verify*` functions, `replayTrust` (with `replayAccess` and `applyTrustStep`, the relay's incremental form), a zod schema for every relay wire message, `WIRE_PROTOCOL_VERSION` |
+| `@qvan-studio/facta-protocol` | `OpHeader` and `OpHeaderSchema`, `canonicalize` (RFC 8785), `headerSigningInput`, `requestSigningInput` and the auth headers, strict Ed25519 `verify*` functions, `replayTrust` (with `replayAccess` and `applyTrustStep`, the relay's incremental form), a zod schema for every relay wire message, the snapshot format (`SnapshotBlobSchema`, `manifestSigningBytes`, `merkleRoot`), `WIRE_PROTOCOL_VERSION` |
 | `@qvan-studio/facta-protocol/testing` | `loadGolden(name)`, `goldenSeed(name)`: the frozen golden vectors, for test suites |
 
 Signing is not here. The client signs through its Crypto port; the relay never signs.
@@ -32,6 +32,20 @@ Signed bytes: a header is signed over `utf8(JCS(header without signature))`; a r
 `utf8(JCS({ method, path, bodySha256, timestamp, nonce }))`. Ed25519 verification is strict RFC 8032
 (`zip215: false`). That is a wire decision: changing it splits verifiers.
 
+## Snapshots
+
+`src/snapshot.ts` and `src/merkle.ts`. A blob is UTF-8 JSON:
+`{ manifest, signature, headers, structures, heads }`, with `headers` sorted by order key,
+`structures` the sealed structure part of each (base64url, same index) and `heads` a sealed section
+whose plaintext is `{ "v": 1, "heads": [{ "opId", "contentHash" }] }` sorted by `opId`
+(`Crypto.seal` with the snapshot id as `opId` and part name `snapshot-heads`; its plaintext may be
+far larger than an op part's, bounded by the snapshot's own size).
+
+The producer signs `utf8("facta/snapshot/v1") || 0x00 || utf8(JCS(manifest))`. The manifest carries
+`merkleRoot` over the headers: leaf `SHA-256(0x00 || utf8(JCS(header with signature)))`, node
+`SHA-256(0x01 || left || right)`, the odd last node of a level promoted unchanged, an empty list
+refused. `MAX_SNAPSHOT_BYTES` is 64 MiB. `decodeSnapshot` checks shape only, never trust.
+
 ## Golden vectors (frozen)
 
 `test/golden/*.json` are generated once by `scripts/gen-golden.ts` from fixed, obviously fake,
@@ -47,5 +61,6 @@ bun run --cwd packages/protocol golden:generate            # refuses to overwrit
 bun run --cwd packages/protocol golden:generate -- --force # deliberate regeneration (see the rule above)
 ```
 
-The generator uses this package's own `canonicalize`. The RFC 8785 expected values and the
-`trust.json` results are written by hand in the scripts, not produced by the code under test.
+The generator uses this package's own `canonicalize`. The RFC 8785 expected values, the
+`trust.json` results, the Merkle roots (spelled-out trees over `node:crypto`) and the snapshot
+manifest's signing bytes are written by hand in the scripts, not produced by the code under test.

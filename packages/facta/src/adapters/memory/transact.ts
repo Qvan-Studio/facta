@@ -31,6 +31,7 @@ function guardTx(tx: StoreTx, isOpen: () => boolean): StoreTx {
       component: guard(tx.ops.component),
       forComponent: guard(tx.ops.forComponent),
       dropBody: guard(tx.ops.dropBody),
+      restoreBody: guard(tx.ops.restoreBody),
     },
     memories: { replaceComponent: guard(tx.memories.replaceComponent) },
     sync: {
@@ -48,6 +49,7 @@ function guardTx(tx: StoreTx, isOpen: () => boolean): StoreTx {
       markRelayDeleted: guard(tx.sync.markRelayDeleted),
       recordContentGone: guard(tx.sync.recordContentGone),
       clearContentGone: guard(tx.sync.clearContentGone),
+      recordIgnoredAfterResync: guard(tx.sync.recordIgnoredAfterResync),
     },
   };
 }

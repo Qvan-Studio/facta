@@ -37,7 +37,7 @@ function setup({ auto = true, intervalSeconds = 30, random = 0.5 } = {}): Setup 
       registerGroup: () => Promise.resolve("already-registered" as const),
       push: () => call("push"),
       pull: (opts) => call(opts?.dryRun === true ? "preview" : "pull"),
-      syncOnce: () => call("sync"),
+      syncOnce: (opts) => call(opts?.resync === true ? "resync" : "sync"),
     }),
     config: () => ({ auto: stub.auto, intervalSeconds }),
     refresh: async () => void (stub.auto = stub.fileAuto ?? stub.auto),
@@ -58,6 +58,14 @@ describe("sync loop", () => {
   afterEach(async () => {
     await Promise.all(loops.splice(0).map((loop) => loop.stop()));
     vi.useRealTimers();
+  });
+
+  it("asks the service for a resync when told to run one", async () => {
+    const { loop, calls } = setup();
+    await loop.runNow("resync");
+    await loop.runNow("sync");
+    expect(calls).toEqual(["resync", "sync"]);
+    expect(loop.state()).toMatchObject({ state: "idle", lastPushAt: expect.any(String), lastPullAt: expect.any(String) });
   });
 
   it("runs 5 s after start, then every interval", async () => {

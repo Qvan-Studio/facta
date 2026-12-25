@@ -29,6 +29,7 @@ async function appliedAmong(deps: SyncDeps, run: Run, ids: readonly string[]): P
 export async function classify(deps: SyncDeps, run: Run, opened: Opened): Promise<Outcome> {
   if (opened.kind !== "opened") return opened;
   const { header, op, envelope } = opened;
+  const gone = opened.gone === true ? { gone: true as const } : {};
   const applied = await appliedAmong(deps, run, opDependencies(op));
   const incoming = classifyIncoming({
     op,
@@ -36,8 +37,8 @@ export async function classify(deps: SyncDeps, run: Run, opened: Opened): Promis
     isApplied: (id) => applied.has(id),
     isKnownSigner: (key) => run.admission.isKnown(key),
   });
-  if (incoming.kind === "hold") return { kind: "hold", header, reason: incoming.reason, op, envelope };
+  if (incoming.kind === "hold") return { kind: "hold", header, reason: incoming.reason, op, envelope, ...gone };
   run.admission.accept(op);
   if (isMemoryOp(op)) run.created.add(op.opId);
-  return { kind: "apply", header, op, envelope };
+  return { kind: "apply", header, op, envelope, ...gone };
 }

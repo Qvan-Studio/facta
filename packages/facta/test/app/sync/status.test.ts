@@ -158,7 +158,7 @@ describe("readSyncStatus", () => {
     });
     const status = await readSyncStatus(depsFor(b));
     expect([status.held.length, status.rejected.length]).toEqual([500, 500]);
-    expect(status.totals).toEqual({ held: 510, rejected: 510, forks: 0, droppedVersions: 0 });
+    expect(status.totals).toEqual({ held: 510, rejected: 510, forks: 0, droppedVersions: 0, ignoredAfterResync: 0 });
   });
 
   it("gives two converged replicas the same heads, and a pin changes the digest", async () => {

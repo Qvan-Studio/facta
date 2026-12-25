@@ -95,6 +95,7 @@ const EXAMPLES: Record<MethodName, { params: unknown; result: unknown }> = {
   "sync.run": { params: {}, result: { pushed: 3, pulled: 12, held: 1, rejected: 0, conflicts: 0 } },
   "sync.register": { params: {}, result: { result: "registered" } },
   "sync.forksSeen": { params: { ids: ["0194f7c2-0000-7000-8000-00000000000a"] }, result: { ok: true } },
+  "sync.ignoredSeen": { params: { ids: ["0194f7c2-0000-7000-8000-00000000000a"] }, result: { ok: true } },
   "sync.status": {
     params: {},
     result: {
@@ -114,8 +115,10 @@ const EXAMPLES: Record<MethodName, { params: unknown; result: unknown }> = {
         forks: [],
         droppedVersions: [],
         indexingBacklog: 0,
-        totals: { held: 0, rejected: 0, forks: 0, droppedVersions: 0 },
         retention: { lastPruneAt: null, pruneWaitsForPull: false, queuedRelayDeletes: 0, contentGone: [], lostStructures: [], totals: { contentGone: 0, lostStructures: 0 } },
+        ignoredAfterResync: [],
+        snapshot: { lastSeenId: null, lastProducedAt: null, lastBootstrapAt: null, lastRejection: null, lastRejectedAt: null, lastProduceError: null },
+        totals: { held: 0, rejected: 0, forks: 0, droppedVersions: 0, ignoredAfterResync: 0 },
       },
       heads: { count: 0, digest: "0".repeat(64) },
     },

@@ -13,7 +13,7 @@ import { SyncUnavailableError } from "./sync-errors.ts";
 const START_DELAY_MS = 5_000;
 const WRITE_DEBOUNCE_MS = 2_000;
 
-export type RunKind = "push" | "pull" | "sync";
+export type RunKind = "push" | "pull" | "sync" | "resync";
 
 export interface CycleResult {
   readonly pushed: number;
@@ -63,7 +63,7 @@ async function runKind(service: ReturnType<SyncLoopDeps["service"]>, kind: RunKi
     const { applied, released, rejected } = await service.pull();
     return { pushed: 0, conflicts: 0, pulled: applied + released, rejected };
   }
-  const { pushed, conflicts, applied, released, rejected } = await service.syncOnce();
+  const { pushed, conflicts, applied, released, rejected } = await service.syncOnce({ resync: kind === "resync" });
   return { pushed, conflicts, pulled: applied + released, rejected };
 }
 

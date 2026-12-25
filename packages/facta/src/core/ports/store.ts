@@ -42,6 +42,9 @@ export interface StoreTx {
      *  included. Idempotent; unknown opId is a no-op.
      *  Structure and op metadata are kept forever. */
     dropBody(opId: OpId): void;
+    /** Store the content part of an op that was appended without one (a snapshot's non-head,
+     *  #35). False, and nothing written, when the op is unknown, has content, or `dropBody` ran. */
+    restoreBody(op: Op): boolean;
   };
   readonly memories: {
     /** Replace every materialized row of the component with `state`. */
@@ -61,6 +64,7 @@ export interface OpLogHeader {
   readonly type: OpType;
   readonly refs: readonly MemoryId[]; // #7's opRefs(op)
   readonly contentDropped: boolean; // dropBody ran, or a memory op was stored with content null
+  readonly bodyDropped: boolean; // dropBody ran: the content went on purpose and never comes back
 }
 export interface OpPage {
   readonly ops: readonly Op[];
@@ -186,6 +190,9 @@ export interface MemoryReads {
   nearest(query: VectorQuery, scopes: readonly MemoryScope[], k: number): Promise<readonly VectorHit[]>;
   contextCandidates(scopes: readonly MemoryScope[], limit: number): Promise<readonly MemoryRecord[]>;
   chain(id: MemoryId): Promise<readonly MemoryRecord[]>;
+  /** Ids of the live heads without content whose op never had it: not one `dropBody` ran on.
+   *  Ascending (#35). */
+  unfetchedHeads(): Promise<readonly MemoryId[]>;
   /** Every chain (live or expired head), keyset-paged by chainId ascending (prune, #14). */
   pruneCandidates(page: CursorPage): Promise<PruneCandidatePage>;
   /** Every non-head version, keyset-paged by versionId ascending. Eligibility (#11's

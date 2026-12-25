@@ -5,6 +5,7 @@ import {
   LatestSnapshotsResponseSchema,
   MAX_DELETE_OP_IDS,
   PushHeadersResponseSchema,
+  SnapshotManifestSchema,
 } from "@qvan-studio/facta-protocol";
 import { TransportError, type BodyPart, type Transport } from "../../core/ports/index.ts";
 import { relayError, type Reply } from "./errors.ts";
@@ -21,9 +22,16 @@ export interface HttpTransportOptions {
   readonly nonce: () => string; // 16 random bytes, base64url
   readonly fetch?: typeof fetch;
   readonly timeoutMs?: number;
+  /** Shorter in tests, like the next one. */
+  readonly uploadTimeoutMs?: number;
+  readonly downloadTimeoutMs?: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+/** The relay gives a whole request 60 seconds to arrive, so a longer upload cannot succeed. */
+const UPLOAD_TIMEOUT_MS = 60_000;
+/** A snapshot is up to 64 MiB. */
+const DOWNLOAD_TIMEOUT_MS = 300_000;
 const MAX_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_SNAPSHOT_BYTES = 128 * 1024 * 1024;
@@ -107,7 +115,12 @@ function headerOps(client: Client, base: string): Ops {
   };
 }
 
-function blobOps(client: Client, base: string): Omit<Transport, keyof Ops> {
+interface SnapshotLimits {
+  readonly uploadMs: number;
+  readonly downloadMs: number;
+}
+
+function blobOps(client: Client, base: string, limits: SnapshotLimits): Omit<Transport, keyof Ops> {
   const bodyPath = (opId: string, part: BodyPart): string => `${base}/bodies/${encodeURIComponent(opId)}/${part}`;
   const snapshotPath = (id: string): string => `${base}/snapshots/${encodeURIComponent(id)}`;
   return {
@@ -119,13 +132,20 @@ function blobOps(client: Client, base: string): Omit<Transport, keyof Ops> {
       if (reply.status === 410) return { kind: "gone" };
       throw client.fail(reply);
     },
-    putSnapshot: (id, bytes) => client.ok({ method: "PUT", path: snapshotPath(id), body: bytes }),
+    putSnapshot: (id, bytes) =>
+      client.ok({ method: "PUT", path: snapshotPath(id), body: bytes, timeoutMs: limits.uploadMs }),
     async latestSnapshots() {
       const path = `${base}/snapshots/latest`;
-      return (await client.json(LatestSnapshotsResponseSchema, { method: "GET", path })).snapshots;
+      const { snapshots } = await client.json(LatestSnapshotsResponseSchema, { method: "GET", path });
+      // One entry that is not a manifest must not hide the other.
+      return snapshots.flatMap((listing) => {
+        const manifest = SnapshotManifestSchema.safeParse(listing.manifest);
+        return manifest.success ? [{ ...listing, manifest: manifest.data }] : [];
+      });
     },
     async getSnapshot(id) {
-      const reply = await client.send({ method: "GET", path: snapshotPath(id), maxBytes: MAX_SNAPSHOT_BYTES });
+      const input = { method: "GET", path: snapshotPath(id), timeoutMs: limits.downloadMs } as const;
+      const reply = await client.send({ ...input, maxBytes: MAX_SNAPSHOT_BYTES });
       if (reply.status !== 200) throw client.fail(reply);
       return reply.bytes;
     },
@@ -140,5 +160,9 @@ export function createHttpTransport(options: HttpTransportOptions): Transport {
     timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
   });
   const base = `/v1/groups/${encodeURIComponent(options.syncGroupId)}`;
-  return { ...headerOps(client, base), ...blobOps(client, base) };
+  const limits = {
+    uploadMs: options.uploadTimeoutMs ?? UPLOAD_TIMEOUT_MS,
+    downloadMs: options.downloadTimeoutMs ?? DOWNLOAD_TIMEOUT_MS,
+  };
+  return { ...headerOps(client, base), ...blobOps(client, base, limits) };
 }

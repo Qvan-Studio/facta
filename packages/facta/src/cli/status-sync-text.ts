@@ -95,12 +95,53 @@ function retentionRows({ retention }: SyncStatus, row: Row, time: TimeText): str
   ];
 }
 
+function resyncRows({ ignoredAfterResync, snapshot, totals }: SyncStatus, row: Row, time: TimeText): string[] {
+  const ignored = ignoredAfterResync.map(({ type, excerpt, forgottenBy, at, seen }) => {
+    const what = `${type}  "${excerpt}": its chain was forgotten by ${forgottenBy} on ${time(at)}`;
+    return `  ${printable(what)}${seen ? "" : " (new)"}`;
+  });
+  const listed = totals.ignoredAfterResync === 0 ? [] : [`ignored after resync ${totals.ignoredAfterResync}`];
+  return [...listed, ...ignored, ...andMore(totals.ignoredAfterResync, ignoredAfterResync.length), ...snapshotRows(snapshot, row, time)];
+}
+
+/** Why a snapshot this device was due to make is not on the relay, for the codes worth a sentence. */
+const UPLOAD_PROBLEMS: Readonly<Record<string, string>> = {
+  "upload-too-slow": "the snapshot is too large for this connection (the relay allows 60 seconds); tried again tomorrow",
+  "upload-given-up": "the snapshot is too large for this connection; given up after 5 tries, facta sync --resync tries again",
+  "payload-too-large": "the relay takes no snapshot this large",
+  "over-quota": "the group's space on the relay is full",
+};
+
+function produceWarning(why: string): string {
+  const known = Object.hasOwn(UPLOAD_PROBLEMS, why) ? UPLOAD_PROBLEMS[why] : undefined;
+  return known === undefined
+    ? `this device could not make a snapshot (${printable(why)}); sync is not affected`
+    : `this device could not upload a snapshot: ${known}; sync is not affected`;
+}
+
+function snapshotRows(snapshot: SyncStatus["snapshot"], row: Row, time: TimeText): string[] {
+  const { lastSeenId, lastProducedAt, lastBootstrapAt, lastRejection, lastRejectedAt, lastProduceError } = snapshot;
+  const at = (value: string | null): string => (value === null ? "never" : time(value));
+  const known = lastSeenId !== null || lastProducedAt !== null || lastBootstrapAt !== null;
+  const seen = lastSeenId === null ? "none seen" : `seen ${short(lastSeenId)}`;
+  return [
+    ...(known ? [row("snapshot", `${seen}; produced ${at(lastProducedAt)}; applied ${at(lastBootstrapAt)}`)] : []),
+    ...(lastRejection === null
+      ? []
+      : [row("warning", `the last snapshot was not applied on ${at(lastRejectedAt)} (${printable(lastRejection)}); synced from the op log instead`)]),
+    ...(lastProduceError === null
+      ? []
+      : [row("warning", produceWarning(lastProduceError))]),
+  ];
+}
+
 export function syncRows({ sync, syncProblem }: StatusReport, row: Row, time: TimeText): string[] {
   if (sync === undefined) {
     return [row("sync", syncProblem === undefined ? "n/a" : `unavailable: ${printable(syncProblem)}`)];
   }
-  const waiting = sync.held.length + sync.rejected.length + sync.forks.length + sync.droppedVersions.length;
-  const lists = [...heldRows(sync, row, time), ...historyRows(sync, row, time)];
+  const waiting =
+    sync.held.length + sync.rejected.length + sync.forks.length + sync.droppedVersions.length + sync.ignoredAfterResync.length;
+  const lists = [...heldRows(sync, row, time), ...historyRows(sync, row, time), ...resyncRows(sync, row, time)];
   const retention = retentionRows(sync, row, time);
   if (sync.mode === "off") {
     return [row("sync", "off; run facta init --relay <url>"), ...(waiting > 0 ? lists : []), ...retention];

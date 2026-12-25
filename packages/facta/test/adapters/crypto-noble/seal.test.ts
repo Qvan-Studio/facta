@@ -17,6 +17,14 @@ describe("sealed parts", () => {
     expect(openPart({ ...AT, blob }, keyFor)).toEqual(plaintext);
   });
 
+  it("takes a snapshot's heads section far past what an op part may hold", () => {
+    const at = { opId: AT.opId, part: "snapshot-heads" } as const;
+    const plaintext = new Uint8Array(2_000_000).fill(7);
+    const blob = sealPart({ ...at, plaintext }, EPOCH, KEY);
+    expect(openPart({ ...at, blob }, keyFor).length).toBe(plaintext.length);
+    expect(codeOf(() => seal(new Uint8Array(262_145)))).toBe("too-large");
+  });
+
   it("lays out version, epoch id, nonce and box", () => {
     const blob = seal(new Uint8Array(0));
     expect(blob.length).toBe(1 + 16 + 24 + 256 + 16);

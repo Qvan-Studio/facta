@@ -50,20 +50,27 @@ interface DaemonFacts {
 /** Longer than the probe: forks are reduced from the whole op log. */
 const SYNC_STATUS_MS = 5_000;
 
-type Forks = NonNullable<StatusReport["sync"]>["forks"];
+type SyncAnswer = NonNullable<StatusReport["sync"]>;
+type Seen = "sync.forksSeen" | "sync.ignoredSeen";
 
 /** Sent only now that the answer is here. Should it fail, they show as new once more. */
-async function acknowledgeForks(client: DaemonClient, forks: Forks): Promise<void> {
-  const ids = forks.filter((fork) => !fork.seen).map((fork) => fork.demotedId);
+async function acknowledge(client: DaemonClient, method: Seen, ids: string[]): Promise<void> {
   if (ids.length === 0) return;
-  await within(client.call("sync.forksSeen", { ids }), SYNC_STATUS_MS).catch(() => undefined);
+  await within(client.call(method, { ids }), SYNC_STATUS_MS).catch(() => undefined);
+}
+
+async function acknowledgeShown(client: DaemonClient, { forks, ignoredAfterResync }: SyncAnswer): Promise<void> {
+  const unseenForks = forks.filter((fork) => !fork.seen).map((fork) => fork.demotedId);
+  await acknowledge(client, "sync.forksSeen", unseenForks);
+  const unseenIgnored = ignoredAfterResync.filter((entry) => !entry.seen).map((entry) => entry.opId);
+  await acknowledge(client, "sync.ignoredSeen", unseenIgnored);
 }
 
 /** An older daemon, or one that cannot read its keys, answers the rest and not this. */
 async function syncFacts(client: DaemonClient, markSeen: boolean): Promise<NonNullable<DaemonFacts["sync"]>> {
   try {
     const reply = await within(client.call("sync.status", {}), SYNC_STATUS_MS);
-    if (markSeen) await acknowledgeForks(client, reply.sync.forks);
+    if (markSeen) await acknowledgeShown(client, reply.sync);
     return reply;
   } catch (error) {
     return { syncProblem: messageOf(error) };

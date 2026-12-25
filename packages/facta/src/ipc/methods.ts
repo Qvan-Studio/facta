@@ -17,6 +17,8 @@ const MAX_TAG_CHARS = 64;
 const MAX_RECALL_LIMIT = 20;
 /** As many forks as one status answer lists. */
 const MAX_SEEN_FORKS = 500;
+/** As many ignored ops as one status answer lists. */
+const MAX_SEEN_IGNORED = 500;
 const NONCE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 /** Same shape as the services' CallContext, plus `cwd` (the daemon resolves the repo scope from it). */
@@ -198,7 +200,7 @@ export const METHODS = {
   },
   "sync.push": { params: NoParamsSchema, result: SyncRunSchema },
   "sync.pull": { params: z.strictObject({ dryRun: z.boolean().optional() }), result: SyncPreviewSchema },
-  "sync.run": { params: NoParamsSchema, result: SyncRunSchema },
+  "sync.run": { params: z.strictObject({ resync: z.boolean().optional() }), result: SyncRunSchema },
   "sync.register": {
     params: NoParamsSchema,
     result: z.strictObject({ result: z.enum(["registered", "already-registered"]) }),
@@ -210,6 +212,11 @@ export const METHODS = {
   /** The CLI's receipt for the forks of a `sync.status` answer it has shown. */
   "sync.forksSeen": {
     params: z.strictObject({ ids: z.array(IdSchema).max(MAX_SEEN_FORKS) }),
+    result: z.strictObject({ ok: z.literal(true) }),
+  },
+  /** The same receipt for its ops ignored after a resync. */
+  "sync.ignoredSeen": {
+    params: z.strictObject({ ids: z.array(IdSchema).max(MAX_SEEN_IGNORED) }),
     result: z.strictObject({ ok: z.literal(true) }),
   },
   "daemon.shutdown": { params: NoParamsSchema, result: z.strictObject({ ok: z.literal(true) }) },

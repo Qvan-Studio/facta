@@ -14,6 +14,7 @@ import { goldenCanonical } from "./golden-canonical.ts";
 import { goldenHeaders, goldenInvalidHeaders } from "./golden-headers.ts";
 import { goldenKeys } from "./golden-keys.ts";
 import { goldenRequests } from "./golden-requests.ts";
+import { goldenMerkle, goldenSnapshotManifest } from "./golden-snapshot.ts";
 import { goldenTrust } from "./golden-trust.ts";
 
 const GOLDEN_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../test/golden");
@@ -32,6 +33,8 @@ function main(): void {
     "invalid-headers.json": render(goldenInvalidHeaders()),
     "requests.json": render(goldenRequests()),
     "trust.json": render(goldenTrust()),
+    "merkle.json": render(goldenMerkle()),
+    "snapshot-manifest.json": render(goldenSnapshotManifest()),
   };
   const existing = [...Object.keys(files), MANIFEST].filter((name) => existsSync(resolve(GOLDEN_DIR, name)));
   if (existing.length > 0 && !force) {

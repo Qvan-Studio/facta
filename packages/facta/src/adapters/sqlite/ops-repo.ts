@@ -2,6 +2,7 @@ import type { MemoryId, OpId } from "../../core/op/ids.ts";
 import { isMemoryOp, type Frontier, type Op } from "../../core/op/types.ts";
 import type { OpLogHeader, OpPage, OpReads, StoreTx } from "../../core/ports/index.ts";
 import { isComponentOp, opRefs } from "../../core/reduce/index.ts";
+import { opToParts } from "../../core/op/schemas.ts";
 import type { SqliteDriver } from "./driver.ts";
 import { OP_COLUMNS, O_COLUMNS, opToParams, rowToOp, type OpRow } from "./rows.ts";
 
@@ -43,6 +44,8 @@ export function createTxOps(db: SqliteDriver, now: () => number, markContentDrop
   const dropBody = db.prepare("UPDATE ops SET content = NULL, body_dropped = 1 WHERE op_id = ?");
   const dropSealed = db.prepare("UPDATE sync_envelope SET content = NULL WHERE op_id = ?");
 
+  const restoreBody = db.prepare("UPDATE ops SET content = ? WHERE op_id = ? AND content IS NULL AND body_dropped = 0");
+
   return {
     append(op) {
       if (insertOp.run(...opToParams(op, now())).changes === 0) return "duplicate";
@@ -55,6 +58,10 @@ export function createTxOps(db: SqliteDriver, now: () => number, markContentDrop
       if (dropBody.run(opId).changes === 0) return;
       dropSealed.run(opId);
       markContentDropped();
+    },
+    restoreBody(op) {
+      const { content } = opToParts(op);
+      return content !== null && restoreBody.run(JSON.stringify(content), op.opId).changes > 0;
     },
   };
 }
@@ -72,6 +79,7 @@ function headerOf(db: SqliteDriver, opId: OpId): OpLogHeader | null {
     refs: opRefs(op),
     // A group op has no content part to drop.
     contentDropped: isMemoryOp(op) && (row.body_dropped === 1 || row.content === null),
+    bodyDropped: isMemoryOp(op) && row.body_dropped === 1,
   };
 }
 

@@ -7,7 +7,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fromHex } from "../encoding.ts";
 
-export type GoldenName = "keys" | "canonical" | "headers" | "invalid-headers" | "requests" | "trust";
+export type GoldenName = "keys" | "canonical" | "headers" | "invalid-headers" | "requests" | "trust" | "merkle" | "snapshot-manifest";
 export type GoldenKeyName = "deviceA" | "deviceB" | "deviceC" | "recovery" | "recovery2";
 
 const GOLDEN_DIR = new URL("../../test/golden/", import.meta.url);

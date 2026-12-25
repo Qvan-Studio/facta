@@ -5,7 +5,7 @@ import { toHex } from "../src/encoding.ts";
 import { listGoldenFiles, loadGolden, readGoldenFile } from "../src/testing/index.ts";
 
 const MANIFEST = "MANIFEST.sha256";
-const GOLDEN_JSON = ["canonical", "headers", "invalid-headers", "keys", "requests", "trust"] as const;
+const GOLDEN_JSON = ["canonical", "headers", "invalid-headers", "keys", "merkle", "requests", "snapshot-manifest", "trust"] as const;
 
 function manifestEntries(): Map<string, string> {
   const text = new TextDecoder().decode(readGoldenFile(MANIFEST));

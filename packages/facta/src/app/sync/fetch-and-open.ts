@@ -87,5 +87,6 @@ export async function fetchAndOpen(deps: SyncDeps, header: OpHeader): Promise<Op
   // records it until the log explains why it went.
   const bytes = content.kind === "gone" ? null : content.bytes;
   if (bytes !== null && deps.crypto.hash(bytes) !== header.contentHash) return awaiting(header, "content", "hash-mismatch");
-  return openEnvelope(deps, { header, structureCiphertext: structure.bytes, contentCiphertext: bytes });
+  const opened = openEnvelope(deps, { header, structureCiphertext: structure.bytes, contentCiphertext: bytes });
+  return content.kind === "gone" && opened.kind !== "reject" ? { ...opened, gone: true } : opened;
 }

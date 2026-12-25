@@ -26,9 +26,17 @@ function appendOp(t: Tables, op: Op): "inserted" | "duplicate" {
 function dropBody(t: Tables, opId: OpId): void {
   const stored = t.ops.get(opId);
   if (stored === undefined || !isMemoryOp(stored.op)) return;
-  t.ops.set(opId, { op: { ...stored.op, content: null }, contentDropped: true });
+  t.ops.set(opId, { op: { ...stored.op, content: null }, contentDropped: true, dropped: true });
   const envelope = t.sync.envelopes.get(opId);
   if (envelope !== undefined) t.sync.envelopes.set(opId, { ...envelope, contentCiphertext: null });
+}
+
+function restoreBody(t: Tables, op: Op): boolean {
+  const stored = t.ops.get(op.opId);
+  if (stored === undefined || stored.dropped === true || !isMemoryOp(stored.op) || stored.op.content !== null) return false;
+  if (!isMemoryOp(op) || op.content === null) return false;
+  t.ops.set(op.opId, { op: { ...stored.op, content: op.content }, contentDropped: false });
+  return true;
 }
 
 /** The component of memory `id`; [] for an unknown id. */
@@ -63,6 +71,7 @@ export function createTxOps(t: Tables): StoreTx["ops"] {
     component: (op) => closure(t, [op]),
     forComponent: (id) => componentById(t, id),
     dropBody: (opId) => dropBody(t, opId),
+    restoreBody: (op) => restoreBody(t, op),
   };
 }
 
@@ -87,6 +96,7 @@ function headerOf(t: Tables, opId: OpId): OpLogHeader | null {
     type: op.structure.type,
     refs: opRefs(op),
     contentDropped: !isGroupOp(op) && stored.contentDropped,
+    bodyDropped: stored.dropped === true,
   };
 }
 

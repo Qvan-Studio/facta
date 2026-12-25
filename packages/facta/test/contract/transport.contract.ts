@@ -2,6 +2,7 @@ import { headerSigningInput } from "@qvan-studio/facta-protocol";
 import { beforeEach, describe, expect, it } from "vitest";
 import { TransportError, type Transport } from "../../src/core/ports/index.ts";
 import { newUuidV7 } from "../../src/core/op/ids.ts";
+import { hlcAt } from "../support/ops.ts";
 import { makeKey, makeWorld, type Sealed, type World } from "./transport-world.ts";
 
 /** A transport for `world.device` on a relay that has no group yet. */
@@ -154,7 +155,18 @@ export function runTransportContract(make: MakeTransport): void {
   describe("Transport contract: snapshots", () => {
     const snapshot = (n: number) => {
       const id = newUuidV7(world.baseMs + n, new Uint8Array(10).fill(n));
-      const manifest = { v: 1, snapshotId: id, syncGroupId: world.syncGroupId, producerDeviceId: world.device.publicKey };
+      // A whole manifest, made up: a transport checks its shape and nothing else.
+      const manifest = {
+        v: 1,
+        snapshotId: id,
+        syncGroupId: world.syncGroupId,
+        producerDeviceId: world.device.publicKey,
+        createdHlc: hlcAt(world.baseMs + n),
+        frontier: { [world.device.publicKey]: hlcAt(world.baseMs + n) },
+        headerCount: n,
+        merkleRoot: "A".repeat(43),
+        heads: { sha256: "A".repeat(43), size: n },
+      };
       return { id, bytes: bytesOf({ manifest, signature: "A".repeat(86) }), manifest };
     };
 
@@ -168,6 +180,14 @@ export function runTransportContract(make: MakeTransport): void {
       );
       expect(Buffer.from(await transport.getSnapshot(all[2]!.id)).equals(Buffer.from(all[2]!.bytes))).toBe(true);
       expect(await kindOf(transport.getSnapshot(all[0]!.id))).toBe("not-found");
+    });
+
+    it("lists nothing before an upload and refuses a second one under the same id", async () => {
+      await registered();
+      expect(await transport.latestSnapshots()).toEqual([]);
+      const one = snapshot(1);
+      await transport.putSnapshot(one.id, one.bytes);
+      expect(await kindOf(transport.putSnapshot(one.id, one.bytes))).toBe("conflict");
     });
   });
 }

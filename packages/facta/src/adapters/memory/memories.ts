@@ -107,6 +107,13 @@ function contextCandidates(t: Tables, scopes: readonly MemoryScope[], limit: num
     .slice(0, limit);
 }
 
+function unfetchedHeads(t: Tables): MemoryId[] {
+  return [...t.rows.values()]
+    .filter((row) => isHeadRow(row) && row.status === "live" && row.content === null)
+    .flatMap((row) => (t.ops.get(row.id)?.dropped === true ? [] : [row.id]))
+    .sort();
+}
+
 export function createMemoryReads(read: () => Tables): MemoryReads {
   return {
     get: (id) => attempt(() => read().rows.get(id) ?? null),
@@ -118,6 +125,7 @@ export function createMemoryReads(read: () => Tables): MemoryReads {
       }),
     scopeCounts: () => attempt(() => scopeCounts(read())),
     chain: (id) => attempt(() => chainOf(read(), id)),
+    unfetchedHeads: () => attempt(() => unfetchedHeads(read())),
     contextCandidates: (scopes, limit) => attempt(() => contextCandidates(read(), scopes, limit)),
     ...createSearchReads(read),
     ...createPruneReads(read),
