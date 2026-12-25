@@ -14,6 +14,7 @@ describe("parseRelayConfig", () => {
       requestsPerMinute: 600,
       maxGroups: 32,
       maxBodyBytes: 524_288,
+      maxSnapshotBytes: 67_108_864,
       trustProxy: false,
       logLevel: "info",
     });
@@ -26,14 +27,18 @@ describe("parseRelayConfig", () => {
     expect(parseRelayConfig([], { FACTA_RELAY_DATA_DIR: "/made-up/env" }, { dataDir: "/made-up/dir" }).dataDir).toBe(resolve("/made-up/env"));
   });
 
+  it("reads the snapshot cap from the environment", () => {
+    expect(parseRelayConfig([], { FACTA_RELAY_MAX_SNAPSHOT_BYTES: "7" }).maxSnapshotBytes).toBe(7);
+  });
+
   it("reads every flag", () => {
     const argv = [
       "--host", "127.0.0.2", "--port", "1", "--data-dir", "d", "--max-group-bytes", "2", "--requests-per-minute", "3",
-      "--max-groups", "4", "--max-body-bytes", "5", "--trust-proxy", "--log-level", "warn",
+      "--max-groups", "4", "--max-body-bytes", "5", "--max-snapshot-bytes", "6", "--trust-proxy", "--log-level", "warn",
     ];
     expect(parseRelayConfig(argv, {})).toEqual({
       host: "127.0.0.2", port: 1, dataDir: resolve("d"), maxGroupBytes: 2, requestsPerMinute: 3,
-      maxGroups: 4, maxBodyBytes: 5, trustProxy: true, logLevel: "warn",
+      maxGroups: 4, maxBodyBytes: 5, maxSnapshotBytes: 6, trustProxy: true, logLevel: "warn",
     });
   });
 
@@ -43,6 +48,7 @@ describe("parseRelayConfig", () => {
     [["--max-groups", "0"], {}, /max-groups/],
     [["--max-body-bytes", "-1"], {}, /max-body-bytes|ambiguous/],
     [["--log-level", "loud"], {}, /log-level/],
+    [[], { FACTA_RELAY_MAX_SNAPSHOT_BYTES: "0" }, /max-snapshot-bytes/],
     [["--create-token", "x"], {}, /create-token/],
     [["extra"], {}, /extra/],
     [[], { FACTA_RELAY_TRUST_PROXY: "maybe" }, /trust-proxy/],

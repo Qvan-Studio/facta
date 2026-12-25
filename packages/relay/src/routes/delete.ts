@@ -1,11 +1,11 @@
 import { DeleteBodiesRequestSchema } from "@qvan-studio/facta-protocol";
-import type { Route } from "../http/router.ts";
+import type { SignedRoute } from "../http/router.ts";
 import { deleteBodies } from "../services/body-service.ts";
 import type { RelayContext } from "../services/context.ts";
 import { MAX_JSON_BYTES } from "./limits.ts";
 import { parseJson } from "./parse.ts";
 
-export const deleteRoutes = (context: RelayContext): Route[] => [
+export const deleteRoutes = (context: RelayContext): SignedRoute[] => [
   {
     method: "POST",
     pattern: "/v1/groups/:g/bodies/delete",

@@ -15,8 +15,8 @@ export interface Authority {
 
 /**
  * The ops a full group must still accept: removing a trusted device, and a recovery-rotate or a
- * device-add signed by the current recovery key. Such an op may use the reserve, and so may its
- * structure body and a key-epoch after it in the same push batch.
+ * device-add signed by the current recovery key. Such an op may use the reserve, and so may a
+ * key-epoch after it in the same push batch, and the structure body of each of these.
  */
 export function opensReserve({ trustType, subjectKey, signerKey }: OpHeader, authority: Authority): boolean {
   if (trustType === "device-remove") return subjectKey !== undefined && authority.isTrusted(subjectKey);

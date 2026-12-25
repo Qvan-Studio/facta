@@ -30,7 +30,7 @@ function alreadyStored(db: SqliteDriver, name: BlobName): boolean {
   return row !== undefined;
 }
 
-/** Only the structure of an op that opened the reserve may go over the quota. */
+/** Only the structure of an op accepted through the reserve may go over the quota. */
 function bodyWrite(db: SqliteDriver, { group, opId, part }: BlobName, bytes: number): Write {
   const reserved = part === "structure" && hasStructureReserve(db, group, opId);
   return { bytes, reserve: reserved ? QUOTA_RESERVE_BYTES : 0 };

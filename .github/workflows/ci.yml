@@ -56,6 +56,43 @@ jobs:
       - name: Dependency boundaries
         run: bun run depcruise
 
+  # Builds the relay image and checks that it starts, reports healthy and does not run as root.
+  # Nothing is pushed. GitHub-hosted runners only, as above.
+  relay-image:
+    name: relay-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build relay image
+        run: docker build -f packages/relay/Dockerfile -t facta-relay:ci .
+
+      - name: Smoke test
+        run: |
+          docker run -d --name facta-relay-ci -p 127.0.0.1:8710:8710 facta-relay:ci
+          status=starting
+          for _ in $(seq 1 30); do
+            status=$(docker inspect facta-relay-ci | jq -r '.[0].State.Health.Status')
+            [ "$status" = healthy ] && break
+            sleep 2
+          done
+          if [ "$status" != healthy ]; then
+            docker logs facta-relay-ci
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:8710/healthz
+          uid=$(docker run --rm --entrypoint id facta-relay:ci -u)
+          test "$uid" != "0"
+
+      - name: Remove container
+        if: always()
+        run: docker rm -f -v facta-relay-ci
+
   # Runs the embedder integration tests against the real model. The model (about 110 MB) is
   # cached by manifest hash and downloaded on a miss. The default `ci` job never downloads it:
   # those tests skip without FACTA_MODEL_TESTS.

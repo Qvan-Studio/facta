@@ -587,7 +587,7 @@ and "forget means forget".
                                                                      (until signed deleteBodies:
                                                                       Forget, Trim, Expire+90d)
  snapshots: headers + structures bundle + head content refs, signed Merkle root (2 kept)
- pairing mailbox: 128-bit id, 10-min TTL, the only unsigned endpoint
+ pairing mailbox: 128-bit id, 10-min TTL, the only unsigned data endpoint
 ```
 
 ### Relay rules
@@ -612,22 +612,50 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   - a `device-remove` whose subject is a currently trusted key;
   - a `recovery-rotate` signed by the current recovery key;
   - a `device-add` signed by the current recovery key;
-  - the structure body of any of those three, once its header is stored;
   - a `key-epoch` that comes after one of the three in the same push batch. A header that was
-    already stored (`duplicate`) does not count.
+    already stored (`duplicate`) does not count;
+  - the structure body of any op accepted through this reserve, those four alike, once its header is
+    stored. The `key-epoch`'s holds the wrapped epoch keys, which the other devices need.
 
   So a full group can still revoke a device, and a user who lost every device can enroll a new one,
   which can then free space with `deleteBodies`. A client must push a revocation and its
-  `key-epoch` in one batch. The reserve does not cover the `key-epoch`'s own structure body (the
-  wrapped epoch keys): on a full group it gets 429 until content is deleted. Group creation does
-  not use the reserve. A trusted device can use the reserve up too.
+  `key-epoch` in one batch. Headers and bodies share the same 64 KiB, and a body that does not fit
+  gets 429 until content is deleted. Group creation does not use the reserve. A trusted device can
+  use the reserve up too.
 - **Order per device.** A new header's `hlc` must be greater than the newest stored `hlc` of its
   `deviceId`, so a frontier pull never misses a header behind the frontier. A batch is all or
   nothing.
 - **Retention.** Headers are append-only (database triggers). A content part goes only on a
   `deleteBodies` signed by a trusted device (not the recovery key) and stays refused afterwards;
   a structure part can never be removed.
-- **Files.** Body directories are named by the hex of the group id, not its base64url text: two
+- **Snapshots.** A trusted device uploads only its own (`producerDeviceId` is the request signer).
+  The relay checks the ids, keeps the two newest by upload order and verifies neither the signature
+  nor the Merkle root. The manifest is at most 64 KiB of JSON, as sent and as stored, and 8 levels
+  deep, because every listing sends it whole. An upload counts against the quota, blob and stored
+  manifest, net of the snapshot it replaces, and has no reserve.
+- **Reading an upload.** The relay never parses the whole blob: a few bytes of JSON can expand to
+  hundreds of bytes of heap. One pass finds the top-level `manifest` and `signature`, without
+  building objects and giving the event loop a turn every 4 MiB, and only those two are parsed. The
+  blob must be UTF-8 and one JSON object, its strings and brackets closed, with neither member named
+  twice (also with escapes), so the relay and a client never read two different manifests. The rest
+  is opaque to the relay, not even checked to be valid JSON: the receiving client verifies it.
+- **Admitting an upload.** The relay holds a whole snapshot in memory, so before it reads one the
+  auth headers must be complete, well formed and inside the time window and name a key of the group,
+  a token is taken from a per-group upload limit (apart from the limit on signed requests, so this
+  unproven claim cannot use that up), and one of the slots must be free: one upload at a time per
+  group, four in all. Otherwise it answers 401, or 429 with `retry-after`, and the client tries
+  again. The signature is still checked once the body is there.
+- **Recovery lookup.** Signed by a recovery key; the answer is the ids of the groups that have it as
+  their current recovery key. Any other signer gets the same 401 as every authentication failure.
+  Nothing proves that whoever sent a `recovery-rotate` holds the new key, so a group can name a
+  recovery key that is not its owner's: a client must verify a group before it trusts it.
+- **Pairing mailbox.** In memory only. Each slot takes one message of its own schema, once. A slot is
+  at most 64 KiB and a mailbox 256 KiB; it lives 10 minutes; at most 1,000 are open; requests are
+  limited per client address (IPv6 by its /64; behind a trusted proxy, the last `x-forwarded-for`
+  entry).
+- **Liveness.** `GET /healthz` is unsigned and returns liveness and the wire protocol version,
+  nothing else.
+- **Files.** Body and snapshot directories are named by the hex of the group id, not its base64url text: two
   ids that differ only in case must not share a directory on a case-insensitive file system.
 
 ## Devices and keys
@@ -646,7 +674,7 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   use at group creation).
 - **Adding a device.** Run `facta pair` on an existing device and `facta join` on the new one.
   - `facta pair` opens a pairing mailbox on the relay (random 128-bit id, 10-minute TTL,
-    size-capped; the only unsigned relay endpoint) and shows a code.
+    size-capped; the only unsigned data endpoint of the relay) and shows a code.
   - `facta join <code>` sends a hash commitment to its ephemeral X-Wing key first, then both
     sides reveal. Each shows a 6-digit short authentication string derived from the transcript
     hash. A mismatch aborts.
@@ -666,7 +694,8 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   next key epoch, which is not wrapped to it. Tightening this on clients is left to the device
   commands (`facta device remove`).
 - **Recovery (every device lost).** Entering the phrase on a new device derives the recovery
-  keys. They unwrap every epoch key (including epochs created after revocations, since each epoch
+  keys. The phrase does not encode the sync group id, so the relay answers a recovery-key-signed
+  lookup with the sync group ids registered for that key. The keys unwrap every epoch key (including epochs created after revocations, since each epoch
   is also wrapped to the recovery key) and sign a `DeviceAdd` for the new device that replicas and
   the relay accept.
 - **Revoking a device (`facta device remove`).** Emits `DeviceRemove` and a `KeyEpoch` whose new
@@ -735,8 +764,9 @@ phrase is not kept.
   - Creating a group requires the recovery key's signature.
   - Each group has storage and request quotas (relay config defaults). Over quota the relay
     answers 429.
-  - The pairing mailbox is the one unsigned endpoint. It is short-lived, size-capped and holds
-    only the pairing handshake.
+  - The pairing mailbox is the one unsigned data endpoint. It is short-lived, size-capped and
+    holds only the pairing handshake. `GET /healthz` is unsigned too and returns liveness and the
+    protocol version only.
 - **Deleting bodies.** The device sends `deleteBodies` with the list of op ids, signed by its
   device key. The relay accepts it only from a key on the group's trusted-device list, which it
   learns from `DeviceAdd` and `DeviceRemove` headers. A device that later asks for a deleted body

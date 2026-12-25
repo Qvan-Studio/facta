@@ -42,3 +42,10 @@ export function setRecoveryKey(db: SqliteDriver, id: string, key: string): void 
 export function addBytesUsed(db: SqliteDriver, id: string, delta: number): void {
   db.run("UPDATE groups SET bytes_used = bytes_used + ? WHERE sync_group_id = ?", delta, id);
 }
+
+/** The groups whose current recovery key this is. */
+export function findByRecoveryKey(db: SqliteDriver, key: string, limit: number): string[] {
+  return db
+    .all<{ id: string }>("SELECT sync_group_id AS id FROM groups WHERE recovery_sign_key = ? ORDER BY sync_group_id LIMIT ?", key, limit)
+    .map((row) => row.id);
+}

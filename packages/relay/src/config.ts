@@ -12,7 +12,8 @@ export interface RelayConfig {
   readonly requestsPerMinute: number; // per group
   readonly maxGroups: number;
   readonly maxBodyBytes: number;
-  readonly trustProxy: boolean; // for per-IP limits (#31); unused so far
+  readonly maxSnapshotBytes: number;
+  readonly trustProxy: boolean; // per-IP limits read x-forwarded-for
   readonly logLevel: LogLevel;
   /** When set, creating a group needs the `facta-create-token` header. Environment only. */
   readonly createToken?: string;
@@ -26,6 +27,7 @@ const DEFAULTS = {
   requestsPerMinute: 600,
   maxGroups: 32,
   maxBodyBytes: 524_288,
+  maxSnapshotBytes: 67_108_864,
   trustProxy: false,
   logLevel: "info",
 } as const satisfies RelayConfig;
@@ -40,6 +42,7 @@ const FLAGS: Readonly<Record<Key, readonly [flag: string, env: string]>> = {
   requestsPerMinute: ["requests-per-minute", "FACTA_RELAY_REQUESTS_PER_MINUTE"],
   maxGroups: ["max-groups", "FACTA_RELAY_MAX_GROUPS"],
   maxBodyBytes: ["max-body-bytes", "FACTA_RELAY_MAX_BODY_BYTES"],
+  maxSnapshotBytes: ["max-snapshot-bytes", "FACTA_RELAY_MAX_SNAPSHOT_BYTES"],
   trustProxy: ["trust-proxy", "FACTA_RELAY_TRUST_PROXY"],
   logLevel: ["log-level", "FACTA_RELAY_LOG_LEVEL"],
 };
@@ -59,6 +62,7 @@ const ConfigSchema = z.object({
   requestsPerMinute: count,
   maxGroups: count,
   maxBodyBytes: count,
+  maxSnapshotBytes: count,
   trustProxy: z.union([z.boolean(), z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1")]),
   logLevel: z.enum(LOG_LEVELS),
 });

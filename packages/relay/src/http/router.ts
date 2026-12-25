@@ -8,8 +8,9 @@ import type { Log } from "../log.ts";
 import type { PushDeps } from "../services/context.ts";
 import { authenticate, type AuthOptions } from "./auth.ts";
 import { readBody } from "./body.ts";
-import type { RateLimiter } from "./rate-limit.ts";
+import { clientAddress, type RateLimiter } from "./rate-limit.ts";
 import { refusedStatus, send, sendError, type RelayResponse } from "./respond.ts";
+import { admitUpload, type UploadSlots } from "./upload-gate.ts";
 
 export interface RouteRequest {
   readonly signer: string;
@@ -18,18 +19,36 @@ export interface RouteRequest {
   readonly body: Uint8Array;
 }
 
-export interface Route {
+export type OpenRequest = Pick<RouteRequest, "params" | "body">;
+
+interface RouteShape {
   readonly method: "GET" | "POST" | "PUT";
   readonly pattern: string; // exact segments; ":name" captures one
+}
+
+export interface SignedRoute extends RouteShape {
   readonly auth: AuthOptions;
   handle(request: RouteRequest): Promise<RelayResponse>;
 }
 
+/** A route nobody signs: pairing and liveness. */
+export interface OpenRoute extends RouteShape {
+  readonly auth?: undefined;
+  readonly maxBody: number;
+  /** Runs before the body is read, with the client's address. */
+  gate?(client: string): void;
+  handle(request: OpenRequest): Promise<RelayResponse>;
+}
+
+export type Route = SignedRoute | OpenRoute;
+
 export interface RouterDeps extends PushDeps {
   readonly limiter: RateLimiter;
+  readonly uploads: UploadSlots;
   readonly log: Log;
   /** How long a refused upload is still read. */
   readonly lingerMs: number;
+  readonly trustProxy: boolean;
 }
 
 interface Match {
@@ -62,10 +81,19 @@ function findRoute(routes: readonly Route[], method: string, path: string): Matc
 async function dispatch(deps: RouterDeps, match: Match, req: IncomingMessage, path: string): Promise<RelayResponse> {
   const { route, params } = match;
   if (path !== req.url) throw new RelayError("invalid-request", "No route takes a query string");
-  const body = await readBody(req, route.auth.maxBody);
-  const signed = { method: route.method, path, headers: req.headers, body, params };
-  const { signer } = authenticate(deps, deps.limiter, signed, route.auth);
-  return route.handle({ signer, params, headers: req.headers, body });
+  if (route.auth === undefined) {
+    route.gate?.(clientAddress(req, deps.trustProxy));
+    return route.handle({ params, body: await readBody(req, route.maxBody) });
+  }
+  const head = { method: route.method, path, headers: req.headers, params };
+  const release = route.auth.admitFirst === true ? admitUpload(deps, head) : undefined;
+  try {
+    const body = await readBody(req, route.auth.maxBody);
+    const { signer } = authenticate(deps, deps.limiter, { ...head, body }, route.auth);
+    return await route.handle({ signer, params, headers: req.headers, body });
+  } finally {
+    release?.(); // the body is not held past the handler
+  }
 }
 
 function fail(deps: RouterDeps, res: ServerResponse, error: unknown): void {

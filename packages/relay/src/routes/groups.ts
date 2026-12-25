@@ -1,5 +1,5 @@
 import { CreateGroupRequestSchema } from "@qvan-studio/facta-protocol";
-import type { Route } from "../http/router.ts";
+import type { SignedRoute } from "../http/router.ts";
 import type { RelayContext } from "../services/context.ts";
 import { createGroup } from "../services/group-service.ts";
 import { MAX_JSON_BYTES } from "./limits.ts";
@@ -7,7 +7,7 @@ import { parseJson } from "./parse.ts";
 
 const CREATE_TOKEN_HEADER = "facta-create-token";
 
-export const groupRoutes = (context: RelayContext): Route[] => [
+export const groupRoutes = (context: RelayContext): SignedRoute[] => [
   {
     method: "POST",
     pattern: "/v1/groups",
