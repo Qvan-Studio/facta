@@ -11,6 +11,7 @@ describe("the init steps", () => {
       "home",
       "token",
       "identity",
+      "recovery-phrase",
       "config",
       "model",
       "version",

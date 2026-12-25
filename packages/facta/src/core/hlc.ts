@@ -88,3 +88,11 @@ export function observeHlc(last: Hlc, remote: Hlc, wallMs: number): Hlc {
   if (fromRemote) return carry(w, remote.counter + 1);
   return { wallMs: w, counter: 0 };
 }
+
+/** The highest HLC of a frontier (max HLC per device), for seeding a clock; HLC_ZERO when empty. */
+export function latestHlc(frontier: Readonly<Record<string, HlcString>>): Hlc {
+  return Object.values(frontier).reduce<Hlc>((best, encoded) => {
+    const hlc = decodeHlc(encoded);
+    return compareHlc(hlc, best) > 0 ? hlc : best;
+  }, HLC_ZERO);
+}

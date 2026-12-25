@@ -1,5 +1,6 @@
 import type { FactaPaths } from "../../home/paths.ts";
 import type { Exec } from "../exec.ts";
+import type { PhraseDraft, Prompt } from "../prompts/recovery-phrase.ts";
 import type { ServiceManager } from "../service/types.ts";
 
 /*
@@ -60,10 +61,28 @@ export interface InitContext {
   readonly noService: boolean;
   /** How long a started or restarted daemon has to report its version. */
   readonly startTimeoutMs: number;
+  /** Questions and output of the recovery-phrase step. */
+  readonly prompt: Prompt;
+  /** The sync keys of this home (#29). */
+  readonly sync: SyncSetup;
   /** A line of output about the step that is running. */
   readonly print: (line: string) => void;
   /** Overwrites a progress line, "" erases it; null without a terminal. */
   readonly progress: ((text: string) => void) | null;
+}
+
+export interface SyncSetup {
+  /**
+   * Changes no key and appends no op (once the keys exist it may open the database).
+   * `needs-repair`: the keys exist but the Store lacks the first ops.
+   */
+  status(): Promise<"none" | "ready" | "needs-repair">;
+  /** True when it appended ops again. */
+  repair(): Promise<boolean>;
+  /** Drafts a new identity; nothing is stored unless `use` commits it. */
+  draft<T>(use: (draft: PhraseDraft) => Promise<T>): Promise<T>;
+  /** Whether the key file holds the recovery keys of this phrase; throws when it cannot be read. */
+  holds(phrase: string): Promise<boolean>;
 }
 
 /**

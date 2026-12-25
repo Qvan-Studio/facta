@@ -26,13 +26,21 @@ behind. Run with `--no-service` where a service is already set up, `init`
 removes a definition that is not loaded; a loaded service stays and is still used, and so does one
 whose service manager cannot be reached from that session.
 
+In a terminal, `init` also creates your sync keys. It asks whether this is the first device of your
+sync group, shows a 24-word recovery phrase once and asks for three of its words. **Write the
+phrase down:** it is not stored on this device, and you need it if you lose every device. Once you
+have confirmed it, `init` clears the screen and the scrollback, then stores the keys; if that
+fails, it says whether the words you wrote down still count. A terminal that ignores the clearing,
+a terminal multiplexer or a session log may still hold the words. Without
+a terminal it creates no sync keys; run `init` in a terminal later. Sync itself is not built yet.
+
 `init` downloads the embedding model (about 111 MB). After that, Facta works with no network.
 
 What it changes:
 
 | Where | What |
 |---|---|
-| `~/.facta/` (or `$FACTA_HOME`) | The token, the device key, `config.json`, the model, a copy of the package with its dependencies (about 155 MB on macOS; not measured elsewhere) and of Node ([see below](#factas-own-node)) in `versions/<version>/`; `current` points at it |
+| `~/.facta/` (or `$FACTA_HOME`) | The token, the device and sync keys (`keys/device.json`), `config.json`, the model, a copy of the package with its dependencies (about 155 MB on macOS; not measured elsewhere) and of Node ([see below](#factas-own-node)) in `versions/<version>/`; `current` points at it |
 | `~/.claude/settings.json` | Three hooks: `SessionStart`, `UserPromptSubmit`, `SessionEnd`. Your other settings and hooks stay. Needs Claude Code 2.1.139 or newer |
 | Claude Code's MCP servers | The server `facta` in user scope, added with `claude mcp add` |
 | `~/.codex/config.toml` | The `[mcp_servers.facta]` table |

@@ -1,0 +1,139 @@
+import type { GroupGenesis, OpHeader, UnsignedOpHeader } from "@qvan-studio/facta-protocol";
+
+/*
+ * The Crypto port: every key, byte format and signature of sync lives behind it
+ * (docs/design.md, "Devices and keys"). Secrets never cross it, except the recovery phrase that a
+ * caller generates, shows once and hands back to `recovery.open`. All binary values in strings are
+ * base64url without padding.
+ */
+
+export type PartName = "structure" | "content" | "snapshot-heads"; // the last is #35's
+
+export interface DeviceKeys {
+  readonly deviceId: string; // Ed25519 public key
+  readonly kemPublicKey: string; // X-Wing public key
+}
+export interface RecoveryPublicKeys {
+  readonly signPublicKey: string;
+  readonly kemPublicKey: string;
+}
+export interface GroupKeys {
+  readonly syncGroupId: string;
+  readonly recovery: RecoveryPublicKeys;
+}
+
+export interface SealInput {
+  readonly opId: string;
+  readonly part: PartName;
+  readonly plaintext: Uint8Array;
+}
+export interface OpenInput {
+  readonly opId: string;
+  readonly part: PartName;
+  readonly blob: Uint8Array;
+  readonly allowClear?: boolean;
+}
+
+export interface SealedOp {
+  readonly header: OpHeader;
+  readonly structure: Uint8Array;
+  readonly content: Uint8Array;
+}
+/** The protocol's signed group genesis. */
+export type GroupGenesisWire = Readonly<GroupGenesis>;
+export interface SealedBootstrap {
+  readonly genesis: GroupGenesisWire;
+  readonly ops: readonly SealedOp[]; // DeviceAdd, KeyEpoch
+}
+
+export type CryptoErrorCode =
+  | "auth-failed"
+  | "unknown-epoch"
+  | "malformed"
+  | "clear-not-allowed"
+  | "no-group"
+  | "group-exists"
+  | "too-large"
+  | "invalid-phrase";
+
+export class CryptoError extends Error {
+  readonly code: CryptoErrorCode;
+  constructor(code: CryptoErrorCode, message: string) {
+    super(message);
+    this.name = "CryptoError";
+    this.code = code;
+  }
+}
+
+export interface RecoverySession {
+  readonly publicKeys: RecoveryPublicKeys;
+  /** Signature by the recovery signing key. */
+  sign(message: Uint8Array): string;
+  /** Unwraps with the recovery KEM key into this device's key ring. */
+  unwrapKey(epochId: string, wrapped: string): Promise<void>;
+  /** Wipes the derived seeds (best effort); the session is unusable afterwards. */
+  dispose(): void;
+}
+
+/** A first device's new keys, in memory until `commit`. */
+export interface StagedIdentity {
+  readonly device: DeviceKeys;
+  readonly group: GroupKeys;
+  readonly epochId: string;
+  seal(input: SealInput): Uint8Array;
+  sealClear(input: SealInput): Uint8Array;
+  signHeader(unsigned: UnsignedOpHeader, signer?: RecoverySession): OpHeader;
+  signGenesis(genesis: Omit<GroupGenesisWire, "signature">, signer: RecoverySession): GroupGenesisWire;
+  wrapKey(epochId: string, recipientKemPublicKey: string): string;
+  /** One atomic key-file write. */
+  commit(bootstrap: SealedBootstrap): Promise<void>;
+  discard(): void;
+}
+
+export interface Crypto {
+  /** Always present: the key file exists before the adapter loads. */
+  device(): DeviceKeys;
+  /** Null until recovery keys exist (the init step, or a join). */
+  group(): GroupKeys | null;
+  /** base64url SHA-256. */
+  hash(bytes: Uint8Array): string;
+
+  /** With the current epoch key. */
+  seal(input: SealInput): Uint8Array;
+  /** Padded but not encrypted: for the parts of a KeyEpoch op only. */
+  sealClear(input: SealInput): Uint8Array;
+  open(input: OpenInput): Uint8Array;
+
+  /** With the device key, or the recovery key when `signer` is given. */
+  signHeader(unsigned: UnsignedOpHeader, signer?: RecoverySession): OpHeader;
+  /** The signature only, not whether the signer is trusted. */
+  verifyHeader(header: OpHeader): boolean;
+  /** With the device key (requests, grants). */
+  sign(message: Uint8Array): string;
+  verify(signature: string, message: Uint8Array, publicKey: string): boolean;
+
+  epochIds(): readonly string[];
+  currentEpochId(): string | null;
+  createEpoch(): Promise<string>;
+  setCurrentEpoch(epochId: string): Promise<void>;
+  wrapKey(epochId: string, recipientKemPublicKey: string): string;
+  /** With this device's KEM key. */
+  unwrapKey(epochId: string, wrapped: string): Promise<void>;
+
+  // The device key and syncGroupId come from the key file; no method creates them.
+  /** Throws `group-exists` when recovery keys exist. */
+  beginIdentity(input: { readonly recovery: RecoveryPublicKeys }): StagedIdentity;
+  /** The joiner side (#36); replaces syncGroupId. */
+  adoptGroup(group: GroupKeys, currentEpochId: string): Promise<void>;
+  /** Read by #32. */
+  pendingBootstrap(): SealedBootstrap | null;
+  /** Called by #32 after registration. */
+  clearBootstrap(): Promise<void>;
+
+  readonly recovery: {
+    generatePhrase(): string;
+    isValidPhrase(phrase: string): boolean;
+    /** Throws `CryptoError("invalid-phrase")`. */
+    open(phrase: string): RecoverySession;
+  };
+}

@@ -28,6 +28,7 @@ const NOBLE_CURVES = "(^|/)node_modules/@noble/curves/";
 const HOME_IDENTITY = "^packages/facta/src/home/identity\\.ts$";
 const HOME_EXCEPT_IDENTITY = "^packages/facta/src/home/(?!identity\\.ts$)";
 const ZOD = "(^|/)node_modules/zod/";
+const CRYPTO_NOBLE = "^packages/facta/src/adapters/crypto-noble/"; // #29
 
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
@@ -66,7 +67,12 @@ module.exports = {
       name: "adapters-only-from-composition-roots", // rule 3
       severity: "error",
       from: {
-        pathNot: ["^packages/facta/src/adapters/", "^packages/facta/test/", ...COMPOSITION_ROOTS],
+        pathNot: [
+          "^packages/facta/src/adapters/",
+          "^packages/facta/test/",
+          "^packages/facta/scripts/gen-crypto-vectors\\.ts$", // derives the frozen vector (#29)
+          ...COMPOSITION_ROOTS,
+        ],
       },
       to: { path: "^packages/facta/src/adapters/" },
     },
@@ -118,9 +124,16 @@ module.exports = {
       name: "noble-only-in-identity", // #20
       severity: "error",
       comment:
-        "The Ed25519 library is imported only by home/identity.ts, the protocol package (which verifies signatures for the relay and the client) and tests.",
-      from: { pathNot: [HOME_IDENTITY, "^packages/facta/test/", "^packages/protocol/"] },
+        "The Ed25519 library is imported only by home/identity.ts, adapters/crypto-noble, the protocol package (which verifies signatures for the relay and the client) and tests.",
+      from: { pathNot: [HOME_IDENTITY, CRYPTO_NOBLE, "^packages/facta/test/", "^packages/protocol/"] },
       to: { path: NOBLE_CURVES },
+    },
+    {
+      name: "crypto-noble-stays-an-adapter", // #29
+      severity: "error",
+      comment: "The crypto adapter gets its paths from the composition root: it never imports app, daemon, CLI or home.",
+      from: { path: CRYPTO_NOBLE },
+      to: { path: "^packages/facta/src/(app|daemon|cli|home)/" },
     },
     {
       name: "mcp-allowed-imports", // #20

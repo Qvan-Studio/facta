@@ -5,11 +5,12 @@
     "emitDeclarationOnly": true,
     "rewriteRelativeImportExtensions": false,
     "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
     "rootDir": ".",
     "outDir": "../.tsbuild/test",
     "tsBuildInfoFile": "../.tsbuild/test.tsbuildinfo"
   },
-  "include": ["."],
+  "include": [".", "adapters/crypto-noble/vectors/*.json"],
   "exclude": ["boundaries/fixtures"],
   "references": [{ "path": ".." }]
 }

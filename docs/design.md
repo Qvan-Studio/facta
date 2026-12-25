@@ -191,7 +191,7 @@ never holds keys.
   | `Store.usage` | Keyed by component root id, so a remote `Revise` or `Supersede` keeps usage. `markSurfaced(ids, at)` (hook display); `recordUsage(ids, at)` (explicit recall); `usage(ids) → {useCount, lastUsedAt, lastSurfacedAt}`. Device-local. Written outside `transact`, best effort. |
   | `Embedder` | `embed(texts) → vectors`; `fingerprint` |
   | `Extractor` | `extract(transcriptSlice) → candidate facts` (optional) |
-  | `Crypto` | `seal/open` (bodies), `sign/verify` (headers), `wrapKey/unwrapKey` |
+  | `Crypto` | `seal/open` (bodies), `signHeader/verifyHeader` (headers), `wrapKey/unwrapKey`, epochs, the recovery phrase and the key file (see [Keys and byte formats](#keys-and-byte-formats)) |
   | `Transport` | `pushHeaders`, `pullHeaders(since)`, `putBody`, `getBody`, `deleteBodies(signedRequest)`, `putSnapshot`, `latestSnapshots` |
   | `Clock` | `now()` (HLC), `observe(remoteHlc)` |
 
@@ -633,6 +633,50 @@ and "forget means forget".
   it already decrypted and cannot read anything new. It never held the phrase. If the phrase
   itself may be exposed, `facta recovery rotate` issues a new phrase (signed by the old recovery
   key or a trusted device), new recovery keys (a `RecoveryRotate` op) and a new epoch.
+
+### Keys and byte formats
+
+`adapters/crypto-noble`, the only production `Crypto` adapter, owns every format below. Each label
+and layout is a wire decision: changing one breaks existing phrases, keys or ops. `b64u` is
+base64url without padding.
+
+| Item | Derivation or format |
+|---|---|
+| Recovery phrase | 24 English BIP-39 words. Normalized before use: NFKD, lowercase, trimmed, single spaces |
+| Recovery signing key | Ed25519 from `HKDF-SHA256(BIP-39 seed, no salt, "facta/recovery/sign/v1", 32)` |
+| Recovery key-agreement key | X-Wing from `HKDF-SHA256(BIP-39 seed, no salt, "facta/recovery/kem/v1", 32)` |
+| Padding | 4-byte big-endian length, the plaintext, zeros to a multiple of 256 bytes. At most 262,144 bytes of plaintext per part |
+| Sealed part | `0x01`, epoch id (16 bytes), nonce (24), XChaCha20-Poly1305 of the padded part with `<opId>:<part>` as additional data. `part` is `structure`, `content` or `snapshot-heads` |
+| Clear part | `0x00` and the padded part. Only for both parts of a `KeyEpoch`, which holds nothing but wrapped keys: a device reads them before it has the epoch key |
+| Wrapped epoch key | b64u of `0x01`, the X-Wing ciphertext (1120), nonce (24), XChaCha20-Poly1305 of the key. The AEAD key is `HKDF-SHA256(shared secret, no salt, "facta/wrap/v1", 32)`, the additional data `facta/wrap/v1:<epochId>` |
+| `KeyEpoch` recipients | A device's id, or the recovery signing public key for the wrap to the recovery key |
+| Part hash in a header | b64u SHA-256 of the whole part as stored |
+| Body before sealing | UTF-8 `JSON.stringify` of the structure or content; `null` when there is no content |
+
+**Key file.** `keys/device.json` (mode 0600 in a 0700 directory, POSIX; Windows relies on the user
+profile's ACL) holds the device signing and key-agreement seeds, the sync group id and recovery
+public keys, the epoch keys, and until the relay has them the sealed bootstrap ops and the signed
+group genesis. It never holds the phrase or a recovery secret. It is written under
+`keys/device.lock` by temp file and rename, and re-read when it changes (checked at most once a
+second, counted on the monotonic clock so a system clock that steps back does not stop it). Unknown
+fields are kept.
+
+**The device lock.** `keys/device.lock` holds a random token of its owner. A lock older than 30
+seconds is taken for a crash's leftover: a waiter renames it aside, checks that what moved is the
+lock it saw as stale, and otherwise puts it back. A writer removes the lock only while it still
+holds its token. This narrows the takeover race but does not close it: a third writer arriving in
+the instant a live lock is moved aside can take the lock too.
+
+**First-device bootstrap.** `facta init`, in a terminal, shows the phrase once, asks for three of
+its words (three attempts), and only then writes the recovery public keys, the first epoch and the
+bootstrap to the key file in one write, and appends the `DeviceAdd` and `KeyEpoch` ops to the
+store. As soon as the phrase is confirmed, and before the write, it clears the terminal and its
+scrollback (`ESC[2J ESC[3J ESC[H`); this is best effort, since a terminal may ignore it and a
+multiplexer or a session log may keep its own copy. If the write or the append then fails, `init`
+reads the key file and says whether the phrase the user wrote down counts. If that append is lost, the next `init` or daemon start re-appends the ops from the key
+file. Without a terminal it creates no sync keys and says so. These two ops are the only ones
+sealed and signed before their first push, because the `DeviceAdd` needs the recovery key and the
+phrase is not kept.
 
 ## Encryption and trust
 
