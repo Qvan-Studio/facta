@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, mkdirSync, readFileSync, realpathSync, writeFi
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { checkInstall, checkProtocolFromTarball, snapshot, USER_CODEX_CONFIG, USER_SETTINGS } from "./assert-install.mjs";
+import { checkInstall, checkWorkspaceDepsFromTarballs, snapshot, USER_CODEX_CONFIG, USER_SETTINGS } from "./assert-install.mjs";
 import { daemonPid, shutdownDaemon } from "./daemon-control.mjs";
 import { childEnv, findOnPath, nodeOptionsRequire } from "./env.mjs";
 import { assertFreshUserHome, assertServiceAllowed, assertUsableHome, findTarballs } from "./preflight.mjs";
@@ -112,7 +112,7 @@ async function installAndShare(home, env, tarballs) {
     await step("facta init again", () => init(home, env, tarballs));
     assert.deepEqual(snapshot(home, installed), before, "the second init changed something");
     if (process.platform === "win32") await step("facta upgrade from the installed copy", () => upgradeFromInstalledCopy(home, env));
-    checkProtocolFromTarball(home);
+    checkWorkspaceDepsFromTarballs(home);
     await step("share a memory with the network blocked", () => shareMemory(home, env));
   } finally {
     await shutdownDaemon(home);
@@ -130,8 +130,8 @@ async function installService(home, env, tarballs) {
 }
 
 function upgrade(home, env, tarballs, newer) {
-  const [, protocol] = tarballs;
-  return step("facta upgrade", () => checkUpgrade(home, env, program("npx", env), { newer, protocol }));
+  const [, ...dependencies] = tarballs;
+  return step("facta upgrade", () => checkUpgrade(home, env, program("npx", env), { newer, dependencies }));
 }
 
 async function uninstallService(home, env) {
@@ -159,7 +159,7 @@ async function runPhase(phase, home, env, tarballs, newer) {
   if (phase === "install") {
     await installService(home, env, tarballs);
     await step("check what init did", () => checkInstall(home));
-    checkProtocolFromTarball(home);
+    checkWorkspaceDepsFromTarballs(home);
     await assertSystemdRunsDaemon(env);
   } else if (phase === "scenario") {
     await step("restart the service behind the network guard", () => guardService(home, env));

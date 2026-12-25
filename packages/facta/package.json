@@ -32,6 +32,7 @@
     "@noble/post-quantum": "0.8.0",
     "@qvan-studio/facta-protocol": "workspace:*",
     "@scure/bip39": "2.5.0",
+    "@qvan-studio/facta-relay": "workspace:*",
     "smol-toml": "1.9.1",
     "sqlite-vec": "0.1.9",
     "zod": "4.6.7"

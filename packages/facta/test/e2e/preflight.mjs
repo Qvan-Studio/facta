@@ -65,10 +65,10 @@ export function assertUsableHome(home, realHome = homedir()) {
   }
 }
 
-/** The tarballs `bun pm pack` wrote for the package and the protocol package it depends on. */
+/** The tarballs `bun pm pack` wrote for the package and the workspace packages it depends on. */
 export function findTarballs(dir) {
   const names = readdirSync(dir).filter((name) => name.endsWith(".tgz"));
-  return [/^qvan-studio-facta-\d/, /^qvan-studio-facta-protocol-\d/].map((pattern) => {
+  return [/^qvan-studio-facta-\d/, /^qvan-studio-facta-protocol-\d/, /^qvan-studio-facta-relay-\d/].map((pattern) => {
     const found = names.filter((name) => pattern.test(name));
     if (found.length !== 1) {
       throw new Error(`Expected exactly one tarball matching ${pattern} in ${dir}, found ${found.length}`);

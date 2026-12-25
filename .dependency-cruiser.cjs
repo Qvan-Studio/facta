@@ -15,6 +15,8 @@ const ALLOWED_NPM_IN_CORE_AND_APP = ["(^|/)node_modules/zod/"];
 // The only files that may import a SQLite binding or sqlite-vec (and tests): the driver seam.
 // `node:sqlite` and `bun:sqlite` are built-ins; the npm packages resolve under node_modules.
 const SQLITE_DRIVER_FILES = "^packages/facta/src/adapters/sqlite/driver-[a-z0-9-]+\\.ts$";
+// The relay has its own seam: it may not import packages/facta.
+const RELAY_SQLITE_DRIVER = "^packages/relay/src/storage/driver\\.ts$";
 const SQLITE_BINDINGS = "^(node|bun):sqlite$|(^|/)node_modules/(better-sqlite3|sqlite-vec)/";
 
 // The only file that may import transformers.js or onnxruntime (and tests): it loads them lazily,
@@ -81,7 +83,7 @@ module.exports = {
       severity: "error",
       comment:
         "A SQLite binding is imported only by a driver file behind the SqliteDriver seam, so changing the binding changes one file.",
-      from: { pathNot: [SQLITE_DRIVER_FILES, "^packages/facta/test/"] },
+      from: { pathNot: [SQLITE_DRIVER_FILES, RELAY_SQLITE_DRIVER, "^packages/(facta|relay)/test/"] },
       to: { path: SQLITE_BINDINGS },
     },
     {
@@ -125,7 +127,7 @@ module.exports = {
       severity: "error",
       comment:
         "The Ed25519 library is imported only by home/identity.ts, adapters/crypto-noble, the protocol package (which verifies signatures for the relay and the client) and tests.",
-      from: { pathNot: [HOME_IDENTITY, CRYPTO_NOBLE, "^packages/facta/test/", "^packages/protocol/"] },
+      from: { pathNot: [HOME_IDENTITY, CRYPTO_NOBLE, "^packages/(facta|relay)/test/", "^packages/protocol/"] },
       to: { path: NOBLE_CURVES },
     },
     {
@@ -245,6 +247,33 @@ module.exports = {
       severity: "error",
       from: { path: "^packages/relay/" },
       to: { path: "^packages/", pathNot: ["^packages/(relay|protocol)/"] },
+    },
+    {
+      name: "relay-only-from-cli-wire", // #30
+      severity: "error",
+      comment: "Outside the relay itself, only facta's cli/wire.ts imports it.",
+      from: { path: "^packages/", pathNot: ["^packages/relay/", "^packages/facta/src/cli/wire\\.ts$"] },
+      to: { path: "^packages/relay/" },
+    },
+    {
+      name: "relay-dynamic-only", // #30
+      severity: "error",
+      comment: "cli/wire.ts loads the relay with import(), so no other command pays for it at startup.",
+      from: { path: "^packages/facta/src/cli/wire\\.ts$" },
+      to: { path: "^packages/relay/", dependencyTypesNot: ["dynamic-import"] },
+    },
+    {
+      name: "relay-routes-no-storage", // #30
+      severity: "error",
+      comment: "Routes parse, call a service and map errors; only services reach the storage.",
+      from: { path: "^packages/relay/src/routes/" },
+      to: { path: "^packages/relay/src/storage/" },
+    },
+    {
+      name: "relay-storage-no-upper-layers", // #30
+      severity: "error",
+      from: { path: "^packages/relay/src/storage/" },
+      to: { path: "^packages/relay/src/(services|routes|http)/" },
     },
     {
       name: "protocol-imports-no-workspace-package", // rule 5

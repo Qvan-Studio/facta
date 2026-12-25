@@ -175,7 +175,8 @@ never holds keys.
   - anything but a composition root (daemon, CLI and eval wiring) imports an adapter;
   - the core, application services, daemon or clients import the eval wiring, which skips dedup
     and redaction and is for the eval and the bench only;
-  - the relay imports any workspace package but the protocol package.
+  - the relay imports any workspace package but the protocol package, or anything but the CLI's
+    `cli/wire.ts` imports the relay (and it does so with `import()`).
 
   Package `exports` maps hide internals.
 - **Application services.** One function per use case. They call ports only and own the
@@ -223,7 +224,7 @@ never holds keys.
 |---|---|
 | `packages/facta` | Core (domain, ports, application services), adapters (in-memory, SQLite, embedder, extractor), daemon, CLI, sync client |
 | `packages/protocol` | Header and request codecs, canonical encoding, signature checks, golden vectors |
-| `packages/relay` | The relay program. Imports only `packages/protocol`. |
+| `packages/relay` | The relay program (`facta relay`, `facta-relay`). Imports only `packages/protocol`. |
 
 ### Daemon
 
@@ -588,6 +589,46 @@ and "forget means forget".
  snapshots: headers + structures bundle + head content refs, signed Merkle root (2 kept)
  pairing mailbox: 128-bit id, 10-min TTL, the only unsigned endpoint
 ```
+
+### Relay rules
+
+The relay applies these itself; `packages/relay/README.md` lists the endpoints and settings.
+
+- **Signed paths are literal.** The signature is checked over the path exactly as received, never
+  a decoded or normalised form. The relay is served at the root of its origin, and no signed route
+  takes a query string.
+- **Group creation is trust on first use.** The genesis and the first `DeviceAdd` are signed by
+  the recovery key, and the request by the device that op adds.
+- **Trust.** The list always equals `replayTrust` from the genesis recovery key over the stored
+  trust headers: a header that sorts after all of them is applied as one step, a late one replays
+  everything. A trust header the replay ignores is refused, not stored.
+- **Who may write under a device id.** A header's `signerKey` may differ from its `deviceId` only
+  when the signer is the current recovery key, or the header is a `device-add` whose `subjectKey`
+  is its own `deviceId` and that id is new to the group: not trusted and with no stored header
+  (device reset). Otherwise one trusted device could push a far-future `hlc` under another's id
+  and block it for good.
+- **Limits that leave room to revoke and recover.** A group holds at most 5,000 trust headers and
+  its storage quota. Both have a fixed reserve above them (100 headers, 64 KiB) that covers exactly:
+  - a `device-remove` whose subject is a currently trusted key;
+  - a `recovery-rotate` signed by the current recovery key;
+  - a `device-add` signed by the current recovery key;
+  - the structure body of any of those three, once its header is stored;
+  - a `key-epoch` that comes after one of the three in the same push batch. A header that was
+    already stored (`duplicate`) does not count.
+
+  So a full group can still revoke a device, and a user who lost every device can enroll a new one,
+  which can then free space with `deleteBodies`. A client must push a revocation and its
+  `key-epoch` in one batch. The reserve does not cover the `key-epoch`'s own structure body (the
+  wrapped epoch keys): on a full group it gets 429 until content is deleted. Group creation does
+  not use the reserve. A trusted device can use the reserve up too.
+- **Order per device.** A new header's `hlc` must be greater than the newest stored `hlc` of its
+  `deviceId`, so a frontier pull never misses a header behind the frontier. A batch is all or
+  nothing.
+- **Retention.** Headers are append-only (database triggers). A content part goes only on a
+  `deleteBodies` signed by a trusted device (not the recovery key) and stays refused afterwards;
+  a structure part can never be removed.
+- **Files.** Body directories are named by the hex of the group id, not its base64url text: two
+  ids that differ only in case must not share a directory on a case-insensitive file system.
 
 ## Devices and keys
 

@@ -113,6 +113,16 @@ package does the same.
 the version before: without the flag, the new version gets its own copy of Node when yours can be
 copied.
 
+## `facta relay`
+
+```
+npx @qvan-studio/facta relay
+```
+
+Starts a self-hosted relay on `127.0.0.1:8710`, with its data in `$FACTA_HOME/relay`. It takes the
+flags of [`@qvan-studio/facta-relay`](../relay/README.md). Devices cannot sync through it yet: the
+client half is not built.
+
 ## `@qvan-studio/facta/eval` (unstable)
 
 This subpath exists for the recall eval and the latency bench. It builds the SQLite store and the

@@ -34,6 +34,7 @@
         "@noble/hashes": "2.5.0",
         "@noble/post-quantum": "0.8.0",
         "@qvan-studio/facta-protocol": "workspace:*",
+        "@qvan-studio/facta-relay": "workspace:*",
         "@scure/bip39": "2.5.0",
         "smol-toml": "1.9.1",
         "sqlite-vec": "0.1.9",
@@ -55,8 +56,16 @@
     "packages/relay": {
       "name": "@qvan-studio/facta-relay",
       "version": "0.0.0",
+      "bin": {
+        "facta-relay": "./dist/bin.js",
+      },
       "dependencies": {
         "@qvan-studio/facta-protocol": "workspace:*",
+        "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@noble/ciphers": "2.5.0",
+        "@noble/curves": "2.5.0",
       },
     },
   },

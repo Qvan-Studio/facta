@@ -123,11 +123,13 @@ export function snapshot(home, { version }) {
   };
 }
 
-/** Neither package is published, so npm must have taken the protocol from the tarball given to npx. */
-export function checkProtocolFromTarball(home) {
+/** No package is published, so npm must have taken the workspace dependencies from the tarballs given to npx. */
+export function checkWorkspaceDepsFromTarballs(home) {
   const npx = join(home, "npm-cache", "_npx");
   const locks = readdirSync(npx).map((dir) => join(npx, dir, "node_modules", ".package-lock.json")).filter((path) => existsSync(path));
-  const sources = locks.map((path) => json(path).packages["node_modules/@qvan-studio/facta-protocol"]?.resolved).filter(Boolean);
-  assert.ok(sources.length > 0, "npx's cache does not list the protocol package");
-  for (const source of sources) assert.match(source, /^file:/, `the protocol package came from ${source}`);
+  for (const name of ["@qvan-studio/facta-protocol", "@qvan-studio/facta-relay"]) {
+    const sources = locks.map((path) => json(path).packages[`node_modules/${name}`]?.resolved).filter(Boolean);
+    assert.ok(sources.length > 0, `npx's cache does not list ${name}`);
+    for (const source of sources) assert.match(source, /^file:/, `${name} came from ${source}`);
+  }
 }

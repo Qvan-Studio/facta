@@ -14,6 +14,7 @@ const COMMANDS: Readonly<Record<string, () => Promise<CommandModule>>> = {
   hook: () => import("./commands/hook.ts"),
   init: () => import("./commands/init.ts"),
   mcp: () => import("./commands/mcp.ts"),
+  relay: () => import("./commands/relay.ts"),
   status: () => import("./commands/status.ts"),
   upgrade: () => import("./commands/upgrade.ts"),
 };

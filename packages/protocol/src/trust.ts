@@ -54,44 +54,57 @@ function admit(headers: readonly TrustHeader[], root: string): string[] {
   return [...known].sort();
 }
 
-interface Walk {
+/** Who may act at one point of the replay. */
+export interface TrustAccess {
   readonly recoveryKey: string;
   readonly trusted: ReadonlySet<string>;
 }
 
-/** One header applied to the walk; undefined when its signer is not authorized at this point. */
-function step(walk: Walk, h: TrustHeader): Walk | undefined {
+interface Walk {
+  recoveryKey: string;
+  readonly trusted: Set<string>;
+}
+
+/** Applies one header to a walk its caller owns; false when its signer is not authorized here. */
+function step(walk: Walk, h: TrustHeader): boolean {
   const signer = signerOf(h);
   const byTrusted = walk.trusted.has(signer);
   const authorized = h.trustType === "key-epoch" ? byTrusted : byTrusted || signer === walk.recoveryKey;
-  if (!authorized) return undefined;
+  if (!authorized) return false;
   const subject = h.subjectKey;
-  switch (h.trustType) {
-    case "device-add":
-      return subject === undefined ? walk : { ...walk, trusted: new Set([...walk.trusted, subject]) };
-    case "device-remove":
-      return { ...walk, trusted: new Set([...walk.trusted].filter((key) => key !== subject)) };
-    case "recovery-rotate":
-      return subject === undefined ? walk : { ...walk, recoveryKey: subject };
-    default:
-      return walk;
+  if (subject === undefined) return true;
+  if (h.trustType === "device-add") walk.trusted.add(subject);
+  else if (h.trustType === "device-remove") walk.trusted.delete(subject);
+  else if (h.trustType === "recovery-rotate") walk.recoveryKey = subject;
+  return true;
+}
+
+/**
+ * One header after everything already replayed into `access`, without changing `access`; undefined
+ * when its signer is not authorized. The same as a full replay only if `header` sorts after them all.
+ */
+export function applyTrustStep(access: TrustAccess, header: TrustHeader): TrustAccess | undefined {
+  const walk: Walk = { recoveryKey: access.recoveryKey, trusted: new Set(access.trusted) };
+  return step(walk, header) ? walk : undefined;
+}
+
+/** `replayTrust` without `knownSigners`, whose fixpoint the relay has no use for. */
+export function replayAccess(root: TrustRoot, headers: readonly TrustHeader[]): TrustAccess & { readonly ignored: readonly string[] } {
+  const walk: Walk = { recoveryKey: root.recoveryKey, trusted: new Set() };
+  const ignored: string[] = [];
+  for (const h of headers.filter((h) => h.trustType !== undefined).sort(compareOrderKey)) {
+    if (!step(walk, h)) ignored.push(h.opId);
   }
+  return { ...walk, ignored };
 }
 
 /** Headers without a trustType are skipped. */
 export function replayTrust(root: TrustRoot, headers: readonly TrustHeader[]): TrustState {
-  const ordered = headers.filter((h) => h.trustType !== undefined).sort(compareOrderKey);
-  let walk: Walk = { recoveryKey: root.recoveryKey, trusted: new Set() };
-  const ignored: string[] = [];
-  for (const h of ordered) {
-    const next = step(walk, h);
-    if (next === undefined) ignored.push(h.opId);
-    else walk = next;
-  }
+  const { recoveryKey, trusted, ignored } = replayAccess(root, headers);
   return {
-    recoveryKey: walk.recoveryKey,
-    knownSigners: admit(ordered, root.recoveryKey),
-    trusted: [...walk.trusted].sort(),
+    recoveryKey,
+    knownSigners: admit(headers.filter((h) => h.trustType !== undefined), root.recoveryKey),
+    trusted: [...trusted].sort(),
     ignored,
   };
 }

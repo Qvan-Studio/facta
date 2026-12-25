@@ -68,14 +68,15 @@ describe("the home the install E2E may use", () => {
 describe("the tarballs the install E2E installs", () => {
   const facta = "qvan-studio-facta-0.1.0.tgz";
   const protocol = "qvan-studio-facta-protocol-0.0.0.tgz";
+  const relay = "qvan-studio-facta-relay-0.0.0.tgz";
 
-  it("are the Facta package and its protocol, one of each", async () => {
+  it("are the Facta package, its protocol and its relay, one of each", async () => {
     const { findTarballs } = await load<Preflight>("preflight.mjs");
-    await make(facta, protocol, "other.txt");
-    expect(findTarballs(scratch)).toEqual([join(scratch, facta), join(scratch, protocol)]);
+    await make(facta, protocol, relay, "other.txt");
+    expect(findTarballs(scratch)).toEqual([join(scratch, facta), join(scratch, protocol), join(scratch, relay)]);
   });
 
-  it.each([[[facta]], [[protocol]], [[facta, protocol, "qvan-studio-facta-0.0.9.tgz"]]])("are refused as %j", async (files) => {
+  it.each([[[facta, relay]], [[protocol, relay]], [[facta, protocol]], [[facta, protocol, relay, "qvan-studio-facta-0.0.9.tgz"]]])("are refused as %j", async (files) => {
     const { findTarballs } = await load<Preflight>("preflight.mjs");
     await make(...files);
     expect(() => findTarballs(scratch)).toThrow(/exactly one/);

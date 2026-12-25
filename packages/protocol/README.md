@@ -8,7 +8,7 @@ Everything in `src/` is pure.
 
 | Entry | Contents |
 |---|---|
-| `@qvan-studio/facta-protocol` | `OpHeader` and `OpHeaderSchema`, `canonicalize` (RFC 8785), `headerSigningInput`, `requestSigningInput` and the auth headers, strict Ed25519 `verify*` functions, `replayTrust`, a zod schema for every relay wire message, `WIRE_PROTOCOL_VERSION` |
+| `@qvan-studio/facta-protocol` | `OpHeader` and `OpHeaderSchema`, `canonicalize` (RFC 8785), `headerSigningInput`, `requestSigningInput` and the auth headers, strict Ed25519 `verify*` functions, `replayTrust` (with `replayAccess` and `applyTrustStep`, the relay's incremental form), a zod schema for every relay wire message, `WIRE_PROTOCOL_VERSION` |
 | `@qvan-studio/facta-protocol/testing` | `loadGolden(name)`, `goldenSeed(name)`: the frozen golden vectors, for test suites |
 
 Signing is not here. The client signs through its Crypto port; the relay never signs.
