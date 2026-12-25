@@ -44,6 +44,19 @@ function componentById(t: Tables, id: MemoryId): Op[] {
   return closure(t, [...(t.refs.get(id) ?? [])].flatMap((opId) => opOf(t, opId) ?? []));
 }
 
+/** A sealed op may be on a relay already, and a component op has materialized rows. */
+function discardUnpushed(t: Tables, opIds: readonly OpId[]): void {
+  for (const opId of opIds) {
+    const stored = t.ops.get(opId);
+    if (stored === undefined) continue;
+    if (!isGroupOp(stored.op)) throw new Error("only group ops can be discarded");
+    if (t.sync.pushStates.has(opId) || t.sync.envelopes.has(opId)) {
+      throw new Error("an op that was pushed cannot be discarded");
+    }
+    t.ops.delete(opId);
+  }
+}
+
 /** Closure over shared opRefs (the same set as #7's componentOf), order-key ascending. */
 function closure(t: Tables, seeds: readonly Op[]): Op[] {
   const seen = new Map<OpId, Op>();
@@ -72,6 +85,7 @@ export function createTxOps(t: Tables): StoreTx["ops"] {
     forComponent: (id) => componentById(t, id),
     dropBody: (opId) => dropBody(t, opId),
     restoreBody: (op) => restoreBody(t, op),
+    discardUnpushed: (opIds) => discardUnpushed(t, opIds),
   };
 }
 

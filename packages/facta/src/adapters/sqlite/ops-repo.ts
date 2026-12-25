@@ -1,5 +1,5 @@
 import type { MemoryId, OpId } from "../../core/op/ids.ts";
-import { isMemoryOp, type Frontier, type Op } from "../../core/op/types.ts";
+import { isGroupOp, isMemoryOp, type Frontier, type Op } from "../../core/op/types.ts";
 import type { OpLogHeader, OpPage, OpReads, StoreTx } from "../../core/ports/index.ts";
 import { isComponentOp, opRefs } from "../../core/reduce/index.ts";
 import { opToParts } from "../../core/op/schemas.ts";
@@ -30,6 +30,20 @@ const SELECT_OP = `SELECT ${OP_COLUMNS} FROM ops WHERE op_id = ?`;
 function componentOps(db: SqliteDriver, memoryIds: readonly MemoryId[]): Op[] {
   if (memoryIds.length === 0) return [];
   return db.prepare(COMPONENT_SQL).all<OpRow>(JSON.stringify(memoryIds)).map(rowToOp);
+}
+
+/** A sealed op may be on a relay already, and a component op has materialized rows. */
+function discardUnpushed(db: SqliteDriver, opIds: readonly OpId[]): void {
+  const select = db.prepare(SELECT_OP);
+  const pushed = db.prepare("SELECT 1 AS n FROM sync_push_state WHERE op_id = ? UNION SELECT 1 FROM sync_envelope WHERE op_id = ?");
+  const remove = db.prepare("DELETE FROM ops WHERE op_id = ?");
+  for (const opId of opIds) {
+    const row = select.get<OpRow>(opId);
+    if (row === undefined) continue;
+    if (!isGroupOp(rowToOp(row))) throw new Error("only group ops can be discarded");
+    if (pushed.get(opId, opId) !== undefined) throw new Error("an op that was pushed cannot be discarded");
+    remove.run(opId);
+  }
 }
 
 /** `markContentDropped` flags the transaction so it can truncate the WAL after COMMIT. */
@@ -63,6 +77,7 @@ export function createTxOps(db: SqliteDriver, now: () => number, markContentDrop
       const { content } = opToParts(op);
       return content !== null && restoreBody.run(JSON.stringify(content), op.opId).changes > 0;
     },
+    discardUnpushed: (opIds) => discardUnpushed(db, opIds),
   };
 }
 

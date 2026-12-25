@@ -9,6 +9,7 @@ import { createSqliteStore } from "../../src/adapters/sqlite/index.ts";
 import { buildOp } from "../../src/app/build-op.ts";
 import { commitOps } from "../../src/app/commit.ts";
 import { draftSyncIdentity } from "../../src/app/sync-identity.ts";
+import type { Clock } from "../../src/core/ports/index.ts";
 import { startDaemon, type RunningDaemon } from "../../src/daemon/daemon.ts";
 import type { Logger } from "../../src/daemon/log.ts";
 import { acquireDaemonLock, wireDaemon, type DaemonRuntime } from "../../src/daemon/wire.ts";
@@ -85,13 +86,18 @@ export function useSyncHomes() {
     return paths;
   };
 
-  const daemon = async (paths: FactaPaths): Promise<SyncDaemon> => {
+  const daemon = async (paths: FactaPaths, log: Logger = silent, clock?: Clock): Promise<SyncDaemon> => {
     const lock = acquireDaemonLock(paths.lock);
     const token = await ensureToken(paths);
     const config = await loadConfig(paths);
-    const overrides = { embedder: createFakeEmbedder(), viewerAssets: new Map(), userHome: paths.home };
-    const runtime = await wireDaemon({ paths, config, log: silent, overrides });
-    const running: RunningDaemon = await startDaemon({ paths, config, runtime, lock, token, log: silent, daemonVersion: FACTA_VERSION });
+    const overrides = {
+      embedder: createFakeEmbedder(),
+      viewerAssets: new Map(),
+      userHome: paths.home,
+      ...(clock === undefined ? {} : { clock }),
+    };
+    const runtime = await wireDaemon({ paths, config, log, overrides });
+    const running: RunningDaemon = await startDaemon({ paths, config, runtime, lock, token, log, daemonVersion: FACTA_VERSION });
     stops.push(() => running.stop("test"));
     const client = await connectDaemon({ socketPath: paths.socket, token });
     stops.push(async () => client.close());

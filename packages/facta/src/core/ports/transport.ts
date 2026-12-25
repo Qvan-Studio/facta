@@ -1,5 +1,6 @@
 import type { CreateGroupRequest, LatestSnapshotsResponse, OpHeader, SnapshotManifest } from "@qvan-studio/facta-protocol";
 import type { Frontier } from "../op/types.ts";
+import type { PairingMailbox } from "./pairing.ts";
 
 /*
  * The Transport port: what a relay does for one device (docs/design.md, "Sync"). Headers are
@@ -37,6 +38,8 @@ export interface Transport {
   putSnapshot(id: string, bytes: Uint8Array): Promise<void>;
   latestSnapshots(): Promise<readonly SnapshotListing[]>;
   getSnapshot(id: string): Promise<Uint8Array>;
+  /** Unsigned: usable before this device is in any group. */
+  readonly pairing: PairingMailbox;
 }
 
 export type TransportErrorKind =

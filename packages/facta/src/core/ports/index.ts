@@ -1,5 +1,6 @@
 export * from "./clock.ts";
 export * from "./crypto.ts";
+export * from "./pairing.ts";
 export * from "./embedder.ts";
 export * from "./store.ts";
 export * from "./store-sync.ts";

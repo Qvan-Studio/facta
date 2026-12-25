@@ -6,9 +6,9 @@ without anyone else being able to read it.
 > **Status: in development.** Local memory works when built from this repository: the daemon, the
 > MCP tools, the Claude Code hooks, `facta init`, `facta status`, the user service,
 > `facta upgrade`, `facta viewer` and opt-in transcript extraction. So do the
-> [self-hosted relay](packages/relay/README.md) and the sync client (`facta init --relay`, `push`,
-> `pull`, `sync`), but **a second device cannot join yet** (pairing is not built), so sync does not
-> connect two machines today. Nothing is published to npm yet, so to try it you build and pack it
+> [self-hosted relay](packages/relay/README.md), the sync client (`facta init --relay`, `push`,
+> `pull`, `sync`) and pairing a second device (`facta pair`, `facta join`); removing a device is not
+> built yet. Nothing is published to npm yet, so to try it you build and pack it
 > yourself ([the install test](.github/workflows/e2e.yml) shows how). Anything, including the
 > formats, may change before the first release.
 
@@ -21,9 +21,9 @@ Claude Code and Codex; Cursor, opencode and other MCP clients you add yourself.
 - **Local first.** Everything runs on your machine: SQLite with full-text and vector search, a
   local embedding model and a small daemon that runs as a user service. No account is needed, and
   after a one-time setup that downloads the embedding model, no network either.
-- **Sync you can trust** (pairing not built yet). Devices sync through a relay that only ever sees
+- **Sync you can trust.** Devices sync through a relay that only ever sees
   ciphertext, with end-to-end encryption and post-quantum key exchange.
-- **Free self-hosted sync** (pairing not built yet). You run the relay yourself and sync your own
+- **Free self-hosted sync.** You run the relay yourself and sync your own
   devices at no cost. Shared groups, planned after the first release, will use the same open protocol.
 - **Transcript extraction, if you turn it on.** Facta can also save facts from your Claude Code
   sessions, with a local Ollama model or your own key: see
@@ -37,8 +37,7 @@ For installing, upgrading and what `init` changes on your machine, see
 
 ## How it works
 
-The diagrams show the target. Pairing a second device and Facta Cloud are not built
-yet.
+The diagrams show the target. Facta Cloud is not built yet.
 
 ```
   coding agent ──MCP──▶ facta mcp (shim) ──▶ facta daemon ──▶ SQLite (FTS5 + vectors)

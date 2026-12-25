@@ -45,6 +45,10 @@ export interface StoreTx {
     /** Store the content part of an op that was appended without one (a snapshot's non-head,
      *  #35). False, and nothing written, when the op is unknown, has content, or `dropBody` ran. */
     restoreBody(op: Op): boolean;
+    /** Removes group ops that were never sealed or pushed, for a joiner giving up its own
+     *  unregistered group (#36). Unknown ids are no-ops; throws for an op with a push state and
+     *  for one that is not a group op. */
+    discardUnpushed(opIds: readonly OpId[]): void;
   };
   readonly memories: {
     /** Replace every materialized row of the component with `state`. */

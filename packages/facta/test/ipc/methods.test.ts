@@ -79,6 +79,10 @@ const EXAMPLES: Record<MethodName, { params: unknown; result: unknown }> = {
     params: {},
     result: { url: `http://127.0.0.1:4711/viewer#code=${"a".repeat(43)}`, expiresAt: "2026-12-15T10:01:00.000Z" },
   },
+  "sync.addDevice": {
+    params: { key: "device-key", kemPublicKey: "kem-key", name: "desktop" },
+    result: { opId: "01900000-0000-7000-8000-000000000000" },
+  },
   "sync.push": { params: {}, result: { pushed: 3, pulled: 0, held: 1, rejected: 0, conflicts: 0 } },
   "sync.pull": {
     params: { dryRun: true },

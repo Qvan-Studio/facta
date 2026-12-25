@@ -3,7 +3,7 @@ import { b64u, CROCKFORD32_RE, deviceId, publicKey, signature, syncGroupId, time
 
 /* Shapes only. Who writes which slot, and when, is the pairing state machine's concern. */
 
-export const PAIRING_SLOTS = ["j-commit", "a-reveal", "j-reveal", "a-encap", "j-identity", "a-grant", "a-abort", "j-abort"] as const;
+export const PAIRING_SLOTS = ["j-commit", "a-reveal", "j-reveal", "a-encap", "j-nonce", "j-identity", "a-grant", "a-abort", "j-abort"] as const;
 export type PairingSlot = (typeof PAIRING_SLOTS)[number];
 
 export const MAX_GRANT_EPOCHS = 1000;
@@ -17,10 +17,10 @@ export const CreateMailboxResponseSchema = z.strictObject({ mailboxId, expiresAt
 export type CreateMailboxResponse = z.infer<typeof CreateMailboxResponseSchema>;
 
 export const PairingCommitSchema = z.strictObject({ v: z.literal(1), commitment: b64u(32) });
-/** Slot `a-reveal`. */
+/** Slots `a-reveal` and `j-nonce`. */
 export const PairingNonceSchema = z.strictObject({ v: z.literal(1), nonce: b64u(32) });
 /** Slot `j-reveal`. */
-export const PairingRevealSchema = z.strictObject({ v: z.literal(1), kemPublicKey: KEM_PUBLIC_KEY, nonce: b64u(32) });
+export const PairingRevealSchema = z.strictObject({ v: z.literal(1), kemPublicKey: KEM_PUBLIC_KEY });
 /** Slot `a-encap`. */
 export const PairingEncapSchema = z.strictObject({ v: z.literal(1), cipherText: KEM_CIPHERTEXT });
 /** Slots `j-identity` and `a-grant`. */

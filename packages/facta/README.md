@@ -131,6 +131,9 @@ facta status                                   # what waits, and why
 facta push | facta pull | facta sync           # one cycle now
 facta sync --resync                            # take the best snapshot first
 facta pull --dry-run                           # what a pull would bring; applies nothing
+facta pair                                     # on a device of the group
+facta join <code> --relay <url>                # on the new device; facta pair prints this line
+facta device list                              # name, short id, when and by whom it was added
 ```
 
 A snapshot only saves work: the push goes first, when it cannot be downloaded or applied the sync
@@ -145,8 +148,28 @@ upload speed a snapshot needs is therefore its size times 8, divided by 60: abou
 slower connection the upload is tried once a day, five times, and then left alone until
 `facta sync --resync`; another of your devices can still make the snapshot.
 
-**A second device cannot join yet** (pairing is not built), so today only the device that made the
-sync keys uses a relay.
+### Adding a device
+
+Install on the new device with `facta init`, then run `facta pair` on a device that already syncs
+and the command it prints on the new one, within 10 minutes. Both show six digits: **answer yes
+only when they are the same on both screens.** Anything else aborts the pairing. The new device
+then has every memory, older ones included. If `init` made it sync keys of its own that no relay
+knows, `join` asks before discarding them and their recovery phrase.
+
+If `join` could not check the group's log, automatic sync stays paused, nothing is pushed and
+`facta status` says what to do: usually `facta sync`, which checks again and restores your sync
+mode. If `join` ended early after you said yes, or was killed, sync may stay paused too, because
+the other device may already have added this one: run `facta pair` and `facta join` again, or
+follow what the command and `facta status` say to give up. A group with more than
+about 28 key epochs cannot pair yet.
+
+Both exit 0 when paired, 1 when aborted or refused and 2 on wrong usage. `join` exits 3 when it
+got the group's keys but could not read the group's log to check that this device was added: run
+`facta sync`, which checks. When stdout is not a
+terminal, `pair` prints `FACTA_PAIR_CODE=<code>`, both print `FACTA_SAS=<6 digits>`, and each
+question is answered by one line (`y` or `n`) on stdin.
+
+Removing a device is not built yet.
 
 `init --relay` needs sync keys, which `init` makes in a terminal. It saves the URL and registers
 this device's sync group, without asking for the recovery phrase. If the registration fails, run it

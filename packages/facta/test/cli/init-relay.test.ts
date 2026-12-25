@@ -34,7 +34,10 @@ const relayOf = async (world: FakeWorld): Promise<unknown> =>
   (JSON.parse(await readFile(world.ctx.paths.config, "utf8")) as { relay?: unknown }).relay;
 const pending = (home: string): boolean => createNobleCrypto({ factaHome: home }).pendingBootstrap() !== null;
 
-describe("facta init --relay", () => {
+/** Some of these tests run `init` four times, which can pass the default 5 s on a busy Windows runner. */
+const INIT_TIMEOUT_MS = 20_000;
+
+describe("facta init --relay", { timeout: INIT_TIMEOUT_MS }, () => {
   const relays = useRelays();
   const makeWorld = useWorlds();
 

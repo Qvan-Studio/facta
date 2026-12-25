@@ -5,11 +5,13 @@ import { CAUGHT_UP_AT, CAUGHT_UP_GROUP, isCaughtUp } from "../app/retention.ts";
 import { createSyncService, type SyncLogEvent, type SyncService } from "../app/sync/index.ts";
 import { relayChange } from "../app/sync/relay-origin.ts";
 import { readHeads, readSyncStatus, type LoopSnapshot, type StatusJson } from "../app/sync/status.ts";
+import { commitDeviceAdd } from "../app/trust-ops.ts";
 import type { Clock, Crypto, Store, Transport } from "../core/ports/index.ts";
 import type { FactaConfig } from "../home/config.ts";
-import type { SyncPreview, SyncRun } from "../ipc/methods.ts";
+import type { MethodParams, SyncPreview, SyncRun } from "../ipc/methods.ts";
 import type { Logger } from "./log.ts";
 import { BAD_KEYS_MESSAGE, NO_KEYS_MESSAGE, NO_RELAY_MESSAGE, SyncUnavailableError } from "./sync-errors.ts";
+import { checkingJoin, joinNotice, refuseCutShortJoin } from "./sync-join.ts";
 import { createSyncLoop, type CycleResult, type RunKind, type SyncLoop } from "./sync-loop.ts";
 
 /*
@@ -25,6 +27,8 @@ export interface DaemonSync {
   start(afterCommit: () => void): void;
   stop(): Promise<void>;
   notifyLocalWrite(): void;
+  /** `facta pair`'s DeviceAdd, stamped by this process's clock. */
+  addDevice(device: MethodParams<"sync.addDevice">): Promise<string>;
   push(): Promise<SyncRun>;
   pull(dryRun: boolean): Promise<SyncPreview>;
   /** `resync`: take the best snapshot first. */
@@ -49,6 +53,8 @@ export interface DaemonSyncDeps {
   readonly device: { readonly deviceId: string; readonly syncGroupId: string };
   readonly config: FactaConfig;
   readonly loadConfig: () => Promise<FactaConfig>;
+  /** Puts back the sync mode a join paused, once its check has passed. */
+  readonly endJoinPause: () => Promise<void>;
   /** A transport to the relay at this URL; called only once the device has sync keys. */
   readonly connect: (relayUrl: string, crypto: Crypto) => Transport;
   /** Ends requests in flight, so a stop does not wait for the relay. */
@@ -69,19 +75,25 @@ function logEvent(log: Logger, { event, opId, deviceId, why }: SyncLogEvent): vo
 interface State {
   settings: Settings;
   crypto: Crypto | null;
-  service: { readonly url: string; readonly sync: SyncService } | null;
+  /** Reads config.json again; never rejects. */
+  refresh: () => Promise<void>;
+  /** `key` is the relay URL and the group id: the transport is bound to both. */
+  service: { readonly key: string; readonly sync: SyncService } | null;
   afterCommit: () => void;
 }
 
-/** The service of the configured relay, made once per URL. */
+/** The service of the configured relay, made once per URL and group: `facta join` changes the group. */
 function serviceFor(deps: DaemonSyncDeps, state: State): SyncService {
   const url = state.settings.relay?.url;
   if (url === undefined) throw new SyncUnavailableError(NO_RELAY_MESSAGE);
   const { store, clock, device } = deps;
   const { crypto } = state;
   if (crypto === null) throw new SyncUnavailableError(BAD_KEYS_MESSAGE);
-  if (crypto.group() === null) throw new SyncUnavailableError(NO_KEYS_MESSAGE);
-  if (state.service?.url !== url) {
+  refuseCutShortJoin(crypto, state.settings.sync.pendingJoin);
+  const group = crypto.group();
+  if (group === null) throw new SyncUnavailableError(NO_KEYS_MESSAGE);
+  const key = `${url} ${group.syncGroupId}`;
+  if (state.service?.key !== key) {
     const sync = createSyncService({
       store,
       transport: deps.connect(url, crypto),
@@ -93,7 +105,17 @@ function serviceFor(deps: DaemonSyncDeps, state: State): SyncService {
       afterCommit: () => state.afterCommit(),
       log: (event) => logEvent(deps.log, event),
     });
-    state.service = { url, sync };
+    const checked = checkingJoin(sync, {
+      store,
+      crypto,
+      deviceId: device.deviceId,
+      pendingJoin: () => state.settings.sync.pendingJoin,
+      endPause: async () => {
+        await deps.endJoinPause();
+        await state.refresh();
+      },
+    });
+    state.service = { key, sync: checked };
   }
   return state.service.sync;
 }
@@ -119,18 +141,31 @@ async function status(deps: DaemonSyncDeps, state: State, loop: SyncLoop): Promi
     mode: relay === null ? "off" : sync.mode,
     loop: await loopState(store, relay?.url, loop),
   });
-  return { sync: read, heads: await readHeads({ store, crypto }) };
+  const notice = joinNotice(crypto, sync.pendingJoin);
+  return { sync: notice === undefined ? read : { ...read, notice }, heads: await readHeads({ store, crypto }) };
+}
+
+/** Needs no relay: the DeviceAdd waits in the outbox like any other op. */
+async function addDevice(deps: DaemonSyncDeps, state: State, { key, kemPublicKey, name }: MethodParams<"sync.addDevice">): Promise<string> {
+  const { store, clock, device } = deps;
+  const { crypto } = state;
+  const syncGroupId = crypto?.group()?.syncGroupId;
+  if (syncGroupId === undefined) throw new SyncUnavailableError(NO_KEYS_MESSAGE);
+  const trust = { store, clock, deviceId: device.deviceId, syncGroupId };
+  return commitDeviceAdd(trust, { type: "device-add/v1", key, kemPublicKey, name });
 }
 
 /**
  * With a relay, a log that lacks another device's ops could expire or drop what is in use there. So
  * the gate is open only while this group's log was pulled up to its last page within the last 24
- * hours and no pull runs, and it stays shut once a pull has started after it was opened.
+ * hours and no pull runs, and it stays shut once a pull has started after it was opened. While a
+ * join waits for its check, the log is not yet one to clean on.
  */
 function logGate({ clock }: DaemonSyncDeps, state: State, loop: SyncLoop): LogGate {
   const startedBefore = loop.pullsStarted();
   return (tx) => {
     if (state.settings.relay === null) return true;
+    if (state.settings.sync.pendingJoin !== undefined) return false;
     if (loop.isPulling() || loop.pullsStarted() !== startedBefore) return false;
     const group = state.crypto?.group()?.syncGroupId;
     if (group === undefined) return false;
@@ -140,7 +175,13 @@ function logGate({ clock }: DaemonSyncDeps, state: State, loop: SyncLoop): LogGa
 }
 
 export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
-  const state: State = { settings: settingsOf(deps.config), crypto: deps.crypto, service: null, afterCommit: () => undefined };
+  const state: State = {
+    settings: settingsOf(deps.config),
+    crypto: deps.crypto,
+    service: null,
+    afterCommit: () => undefined,
+    refresh: () => refresh(),
+  };
   const loop = createSyncLoop({
     service: () => serviceFor(deps, state),
     refresh: () => refresh(),
@@ -200,6 +241,7 @@ export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
       await refresh(); // a relay added to config.json since the last request counts
       return logGate(deps, state, loop);
     },
+    addDevice: (added) => addDevice(deps, state, added),
     push: () => runNow("push"),
     run: (resync) => runNow(resync === true ? "resync" : "sync"),
     pull: async (dryRun) => (dryRun ? preview() : runNow("pull")),

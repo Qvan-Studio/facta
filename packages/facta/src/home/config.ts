@@ -44,9 +44,16 @@ const relaySchema = z.object({
 /** A day: a longer timer would overflow and fire at once. */
 const MAX_INTERVAL_SECONDS = 86_400;
 
+const syncMode = z.enum(["auto", "manual"]);
+
 const syncSchema = z.object({
-  mode: z.enum(["auto", "manual"]).default("auto"),
+  mode: syncMode.default("auto"),
   intervalSeconds: z.number().int().min(1).max(MAX_INTERVAL_SECONDS).default(30),
+  /**
+   * Written by `facta join`: sync is paused until this DeviceAdd is found in the pulled log. With
+   * no id yet, the join is holding this device's own group back from every registration.
+   */
+  pendingJoin: z.object({ deviceAddOpId: z.string().min(1).max(64).optional(), resume: syncMode }).optional(),
 });
 export type SyncConfig = z.infer<typeof syncSchema>;
 
@@ -103,17 +110,56 @@ export function extractionEnabled(config: FactaConfig): boolean {
   return config.extraction?.enabled === true;
 }
 
+type RawConfig = Readonly<Record<string, unknown>>;
+type RawSync = Readonly<Record<string, unknown>> & {
+  readonly mode?: SyncConfig["mode"];
+  readonly pendingJoin?: SyncConfig["pendingJoin"];
+};
+
+/** The file's own JSON, so that writing it back keeps every key. */
+async function readRaw(paths: FactaPaths): Promise<RawConfig> {
+  const text = await readFile(paths.config, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return "{}";
+    throw error;
+  });
+  return JSON.parse(text) as RawConfig;
+}
+
+const writeRaw = (paths: FactaPaths, next: RawConfig): Promise<void> =>
+  writeFileAtomic(paths.config, `${JSON.stringify(next, null, 2)}\n`);
+
 /**
  * Sets `relay.url` and leaves every other key as the file has it. The caller has validated the
  * file with `loadConfig` and the URL with `relayOrigin`.
  */
 export async function saveRelayUrl(paths: FactaPaths, url: string): Promise<void> {
-  const text = await readFile(paths.config, "utf8").catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return "{}";
-    throw error;
-  });
-  const next = { ...(JSON.parse(text) as Record<string, unknown>), relay: { url } };
-  await writeFileAtomic(paths.config, `${JSON.stringify(next, null, 2)}\n`);
+  await writeRaw(paths, { ...(await readRaw(paths)), relay: { url } });
+}
+
+/**
+ * A join's write: the relay, sync in manual mode, and what is still to be checked, once known. The mode
+ * to go back to is the one from before the first join that was never checked. Returns the undo of
+ * this write, which puts `relay` and `sync` back as they were.
+ */
+export async function pauseSyncForJoin(paths: FactaPaths, url: string, deviceAddOpId?: string): Promise<() => Promise<void>> {
+  const current = await readRaw(paths);
+  const earlier = (current.sync ?? {}) as RawSync;
+  const resume = earlier.pendingJoin?.resume ?? earlier.mode ?? "auto";
+  const sync = { ...earlier, mode: "manual", pendingJoin: { deviceAddOpId, resume } };
+  await writeRaw(paths, { ...current, relay: { url }, sync });
+  return async () => {
+    const { relay: _relay, sync: _sync, ...rest } = await readRaw(paths);
+    const kept = Object.entries(current).filter(([key]) => key === "relay" || key === "sync");
+    await writeRaw(paths, { ...rest, ...Object.fromEntries(kept) });
+  };
+}
+
+/** The join was checked: the earlier mode, and nothing left to check. Does nothing twice. */
+export async function endJoinPause(paths: FactaPaths): Promise<void> {
+  const current = await readRaw(paths);
+  const { pendingJoin, ...sync } = (current.sync ?? {}) as RawSync;
+  if (pendingJoin === undefined) return;
+  await writeRaw(paths, { ...current, sync: { ...sync, mode: pendingJoin.resume } });
 }
 
 /** A custom message is one of ours and fixed; zod's own could name what the file holds. */
