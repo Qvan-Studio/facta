@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { headsSchema, syncStatusSchema } from "../core/sync/status-schema.ts";
 import { ExtractionStatusSchema, MemoryCountsSchema } from "../ipc/methods.ts";
 
 /* What `facta status --json` prints. */
@@ -27,9 +28,6 @@ const ServiceSchema = z.strictObject({
   definitionPath: z.string().nullable(),
 });
 
-/** Filled in by later work: #33 (sync). */
-const LaterSectionSchema = z.record(z.string(), z.unknown()).optional();
-
 export const StatusReportJson = z.strictObject({
   cliVersion: z.string(),
   home: z.string(),
@@ -48,6 +46,10 @@ export const StatusReportJson = z.strictObject({
   }),
   service: ServiceSchema,
   extraction: ExtractionStatusSchema.optional(),
-  sync: LaterSectionSchema,
+  /** Both come from a running daemon: nothing here opens the database. */
+  sync: syncStatusSchema.optional(),
+  heads: headsSchema.optional(),
+  /** Why a running daemon gave no sync section. */
+  syncProblem: z.string().optional(),
 });
 export type StatusReport = z.infer<typeof StatusReportJson>;

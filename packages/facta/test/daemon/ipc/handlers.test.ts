@@ -46,6 +46,19 @@ function spyServices(): { services: MemoryService; calls: Calls } {
   return { services, calls };
 }
 
+/** Each call is recorded by name; the loop behind it has its own tests. */
+function spySync(calls: string[] = []) {
+  const run = { pushed: 1, pulled: 2, held: 0, rejected: 0, conflicts: 0 };
+  return {
+    push: () => (calls.push("push"), Promise.resolve(run)),
+    pull: (dryRun: boolean) => (calls.push(dryRun ? "preview" : "pull"), Promise.resolve(run)),
+    run: () => (calls.push("run"), Promise.resolve(run)),
+    register: () => (calls.push("register"), Promise.resolve("registered" as const)),
+    status: () => (calls.push("status"), Promise.reject(new Error("not used"))),
+    forksSeen: (ids: readonly string[]) => (calls.push(`seen ${ids.length}`), Promise.resolve()),
+  };
+}
+
 describe("buildMethodHandlers", () => {
   const dirs: string[] = [];
   afterEach(async () => {
@@ -67,6 +80,7 @@ describe("buildMethodHandlers", () => {
     const handlers = buildMethodHandlers({
       services,
       embedWorker: { kick },
+      sync: spySync(),
       status: () => Promise.reject(new Error("not used")),
       viewerLaunch: () => Promise.reject(new Error("not used")),
       requestShutdown: shutdown,
@@ -147,6 +161,7 @@ describe("buildMethodHandlers", () => {
     const handlers = buildMethodHandlers({
       services: { remember: () => Promise.reject(new ConflictError()) } as unknown as MemoryService,
       embedWorker: { kick },
+      sync: spySync(),
       status: () => Promise.reject(new Error("not used")),
       viewerLaunch: () => Promise.reject(new Error("not used")),
       requestShutdown: () => undefined,
@@ -165,6 +180,7 @@ describe("buildMethodHandlers", () => {
         ),
       } as unknown as MemoryService,
       embedWorker: { kick: () => undefined },
+      sync: spySync(),
       status: () => Promise.reject(new Error("not used")),
       viewerLaunch: () => Promise.reject(new Error("not used")),
       requestShutdown: () => undefined,
@@ -229,5 +245,25 @@ describe("error mapping over the socket", () => {
     const params = { ctx: { agent: "cli" }, text: "x", source: "extracted" } as unknown as Parameters<DaemonClient["call"]>[1];
     const error = await client.call("memory.remember", params as never).catch((e: unknown) => e);
     expect((error as DaemonCallError).code).toBe(JsonRpcCode.invalidParams);
+  });
+
+  it("passes each sync method to the daemon's sync, with its flag", async () => {
+    const called: string[] = [];
+    const handlers = buildMethodHandlers({
+      services: {} as MemoryService,
+      embedWorker: { kick: () => undefined },
+      sync: spySync(called),
+      status: () => Promise.reject(new Error("not used")),
+      viewerLaunch: () => Promise.reject(new Error("not used")),
+      requestShutdown: () => undefined,
+    });
+    await handlers["sync.push"]({});
+    await handlers["sync.pull"]({});
+    await handlers["sync.pull"]({ dryRun: true });
+    await handlers["sync.run"]({});
+    expect(await handlers["sync.register"]({})).toEqual({ result: "registered" });
+    await expect(handlers["sync.status"]({})).rejects.toThrow();
+    expect(await handlers["sync.forksSeen"]({ ids: ["0194f7c2-0000-7000-8000-00000000000a"] })).toEqual({ ok: true });
+    expect(called).toEqual(["push", "pull", "preview", "run", "register", "status", "seen 1"]);
   });
 });

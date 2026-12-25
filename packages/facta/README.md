@@ -32,7 +32,8 @@ phrase down:** it is not stored on this device, and you need it if you lose ever
 have confirmed it, `init` clears the screen and the scrollback, then stores the keys; if that
 fails, it says whether the words you wrote down still count. A terminal that ignores the clearing,
 a terminal multiplexer or a session log may still hold the words. Without
-a terminal it creates no sync keys; run `init` in a terminal later. Sync itself is not built yet.
+a terminal it creates no sync keys; run `init` in a terminal later. [Sync](#sync) is off until you
+name a relay.
 
 `init` downloads the embedding model (about 111 MB). After that, Facta works with no network.
 
@@ -120,8 +121,39 @@ npx @qvan-studio/facta relay
 ```
 
 Starts a self-hosted relay on `127.0.0.1:8710`, with its data in `$FACTA_HOME/relay`. It takes the
-flags of [`@qvan-studio/facta-relay`](../relay/README.md). Devices cannot sync through it yet: the
-client half is not built.
+flags of [`@qvan-studio/facta-relay`](../relay/README.md).
+
+## Sync
+
+```
+facta init --relay https://relay.example.com   # or http://127.0.0.1:8710 for a relay on this machine
+facta status                                   # what waits, and why
+facta push | facta pull | facta sync           # one cycle now
+facta pull --dry-run                           # what a pull would bring; applies nothing
+```
+
+**A second device cannot join yet** (pairing is not built), so today only the device that made the
+sync keys uses a relay.
+
+`init --relay` needs sync keys, which `init` makes in a terminal. It saves the URL and registers
+this device's sync group, without asking for the recovery phrase. If the registration fails, run it
+again, with a corrected URL if it was mistyped. Once registered, the group stays on that relay:
+changing to another one is not supported, also after removing `relay` from `config.json` (the same
+URL works again). The daemon then syncs on its own: every 30 seconds and shortly after you write. To move
+ops only when you ask, set this in `config.json`:
+
+```json
+{ "sync": { "mode": "manual" } }
+```
+
+The daemon reads the file again before every cycle it starts on its own, so switching to manual, or
+removing `relay`, stops the next one. In manual mode or without a relay it starts none, so a change
+back to auto is picked up by the next `facta push`, `pull`, `sync` or `status`. A file that is
+invalid changes nothing: the daemon keeps the settings it had.
+
+`intervalSeconds` sets the interval in auto mode. `push`, `pull` and `sync` need a running daemon
+and exit 1 when they fail. `facta status --json` carries the same under `sync`, plus `heads`, a
+count and digest of the live memories for comparing two devices.
 
 ## Transcript extraction
 

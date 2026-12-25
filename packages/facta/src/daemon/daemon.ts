@@ -152,6 +152,7 @@ export async function startDaemon(opts: StartDaemonOptions, extraListeners: Arra
       memories: await runtime.memoryCounts(),
       ...(runtime.extractionStatus === undefined ? {} : { extraction: await runtime.extractionStatus() }),
     }),
+    sync: runtime.sync,
     viewerLaunch: async () => {
       await startup; // the port is known only once the HTTP server listens
       if (httpPort === null) throw new Error("no HTTP listener");
@@ -187,6 +188,7 @@ export async function startDaemon(opts: StartDaemonOptions, extraListeners: Arra
       startedAt,
     });
     markStarted();
+    runtime.sync.start(() => embedWorker.kick());
   } catch (error) {
     await Promise.all(started.map((listener) => attempt(log, "listener stop failed", () => listener.stop(0))));
     await attempt(log, "embed worker stop failed", () => embedWorker.stop());

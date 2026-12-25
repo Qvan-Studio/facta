@@ -15,6 +15,8 @@ import { FakeClock } from "../../support/fake-clock.ts";
 export const START = Date.UTC(2026, 0, 1);
 export const SCOPE = "repo:acme/widgets" as const;
 export const CTX = { agent: "test-agent", sessionId: "session-1" };
+/** The origin every replica's transport stands for. */
+export const RELAY = "https://relay.example.com";
 
 /** How a replica reaches its relay. */
 export type Connect = (client: { deviceId: string; syncGroupId: string; crypto: Crypto }) => Transport;
@@ -64,6 +66,7 @@ export async function makeReplica(
   const deps = (over = connected()): SyncDeps => ({
     store,
     transport: over,
+    relayOrigin: RELAY,
     crypto,
     clock,
     localDeviceId: device.deviceId,

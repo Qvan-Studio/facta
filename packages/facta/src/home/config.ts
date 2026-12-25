@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
 import type { FactaPaths } from "./paths.ts";
+import { writeFileAtomic } from "./secure-fs.ts";
 
 export const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b-instruct";
 export const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
@@ -18,6 +19,36 @@ function isPlainHttpUrl(url: string): boolean {
   const { protocol, username, password, search, hash } = new URL(url);
   return (protocol === "http:" || protocol === "https:") && `${username}${password}${search}${hash}` === "";
 }
+
+/**
+ * The origin of a relay URL, or null: https, or http on this machine only, and nothing after the
+ * host (the relay is served at the root). The same rule `transport-http` applies.
+ */
+export function relayOrigin(value: string): string | null {
+  if (!URL.canParse(value)) return null;
+  const url = new URL(value);
+  const secure = url.protocol === "https:" || (url.protocol === "http:" && isLoopbackUrl(value));
+  const bare = `${url.username}${url.password}${url.search}${url.hash}` === "" && url.pathname === "/";
+  return secure && bare ? url.origin : null;
+}
+
+const relaySchema = z.object({
+  url: z.string().transform((value, ctx) => {
+    const origin = relayOrigin(value);
+    if (origin !== null) return origin;
+    ctx.addIssue({ code: "custom", message: "must be https://host[:port], or http: for this machine" });
+    return z.NEVER;
+  }),
+});
+
+/** A day: a longer timer would overflow and fire at once. */
+const MAX_INTERVAL_SECONDS = 86_400;
+
+const syncSchema = z.object({
+  mode: z.enum(["auto", "manual"]).default("auto"),
+  intervalSeconds: z.number().int().min(1).max(MAX_INTERVAL_SECONDS).default(30),
+});
+export type SyncConfig = z.infer<typeof syncSchema>;
 
 const extractionFields = z
   .strictObject({
@@ -62,12 +93,27 @@ export const FactaConfigSchema = z.looseObject({
   daemon: z.object({ httpPort: z.number().int().min(0).max(65535).default(0) }).default({ httpPort: 0 }),
   logLevel: z.enum(["debug", "info", "warn", "error"]).default("info"),
   extraction: ExtractionConfigSchema.optional(),
+  relay: relaySchema.nullable().default(null),
+  sync: syncSchema.default({ mode: "auto", intervalSeconds: 30 }),
 });
 export type FactaConfig = z.infer<typeof FactaConfigSchema>;
 
 /** Off unless the user turned it on. */
 export function extractionEnabled(config: FactaConfig): boolean {
   return config.extraction?.enabled === true;
+}
+
+/**
+ * Sets `relay.url` and leaves every other key as the file has it. The caller has validated the
+ * file with `loadConfig` and the URL with `relayOrigin`.
+ */
+export async function saveRelayUrl(paths: FactaPaths, url: string): Promise<void> {
+  const text = await readFile(paths.config, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return "{}";
+    throw error;
+  });
+  const next = { ...(JSON.parse(text) as Record<string, unknown>), relay: { url } };
+  await writeFileAtomic(paths.config, `${JSON.stringify(next, null, 2)}\n`);
 }
 
 /** A custom message is one of ours and fixed; zod's own could name what the file holds. */

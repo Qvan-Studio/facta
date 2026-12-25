@@ -1,5 +1,6 @@
 import type { CallContext, MemoryService } from "../../app/index.ts";
 import type { MemoryScope } from "../../core/op/types.ts";
+import type { DaemonSync } from "../sync.ts";
 import type { ClientContext, MethodName, MethodParams, MethodResult } from "../../ipc/methods.ts";
 import { asScope, recallScopes, resolveRequestScopes, writeScope } from "../scope-context.ts";
 
@@ -20,6 +21,7 @@ export interface HandlerContext {
   readonly status: () => Promise<MethodResult<"daemon.status">>;
   /** A new single-use viewer URL. */
   readonly viewerLaunch: () => Promise<MethodResult<"viewer.launchCode">>;
+  readonly sync: Omit<DaemonSync, "start" | "stop" | "notifyLocalWrite">;
   /** Starts the shutdown and returns at once, so `daemon.shutdown` can answer first. */
   readonly requestShutdown: () => void;
 }
@@ -105,10 +107,30 @@ function readHandlers({ services }: HandlerContext): ReadHandlers {
   };
 }
 
+type SyncMethod = "sync.push" | "sync.pull" | "sync.run" | "sync.register" | "sync.status" | "sync.forksSeen";
+type SyncHandlers = Pick<MethodHandlers, SyncMethod>;
+
+function syncHandlers({ sync }: HandlerContext): SyncHandlers {
+  return {
+    "sync.push": () => sync.push(),
+    "sync.pull": (p) => sync.pull(p.dryRun === true),
+    "sync.run": () => sync.run(),
+    async "sync.register"() {
+      return { result: await sync.register() };
+    },
+    "sync.status": () => sync.status(),
+    async "sync.forksSeen"(p) {
+      await sync.forksSeen(p.ids);
+      return { ok: true };
+    },
+  };
+}
+
 export function buildMethodHandlers(ctx: HandlerContext): MethodHandlers {
   return {
     ...writeHandlers(ctx),
     ...readHandlers(ctx),
+    ...syncHandlers(ctx),
     "viewer.launchCode": () => ctx.viewerLaunch(),
     "daemon.status": () => ctx.status(),
     "daemon.shutdown"() {

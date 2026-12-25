@@ -23,6 +23,8 @@ export interface SyncLogEvent {
 export interface SyncDeps {
   readonly store: Store;
   readonly transport: Transport;
+  /** The relay `transport` speaks to. */
+  readonly relayOrigin: string;
   readonly crypto: Crypto;
   readonly clock: Clock;
   readonly localDeviceId: string;

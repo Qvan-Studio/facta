@@ -164,6 +164,7 @@ export function syncStoreContract(makeStore: MakeStore): void {
       });
       expect(await store.sync.rejected(10)).toEqual([entry(b, 2), entry(a, 1)]);
       expect(await store.sync.rejected(1)).toEqual([entry(b, 2)]);
+      expect(await store.sync.rejectedCount()).toBe(2);
     });
 
     it("stores named values", async () => {

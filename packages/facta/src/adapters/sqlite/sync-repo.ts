@@ -112,6 +112,7 @@ export function createSyncReads(db: SqliteDriver): SyncStateReads {
         .prepare("SELECT op_id AS opId, device_id AS deviceId, why, at FROM sync_rejected ORDER BY at DESC, op_id DESC LIMIT ?")
         .all<RejectedEntry>(limit)
         .map((row) => ({ ...row })),
+    rejectedCount: async () => db.prepare("SELECT count(*) AS n FROM sync_rejected").get<{ n: number }>()?.n ?? 0,
     getValue: async (key) => db.prepare("SELECT value FROM sync_kv WHERE key = ?").get<{ value: string }>(key)?.value,
   };
 }

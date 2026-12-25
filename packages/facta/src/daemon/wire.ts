@@ -9,16 +9,18 @@ import { createOllamaExtractor } from "../adapters/extractor-ollama/ollama-extra
 import { createOpenAiCompatibleExtractor } from "../adapters/extractor-openai-compatible/openai-compatible-extractor.ts";
 import { openSqliteExtractionQueue } from "../adapters/sqlite/extraction-queue.ts";
 import { createSqliteStore } from "../adapters/sqlite/index.ts";
+import { createHttpTransport } from "../adapters/transport-http/transport-http.ts";
 import { createMemoryService, type AppDeps, type MemoryService } from "../app/index.ts";
 import { repairBootstrapOps } from "../app/sync-identity.ts";
 import { latestHlc } from "../core/hlc.ts";
 import { newUuidV7 } from "../core/op/ids.ts";
-import { ExtractorError, type Clock, type Embedder, type Extractor, type Store } from "../core/ports/index.ts";
+import { ExtractorError, type Clock, type Crypto, type Embedder, type Extractor, type Store, type Transport } from "../core/ports/index.ts";
 import {
   DEFAULT_OLLAMA_BASE_URL,
   DEFAULT_OLLAMA_MODEL,
   extractionEnabled,
   isLoopbackUrl,
+  loadConfig,
   type ExtractionConfig,
   type FactaConfig,
 } from "../home/config.ts";
@@ -31,7 +33,9 @@ import { disabledHandoff, type TranscriptHandoff } from "./extraction-handoff.ts
 import { createQueueHandoff } from "./extraction/queue-handoff.ts";
 import { createTranscriptReader } from "./extraction/transcript-reader.ts";
 import { HOUSEKEEPING_RETENTION_MS, startExtractionWorker } from "./extraction/worker.ts";
+import { watchLocalWrites } from "./local-writes.ts";
 import type { Logger } from "./log.ts";
+import { createDaemonSync, type DaemonSync } from "./sync.ts";
 
 /*
  * The composition root: the only daemon file that builds adapters (dependency-cruiser enforces
@@ -55,7 +59,9 @@ export interface DaemonRuntime {
   memoryCounts(): Promise<MemoryCounts>;
   /** Loads the model. Never awaited before listening. */
   warmUp(): Promise<void>;
-  /** Stops the extraction worker and closes the store. */
+  /** The sync loop and what `sync.*` asks of it. */
+  sync: DaemonSync;
+  /** Stops the sync loop and the extraction worker, and closes the store. */
   close(): Promise<void>;
 }
 
@@ -86,13 +92,30 @@ async function countMemories(store: Store): Promise<MemoryCounts> {
 }
 
 /** Sync being broken must not stop local memory: the failure is logged by name only. */
-async function repairSync(factaHome: string, store: Store, log: Logger): Promise<void> {
+async function repairSync(factaHome: string, store: Store, log: Logger): Promise<Crypto | null> {
   try {
     const crypto = createNobleCrypto({ factaHome });
     if ((await repairBootstrapOps({ crypto, store })) === "repaired") log.info("sync bootstrap ops restored");
+    return crypto;
   } catch (error) {
     log.warn("sync keys unavailable", { errName: error instanceof Error ? error.name : "unknown" });
+    return null;
   }
+}
+
+/** Requests to a relay, signed with the device key; `signal` ends those in flight. */
+function relayTransport(deviceId: string, syncGroupId: string, clock: Clock, signal: AbortSignal) {
+  return (baseUrl: string, crypto: Crypto): Transport =>
+    createHttpTransport({
+      baseUrl,
+      syncGroupId: crypto.group()?.syncGroupId ?? syncGroupId,
+      deviceId,
+      sign: (message) => crypto.sign(message),
+      nowMs: () => clock.wallMs(),
+      nonce: () => randomBytes(16).toString("base64url"),
+      fetch: (input, init) =>
+        fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal }),
+    });
 }
 
 /** The build puts the page's files in `dist/viewer/`, beside `dist/daemon/`. */
@@ -207,18 +230,48 @@ async function deleteOldJobs(path: string, now: number, log: Logger): Promise<vo
   }
 }
 
+interface SyncParts {
+  readonly opts: WireOptions;
+  readonly store: Store;
+  readonly crypto: Crypto | null;
+  readonly reopenKeys: () => Promise<Crypto | null>;
+  readonly clock: Clock;
+  readonly device: AppDeps["device"];
+  readonly embedder: Embedder;
+}
+
+function wireSync({ opts, store, crypto, reopenKeys, clock, device, embedder }: SyncParts): DaemonSync {
+  const stopping = new AbortController();
+  return createDaemonSync({
+    store,
+    crypto,
+    reopenKeys,
+    clock,
+    device,
+    config: opts.config,
+    loadConfig: () => loadConfig(opts.paths),
+    connect: relayTransport(device.deviceId, device.syncGroupId, clock, stopping.signal),
+    abort: () => stopping.abort(),
+    indexingBacklog: () => store.vectors.backlog(embedder.fingerprint),
+    log: opts.log,
+  });
+}
+
 export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
   const { paths, overrides = {} } = opts;
   const device = await loadOrCreateDeviceIdentity(paths);
   // The ONNX embedder loads nothing until its first embed, so startup stays fast.
   const embedder = overrides.embedder ?? createOnnxEmbedder({ modelsDir: paths.modelsDir });
-  const store =
+  const base =
     overrides.store ??
     (await createSqliteStore({
       path: paths.db,
       vectorIndex: { fingerprint: embedder.fingerprint, dimensions: embedder.dimensions },
     }));
-  await repairSync(paths.home, store, opts.log); // before the clock is seeded from the op log
+  const reopenKeys = (): Promise<Crypto | null> => repairSync(paths.home, base, opts.log);
+  const crypto = await reopenKeys(); // before the clock is seeded from the op log
+  let onLocalWrite = (): void => undefined;
+  const store = watchLocalWrites(base, device.deviceId, () => onLocalWrite());
   const clock = overrides.clock ?? createSystemClock({ seed: latestHlc(await store.ops.frontier()) });
   const deps: AppDeps = { store, embedder, clock, device };
   opts.log.info("daemon wired", { fingerprint: embedder.fingerprint });
@@ -227,9 +280,12 @@ export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
   const extraction =
     config !== undefined && extractionEnabled(opts.config) ? await wireExtraction({ opts, config, services, clock }) : null;
   if (extraction === null) await deleteOldJobs(paths.db, clock.wallMs(), opts.log);
+  const sync = wireSync({ opts, store, crypto, reopenKeys, clock, device, embedder });
+  onLocalWrite = () => sync.notifyLocalWrite();
   return {
     services,
     deps,
+    sync,
     handoff: extraction?.handoff ?? disabledHandoff,
     ...(extraction === null ? {} : { extractionStatus: extraction.status }),
     viewer: await wireViewer(clock, overrides.viewerAssets, opts.log),
@@ -239,6 +295,7 @@ export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
       if ("warmUp" in embedder && typeof embedder.warmUp === "function") await embedder.warmUp();
     },
     close: async () => {
+      await sync.stop();
       await extraction?.stop();
       await store.close();
     },

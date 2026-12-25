@@ -44,6 +44,30 @@ interface DaemonFacts {
   readonly daemon: Daemon;
   readonly memories: MemoryCounts | null;
   readonly extraction?: StatusReport["extraction"];
+  readonly sync?: Pick<StatusReport, "sync" | "heads" | "syncProblem">;
+}
+
+/** Longer than the probe: forks are reduced from the whole op log. */
+const SYNC_STATUS_MS = 5_000;
+
+type Forks = NonNullable<StatusReport["sync"]>["forks"];
+
+/** Sent only now that the answer is here. Should it fail, they show as new once more. */
+async function acknowledgeForks(client: DaemonClient, forks: Forks): Promise<void> {
+  const ids = forks.filter((fork) => !fork.seen).map((fork) => fork.demotedId);
+  if (ids.length === 0) return;
+  await within(client.call("sync.forksSeen", { ids }), SYNC_STATUS_MS).catch(() => undefined);
+}
+
+/** An older daemon, or one that cannot read its keys, answers the rest and not this. */
+async function syncFacts(client: DaemonClient, markSeen: boolean): Promise<NonNullable<DaemonFacts["sync"]>> {
+  try {
+    const reply = await within(client.call("sync.status", {}), SYNC_STATUS_MS);
+    if (markSeen) await acknowledgeForks(client, reply.sync.forks);
+    return reply;
+  } catch (error) {
+    return { syncProblem: messageOf(error) };
+  }
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -66,7 +90,7 @@ async function fromFile(paths: FactaPaths, state: Daemon["state"], problem?: str
 }
 
 /** The handshake and the call share one time budget. */
-async function daemonFacts(paths: FactaPaths): Promise<DaemonFacts> {
+async function daemonFacts(paths: FactaPaths, markSeen: boolean): Promise<DaemonFacts> {
   const deadline = Date.now() + DAEMON_PROBE_MS;
   let client: DaemonClient | null = null;
   try {
@@ -74,7 +98,11 @@ async function daemonFacts(paths: FactaPaths): Promise<DaemonFacts> {
     if (client === null) return await fromFile(paths, "not_running");
     const status = await within(client.call("daemon.status", {}), Math.max(0, deadline - Date.now()));
     const { memories, deviceId: _deviceId, extraction, ...rest } = status;
-    const facts = { daemon: { state: "running" as const, ...rest, log: paths.daemonLog }, memories };
+    const facts = {
+      daemon: { state: "running" as const, ...rest, log: paths.daemonLog },
+      memories,
+      sync: await syncFacts(client, markSeen),
+    };
     return extraction === undefined ? facts : { ...facts, extraction };
   } catch (error) {
     if (error instanceof DaemonResultError) return fromFile(paths, "other_version");
@@ -148,7 +176,8 @@ async function serviceFacts(service: ServiceManager | null): Promise<StatusRepor
   return { kind: service.kind, state, definitionPath: service.definitionPath() };
 }
 
-export async function gatherStatus(facts: StatusFacts): Promise<StatusReport> {
+/** `markSeen`: the forks in this report count as seen from the next one on. */
+export async function gatherStatus(facts: StatusFacts, { markSeen = false } = {}): Promise<StatusReport> {
   const { paths } = facts;
   const layout = installLayout(paths.home);
   const install = await installFacts(layout);
@@ -157,7 +186,7 @@ export async function gatherStatus(facts: StatusFacts): Promise<StatusReport> {
     () => true,
     () => false,
   );
-  const { daemon, memories, extraction } = await daemonFacts(paths);
+  const { daemon, memories, extraction, sync } = await daemonFacts(paths, markSeen);
   return {
     cliVersion: FACTA_VERSION,
     home: paths.home,
@@ -167,6 +196,7 @@ export async function gatherStatus(facts: StatusFacts): Promise<StatusReport> {
     memories,
     service: await serviceFacts(facts.service),
     ...(extraction === undefined ? {} : { extraction }),
+    ...sync,
     agents: { claudeCode: await claudeFacts(facts, server), codex: await codexFacts(facts, server) },
   };
 }

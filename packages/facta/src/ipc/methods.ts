@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { memoryContentSchema, memoryScopeSchema, opIdSchema } from "../core/op/schemas.ts";
+import { headsSchema, syncStatusSchema } from "../core/sync/status-schema.ts";
 
 /*
  * Every socket method: params and result schemas. Both sides validate with these, so version skew
@@ -14,6 +15,8 @@ const MAX_QUERY = 2000;
 const MAX_TAGS = 32;
 const MAX_TAG_CHARS = 64;
 const MAX_RECALL_LIMIT = 20;
+/** As many forks as one status answer lists. */
+const MAX_SEEN_FORKS = 500;
 const NONCE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 /** Same shape as the services' CallContext, plus `cwd` (the daemon resolves the repo scope from it). */
@@ -81,6 +84,36 @@ export const ExtractionStatusSchema = z.strictObject({
   lastErrorCode: z.string().nullable(),
 });
 export type ExtractionStatus = z.infer<typeof ExtractionStatusSchema>;
+
+const CountSchema = z.number().int().nonnegative();
+
+/** What one `sync.push`, `sync.pull` or `sync.run` moved. `held` is what still waits afterwards. */
+export const SyncRunSchema = z.strictObject({
+  pushed: CountSchema,
+  pulled: CountSchema,
+  held: CountSchema,
+  rejected: CountSchema,
+  conflicts: CountSchema,
+});
+export type SyncRun = z.infer<typeof SyncRunSchema>;
+
+/** A dry run: what a pull would see. `excerpt` is memory text, for the user's terminal only. */
+export const SyncPreviewSchema = SyncRunSchema.extend({
+  preview: z
+    .array(
+      z.strictObject({
+        deviceId: z.string(),
+        opType: z.string(),
+        scope: z.string().nullable(),
+        excerpt: z.string().nullable(),
+        hlc: z.string(),
+      }),
+    )
+    .optional(),
+  /** Entries left out so the answer fits one frame. */
+  previewOmitted: CountSchema.optional(),
+});
+export type SyncPreview = z.infer<typeof SyncPreviewSchema>;
 
 export const METHODS = {
   "memory.remember": {
@@ -162,6 +195,22 @@ export const METHODS = {
       memories: MemoryCountsSchema,
       extraction: ExtractionStatusSchema.optional(),
     }),
+  },
+  "sync.push": { params: NoParamsSchema, result: SyncRunSchema },
+  "sync.pull": { params: z.strictObject({ dryRun: z.boolean().optional() }), result: SyncPreviewSchema },
+  "sync.run": { params: NoParamsSchema, result: SyncRunSchema },
+  "sync.register": {
+    params: NoParamsSchema,
+    result: z.strictObject({ result: z.enum(["registered", "already-registered"]) }),
+  },
+  "sync.status": {
+    params: NoParamsSchema,
+    result: z.strictObject({ sync: syncStatusSchema, heads: headsSchema }),
+  },
+  /** The CLI's receipt for the forks of a `sync.status` answer it has shown. */
+  "sync.forksSeen": {
+    params: z.strictObject({ ids: z.array(IdSchema).max(MAX_SEEN_FORKS) }),
+    result: z.strictObject({ ok: z.literal(true) }),
   },
   "daemon.shutdown": { params: NoParamsSchema, result: z.strictObject({ ok: z.literal(true) }) },
 } as const;

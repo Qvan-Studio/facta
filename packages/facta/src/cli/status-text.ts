@@ -1,4 +1,6 @@
+import { localTime } from "./printable.ts";
 import type { StatusReport } from "./status-schema.ts";
+import { syncRows, type TimeText } from "./status-sync-text.ts";
 
 /* `facta status` for a person: one line per section, aligned, without colour. */
 
@@ -58,7 +60,7 @@ function extractionText({ daemon, extraction }: StatusReport): string {
   return notes.join("; ");
 }
 
-export function renderStatus(report: StatusReport): string {
+export function renderStatus(report: StatusReport, time: TimeText = localTime): string {
   const { agents, daemon } = report;
   const backlog = daemon.embedBacklog === null ? "n/a" : `${daemon.embedBacklog} to embed`;
   return [
@@ -74,7 +76,7 @@ export function renderStatus(report: StatusReport): string {
     row("codex", `MCP ${agents.codex.mcp}`),
     row("extraction", extractionText(report)),
     row("service", serviceText(report)),
-    row("held ops", "n/a"),
-    row("sync", "n/a"),
+    ...(report.sync === undefined ? [row("held ops", "n/a")] : []),
+    ...syncRows(report, row, time),
   ].join("\n");
 }

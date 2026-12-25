@@ -14,6 +14,7 @@ import { service } from "./service.ts";
 import { token } from "./token.ts";
 import { version } from "./version.ts";
 
+export { relay } from "./relay.ts";
 export { DaemonRefusedError, StepFailure, type InitContext, type InitStep, type StepPlan } from "./contract.ts";
 
 /* The steps of `facta init`, in the order they run. */
@@ -33,7 +34,7 @@ export const INIT_STEPS: readonly InitStep[] = [
   daemonRefresh,
   claudeCode,
   codex,
-  // #33: `--relay` adds its step and flag (cli/commands/init.ts).
+  // `--relay` appends the `relay` step (cli/commands/init.ts).
 ];
 
 /**
