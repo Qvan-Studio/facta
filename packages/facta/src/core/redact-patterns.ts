@@ -1,7 +1,8 @@
 /*
  * The credential pattern table behind redactSecrets (docs/design.md, "Op model"). One table, in
- * the order the patterns run: specific shapes first, the generic `assignment` last, so a GitHub
- * token after `token=` is reported as `github_token`.
+ * the order the patterns run: specific shapes first, and the generic `assignment` rule
+ * (core/redact-assignment.ts) after all of them, so a GitHub token after `token=` is reported as
+ * `github_token`.
  *
  * Every regex is linear-time on adversarial input: no nested quantifiers, every repetition
  * bounded, no two variable-length parts that can trade characters while backtracking. A pattern
@@ -55,20 +56,6 @@ const keepPrefix =
   (match: string, groups: readonly string[]): string =>
     match.slice(0, match.length - (groups[valueGroup] ?? "").length) + marker(kind);
 
-// Step 1 of the generic assignment: any `key<sep>value`. Key characters never include ':', '=',
-// quotes or spaces, so key and separator cannot trade characters while backtracking. The separator
-// takes an optional closing quote so `"password": "..."` (JSON) matches. A quoted value runs to its
-// closing quote on the same line and may contain spaces and the other quote (pass phrases); an unquoted one stops at
-// whitespace. Either skips markers (idempotence), environment references, placeholders and masks.
-// Groups: 1 key, 2 separator, 3 quote (empty when unquoted), 4 value.
-const ASSIGNMENT =
-  /\b([A-Za-z][A-Za-z0-9_.-]{0,59})(["']?\s{0,3}[:=]\s{0,3})(?:(["'])((?!\[REDACTED:)(?![$<{*])(?:(?!\3)[^\n\r`]){4,512})\3|()((?!\[REDACTED:)(?![$<{*])[^\s"'`,;]{4,512}))/g;
-
-// Step 2: redact only when the key names a secret. Substring match, deliberately broad: a false
-// positive costs a word in a memory, a false negative leaks a credential to every device.
-const SECRET_KEY_WORDS =
-  /password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credential/i;
-
 /** Private key blocks (row 1) are not a regex: see scanPrivateKeys in redact.ts. */
 export const SECRET_PATTERNS: readonly PatternRule[] = [
   // 2. github_token: a gh[pousr] prefix and underscore then 36+ alphanumerics, or github_pat_ then 22+.
@@ -103,13 +90,4 @@ export const SECRET_PATTERNS: readonly PatternRule[] = [
   { kind: "bearer", regex: /\b(Bearer)\s{1,5}([A-Za-z0-9._~+/-]{16,4096}=*)/gi, rewrite: keepPrefix("bearer", 1) },
   // 14. basic_auth: the word Basic (any case), spaces, then 16+ base64 characters. Only the credentials are replaced.
   { kind: "basic_auth", regex: /\b(Basic)\s{1,5}([A-Za-z0-9+/]{16,4096}={0,2})/gi, rewrite: keepPrefix("basic_auth", 1) },
-  // 15. assignment: a secret-named key, a separator and a value of 4+ characters. Only the value is replaced.
-  {
-    kind: "assignment",
-    regex: ASSIGNMENT,
-    rewrite: (match, g) => {
-      const [key = "", sep = "", quote = ""] = g;
-      return SECRET_KEY_WORDS.test(key) ? `${key}${sep}${quote ?? ""}${marker("assignment")}${quote ?? ""}` : null;
-    },
-  },
 ];

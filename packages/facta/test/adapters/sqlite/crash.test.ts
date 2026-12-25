@@ -177,16 +177,16 @@ describe("crash safety (SIGKILL)", () => {
       const db = reopen(dbPath);
       const tables = db.prepare("SELECT name FROM sqlite_schema WHERE name = ?").all(CRASH_TABLE);
       expect(tables).toEqual([]);
-      expect(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all()).toEqual([
-        { version: MIGRATIONS.length },
-      ]);
+      expect(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all()).toEqual(
+        MIGRATIONS.map(({ version }) => ({ version })),
+      );
       expect(integrity(db)).toBe("ok");
 
       migrate(db, [...MIGRATIONS, crashMigration()], Date.now);
 
       expect(count(db, CRASH_TABLE)).toBe(1);
       expect(db.prepare("SELECT version FROM schema_migrations ORDER BY version").all()).toEqual([
-        { version: MIGRATIONS.length },
+        ...MIGRATIONS.map(({ version }) => ({ version })),
         { version: MIGRATIONS.length + 1 },
       ]);
     },

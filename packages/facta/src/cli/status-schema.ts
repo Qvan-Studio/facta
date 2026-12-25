@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MemoryCountsSchema } from "../ipc/methods.ts";
+import { ExtractionStatusSchema, MemoryCountsSchema } from "../ipc/methods.ts";
 
 /* What `facta status --json` prints. */
 
@@ -27,7 +27,7 @@ const ServiceSchema = z.strictObject({
   definitionPath: z.string().nullable(),
 });
 
-/** Filled in by later work: #24 (extraction), #33 (sync). */
+/** Filled in by later work: #33 (sync). */
 const LaterSectionSchema = z.record(z.string(), z.unknown()).optional();
 
 export const StatusReportJson = z.strictObject({
@@ -47,7 +47,7 @@ export const StatusReportJson = z.strictObject({
     codex: z.strictObject({ mcp: AgentStateSchema }),
   }),
   service: ServiceSchema,
-  extraction: LaterSectionSchema,
+  extraction: ExtractionStatusSchema.optional(),
   sync: LaterSectionSchema,
 });
 export type StatusReport = z.infer<typeof StatusReportJson>;

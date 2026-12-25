@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runStatus, type StatusIo } from "../../../src/cli/commands/status.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
 import { StatusReportJson, type StatusReport } from "../../../src/cli/status-schema.ts";
+import { renderStatus } from "../../../src/cli/status-text.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { encodeFrame } from "../../../src/ipc/framing.ts";
 import { resultResponse } from "../../../src/ipc/jsonrpc.ts";
@@ -160,6 +161,38 @@ describe("facta status", () => {
     expect(running.daemon).toMatchObject({ state: "running", pid: process.pid, httpPort: daemon.httpPort, daemonVersion: FACTA_VERSION });
     expect(running.memories).toEqual({ total: 1, byScope: [{ scope: "global", count: 1 }] });
     expect(await text(world)).toMatch(/^memories +1 \(global 1\)$/m);
+  });
+
+  it("shows extraction: off, or what a running daemon reports about it", async () => {
+    const off = await makeWorld();
+    await ensurePrivateDir(off.ctx.paths.home);
+    daemons.push(await startTestDaemon({ home: off.ctx.paths.home }));
+    expect(await text(off)).toMatch(/^extraction +off$/m);
+    expect((await report(off)).extraction).toBeUndefined();
+
+    const on = await makeWorld();
+    await ensurePrivateDir(on.ctx.paths.home);
+    const extraction = { enabled: true, provider: "ollama" as const, transcriptRoots: [on.root] };
+    daemons.push(await startTestDaemon({ home: on.ctx.paths.home, config: { extraction } }));
+    expect((await report(on)).extraction).toMatchObject({ enabled: true, provider: "ollama", queued: 0, lastErrorCode: null });
+    expect(await text(on)).toMatch(/^extraction +on, ollama qwen2\.5:7b-instruct; 0 queued, 0 running, 0 failed, 0 done in 30 days$/m);
+    expect((await report(on)).daemon.state).toBe("running");
+  });
+
+  it("says what to do about a missing model or key", async () => {
+    const world = await makeWorld();
+    const base = {
+      enabled: true, provider: "ollama", model: "made-up:7b", apiKeyPresent: false,
+      queued: 0, running: 0, failed: 1, doneLast30Days: 0, lastErrorCode: "model_not_found",
+    } as const;
+    const shown = async (extraction: StatusReport["extraction"]) => renderStatus({ ...(await report(world)), extraction });
+    expect(await shown(base)).toContain("last error model_not_found; run: ollama pull made-up:7b");
+    expect(await shown({ ...base, lastErrorCode: "unusable_answer" })).toContain(
+      "last error unusable_answer; the model's answer was not the expected JSON, or was cut off",
+    );
+    expect(await shown({ ...base, provider: "openai-compatible", lastErrorCode: null })).toContain(
+      "API key missing: set the variable named by extraction.apiKeyEnv for the daemon",
+    );
   });
 
   it("falls back to daemon.json when the daemon's status does not parse here", async () => {

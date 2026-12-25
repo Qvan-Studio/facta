@@ -43,6 +43,7 @@ type Daemon = StatusReport["daemon"];
 interface DaemonFacts {
   readonly daemon: Daemon;
   readonly memories: MemoryCounts | null;
+  readonly extraction?: StatusReport["extraction"];
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -72,8 +73,9 @@ async function daemonFacts(paths: FactaPaths): Promise<DaemonFacts> {
     client = await openDaemon(paths, DAEMON_PROBE_MS);
     if (client === null) return await fromFile(paths, "not_running");
     const status = await within(client.call("daemon.status", {}), Math.max(0, deadline - Date.now()));
-    const { memories, deviceId: _deviceId, ...rest } = status;
-    return { daemon: { state: "running", ...rest, log: paths.daemonLog }, memories };
+    const { memories, deviceId: _deviceId, extraction, ...rest } = status;
+    const facts = { daemon: { state: "running" as const, ...rest, log: paths.daemonLog }, memories };
+    return extraction === undefined ? facts : { ...facts, extraction };
   } catch (error) {
     if (error instanceof DaemonResultError) return fromFile(paths, "other_version");
     return fromFile(paths, "unresponsive", messageOf(error));
@@ -155,7 +157,7 @@ export async function gatherStatus(facts: StatusFacts): Promise<StatusReport> {
     () => true,
     () => false,
   );
-  const { daemon, memories } = await daemonFacts(paths);
+  const { daemon, memories, extraction } = await daemonFacts(paths);
   return {
     cliVersion: FACTA_VERSION,
     home: paths.home,
@@ -164,6 +166,7 @@ export async function gatherStatus(facts: StatusFacts): Promise<StatusReport> {
     install,
     memories,
     service: await serviceFacts(facts.service),
+    ...(extraction === undefined ? {} : { extraction }),
     agents: { claudeCode: await claudeFacts(facts, server), codex: await codexFacts(facts, server) },
   };
 }

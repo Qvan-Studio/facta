@@ -331,7 +331,8 @@ however many agent tools are open.
     connections are closed and, as long as `daemon.json` (removed just before the lock) is there,
     starts its daemon again every second, all within the same 5 seconds.
   - At session end a hook hands the daemon the transcript's path, never its content. The daemon
-    takes it only from a repository with a remote, and drops it while extraction is off.
+    takes it only from a repository with a remote, and drops it while extraction is off (see
+    [Extraction](#extraction)).
   - Shim and daemon exchange a protocol version on connect. The daemon accepts any shim with the
     same protocol major version. Otherwise the shim gets an error telling the user to run
     `facta upgrade`.
@@ -369,6 +370,42 @@ is read-only. In the paid tier it is where approvals are made.
   does not stop the daemon; the install end-to-end test checks that an installed copy serves them all.
 - The launch URL, code included, is printed and is an argument of the platform's opener, so another
   local user who can list processes can see it. It works once and for 60 seconds.
+
+### Extraction
+
+Opt-in ([how to turn it on](extraction.md)). While on, the handoff writes one job row and a worker
+in the daemon runs the jobs one at a time:
+
+```
+ hook route ──► ExtractionQueue ──► worker ──► read (allowed roots only) ──► filter ──► redact
+                                                                                         │
+                  redact what is sent ◄── slices ◄── redact again ◄── join to one line ◄┘
+                          │
+                      Extractor ──► validate ──► redact ──► memory service (source: extracted)
+```
+
+- A job is device-local housekeeping behind its own port: never synced, never part of an op
+  transaction, and it holds the transcript's path, never its text. There is one job per session;
+  it remembers how many entries are done, so a later handoff sends only what is new. A handoff
+  that arrives while the job runs is noted on the row with the earliest time asked for: when the
+  run ends, done or failed for good, the job is queued again for that time. A retry needs no
+  note, because it reads the transcript afresh.
+- A job the daemon stopped in the middle of is queued again at the next start and keeps its
+  retries. After 5 such interruptions in a row it fails with `interrupted`, so a job that takes
+  the daemon down cannot do so forever.
+- Text is redacted in the form in which it is sent: a secret the patterns miss in the raw
+  transcript can match once its lines are joined. That happens before slicing, so a cut cannot
+  leave part of a value, and once more on each cut entry, because a cut can create a match.
+- A key can end one entry and its value start the next ("I need the password:", then the reply).
+  The start of that next entry is then redacted as the value, and its role label stays. This runs
+  over the whole session, so it also holds across slices and across runs. It covers what the
+  assignment rule would take after the key (one word or one quoted phrase), so a secret further
+  into the reply is not caught.
+- Nothing is saved until every slice was answered, so a failed extraction leaves no facts behind.
+  A run that fails or stops while saving can be run again: its facts are then saved again, and only
+  the duplicate check keeps them from doubling. That check needs an embedding.
+- Redirects are not followed, and an error never carries a response body or the API key.
+- The API key comes from an environment variable only.
 
 ### Security summary
 
@@ -495,6 +532,10 @@ is read-only. In the paid tier it is where approvals are made.
   - The property test delivers ops out of order and with missing dependencies.
 - **Redaction runs before an op is created.** A secret inside an op body would spread to every
   device.
+- The generic `key: value` rule matches secret-named keys only, so another key in front of one
+  (`config: password: …`) cannot take it as its value. The value may be indented on the next
+  line. After a blank line it counts only when it is quoted or alone on its line, so a sentence
+  in a later paragraph stays readable; an unquoted secret followed by more words there is missed.
 
 ### Component lifecycle
 
@@ -538,8 +579,8 @@ that sync. Prune works from synced signals instead.
   setting (`GroupSetting{history: trim | keep}`, last writer wins), so no device trims what the
   group decided to keep. Until a group writes the setting it is `keep`: trimming is opt-in.
   Devices emit `Trim` only while the setting is `trim`.
-- **Local housekeeping.** Records of finished extraction jobs are deleted after 30 days. They are
-  local and never synced.
+- **Local housekeeping.** Records of finished extraction jobs are deleted after 30 days: at each
+  daemon start and, while extraction is on, every 24 hours. They are local and never synced.
 - **Any device may run prune.** Duplicate `Expire` and `Trim` ops are idempotent.
 - **Tests.** A memory recalled on device A within the window is never expired by device B's prune,
   including when A was offline when B ran prune (A's `Touch` arrives later and revives it).
@@ -821,7 +862,8 @@ phrase is not kept.
   That cut p95 to about a third on an Apple silicon Mac. The price: a disk read error ends the
   daemon instead of failing one call. The shim starts it again on the next call.
 - **Dedup and similarity thresholds.** On remember, a new memory with cosine similarity of at
-  least 0.97 to an existing one in the same scope revises it instead of creating a duplicate.
+  least 0.97 to an existing one in the same scope revises it instead of creating a duplicate. A
+  fact read from a transcript is dropped instead when that memory's chain has a `manual` version.
   Similarity of at least 0.53 marks memories as related. Recall discards vector matches below
   0.46. Per-prompt recall (the hook that injects memories for each prompt) requires at least 0.68
   and additionally a margin of 0.065 over the next-best candidate, because a single absolute
@@ -927,6 +969,9 @@ None at the moment.
   local viewer and the CLI, where the keys already are. The Facta Cloud console shows metadata,
   routes approvals and sends notifications, and never holds keys. A browser UI that decrypts on
   the client comes later, if users ask for it.
+- **Ollama context size.** Extraction sends `num_ctx: 16384`. Ollama's default below 24 GiB of
+  VRAM is [4k](https://docs.ollama.com/context-length), and it cuts a longer prompt silently,
+  while a slice is up to 24,000 characters.
 - **Query instruction.** None. Prefixing queries with the model card's "Represent this sentence
   for searching relevant passages: " left dev recall@5 unchanged and lowered MRR (0.657 to 0.653)
   in the calibration of 2026-12-22, so the `Embedder` port gets no query mode.

@@ -60,12 +60,13 @@ describe("migrations", () => {
     expect(new Set(MIGRATIONS.map((m) => m.name)).size).toBe(MIGRATIONS.length);
   });
 
-  it("creates the complete 0001 schema", async () => {
+  it("creates the complete schema", async () => {
     const db = await openAt(await freshPath());
     migrate(db, MIGRATIONS, now);
     expect(tableNames(db)).toEqual(
       expect.arrayContaining([
         "chains",
+        "extraction_jobs",
         "memories",
         "memories_fts",
         "meta",
@@ -80,6 +81,7 @@ describe("migrations", () => {
     );
     expect(db.prepare("SELECT version, name, applied_at FROM schema_migrations").all()).toEqual([
       { version: 1, name: "initial", applied_at: NOW },
+      { version: 2, name: "extraction-jobs", applied_at: NOW },
     ]);
   });
 
@@ -103,11 +105,12 @@ describe("migrations", () => {
   it("applies only the pending migrations to a database that is behind", async () => {
     const db = await openAt(await freshPath());
     migrate(db, MIGRATIONS, now);
-    const later: Migration = { version: 2, name: "later", up: (d) => d.exec("CREATE TABLE later (x INTEGER) STRICT") };
+    const next = MIGRATIONS.length + 1;
+    const later: Migration = { version: next, name: "later", up: (d) => d.exec("CREATE TABLE later (x INTEGER) STRICT") };
 
     migrate(db, [...MIGRATIONS, later], () => NOW + 1);
 
-    expect(appliedVersions(db)).toEqual([1, 2]);
+    expect(appliedVersions(db)).toEqual([...MIGRATIONS.map((m) => m.version), next]);
     expect(tableNames(db)).toContain("later");
   });
 
@@ -115,7 +118,7 @@ describe("migrations", () => {
     const db = await openAt(await freshPath());
     migrate(db, MIGRATIONS, now);
     const broken: Migration = {
-      version: 2,
+      version: MIGRATIONS.length + 1,
       name: "broken",
       up(d) {
         d.exec("CREATE TABLE half_done (x INTEGER) STRICT");
@@ -133,10 +136,10 @@ describe("migrations", () => {
     })();
 
     expect(failure).toBeInstanceOf(MigrationError);
-    expect((failure as MigrationError).version).toBe(2);
+    expect((failure as MigrationError).version).toBe(MIGRATIONS.length + 1);
     expect((failure as MigrationError).cause).toMatchObject({ message: "boom" });
     expect(tableNames(db)).not.toContain("half_done");
-    expect(appliedVersions(db)).toEqual([1]);
+    expect(appliedVersions(db)).toEqual(MIGRATIONS.map((m) => m.version));
     expect(db.inTransaction()).toBe(false);
   });
 
@@ -169,7 +172,7 @@ describe("migrations", () => {
 
   it("rejects a migration list that is not contiguous from 1", async () => {
     const db = await openAt(await freshPath());
-    const gap: Migration = { version: 3, name: "gap", up: () => undefined };
+    const gap: Migration = { version: MIGRATIONS.length + 2, name: "gap", up: () => undefined };
     expect(() => migrate(db, [...MIGRATIONS, gap], now)).toThrow(/contiguous/);
   });
 });

@@ -1,6 +1,14 @@
-import { writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../../src/home/config.ts";
+import {
+  DEFAULT_OLLAMA_BASE_URL,
+  DEFAULT_OLLAMA_MODEL,
+  extractionEnabled,
+  FactaConfigSchema,
+  loadConfig,
+} from "../../src/home/config.ts";
 import { factaPaths } from "../../src/home/paths.ts";
 import { useTempDirs } from "../support/temp-dir.ts";
 
@@ -36,5 +44,62 @@ describe("loadConfig", () => {
     const paths = await pathsIn();
     await writeFile(paths.config, "{oops");
     await expect(loadConfig(paths)).rejects.toThrow(/not valid JSON/);
+  });
+});
+
+describe("the extraction config", () => {
+  const parse = (extraction: unknown) => FactaConfigSchema.safeParse({ extraction });
+  const messages = (extraction: unknown): string => parse(extraction).error?.issues.map((i) => i.message).join("; ") ?? "";
+  const remote = { provider: "openai-compatible", baseUrl: "https://api.example.com/v1", model: "m", apiKeyEnv: "EXAMPLE_API_KEY" };
+
+  it("is off unless enabled, and defaults to a local Ollama", () => {
+    expect(extractionEnabled(FactaConfigSchema.parse({}))).toBe(false);
+    expect(parse({}).data?.extraction).toEqual({ enabled: false, provider: "ollama" });
+    expect(extractionEnabled(FactaConfigSchema.parse({ extraction: {} }))).toBe(false);
+    expect(extractionEnabled(FactaConfigSchema.parse({ extraction: { enabled: true } }))).toBe(true);
+    expect([DEFAULT_OLLAMA_MODEL, DEFAULT_OLLAMA_BASE_URL]).toEqual(["qwen2.5:7b-instruct", "http://127.0.0.1:11434"]);
+  });
+
+  it.each(["apiKey", "key", "token", "secret"])("refuses a %s field with advice", (field) => {
+    expect(messages({ [field]: "made-up" })).toContain("put the key in an environment variable and set apiKeyEnv");
+  });
+
+  it("names that advice when loading, without echoing the value", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "facta-config-"));
+    try {
+      const paths = factaPaths({ FACTA_HOME: dir });
+      await writeFile(paths.config, JSON.stringify({ extraction: { apiKey: "made-up-value" } }));
+      const error = (await loadConfig(paths).then(() => undefined, (e: unknown) => e)) as Error;
+      expect(error.message).toContain("put the key in an environment variable and set apiKeyEnv");
+      expect(error.message).not.toContain("made-up-value");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["baseUrl", "model", "apiKeyEnv"])("needs %s for openai-compatible", (field) => {
+    const without = Object.fromEntries(Object.entries(remote).filter(([key]) => key !== field));
+    expect(parse(remote).success).toBe(true);
+    expect(parse(without).success).toBe(false);
+  });
+
+  it.each([
+    ["https://api.example.com/v1", true],
+    ["http://127.0.0.1:8080/v1", true],
+    ["http://localhost:8080/v1", true],
+    ["http://[::1]:8080/v1", true],
+    ["http://api.example.com/v1", false],
+    ["http://127.0.0.1.example.com/v1", false],
+    ["https://user:pass@api.example.com/v1", false],
+    ["https://api.example.com/v1?key=made-up", false],
+    ["ftp://api.example.com", false],
+  ])("openai-compatible baseUrl %s is accepted: %s", (baseUrl, ok) => {
+    expect(parse({ ...remote, baseUrl }).success).toBe(ok);
+  });
+
+  it("refuses an unknown key, a relative transcript root and a key name that is not a variable", () => {
+    expect(parse({ modle: "x" }).success).toBe(false);
+    expect(parse({ transcriptRoots: ["relative/dir"] }).success).toBe(false);
+    expect(parse({ apiKeyEnv: "not a variable" }).success).toBe(false);
   });
 });

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_TAGS,
   decideRemember,
+  mayRevise,
   mergeAttributes,
   normalizeTags,
   type MemoryAttributes,
@@ -136,5 +137,21 @@ describe("mergeAttributes", () => {
   it.each(cases)("source prev=%s next=%s gives %s", (p, n, expected) => {
     const kind: MemoryKind = "fact";
     expect(mergeAttributes({ kind, tags: [], source: p }, { tags: [], source: n }).source).toBe(expected);
+  });
+});
+
+describe("mayRevise", () => {
+  it.each([
+    ["manual", "manual", true],
+    ["manual", "agent", true],
+    ["manual", "extracted", false],
+    ["agent", "manual", true],
+    ["agent", "agent", true],
+    ["agent", "extracted", true],
+    ["extracted", "manual", true],
+    ["extracted", "agent", true],
+    ["extracted", "extracted", true],
+  ] as const)("prev=%s next=%s gives %s", (prev, next, expected) => {
+    expect(mayRevise(prev, next)).toBe(expected);
   });
 });

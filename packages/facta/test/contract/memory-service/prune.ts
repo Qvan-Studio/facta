@@ -29,7 +29,8 @@ export function pruneContract(makeStore: MakeStore): void {
 
     it("expires extracted memories too, and names the head of a multi-version chain", async () => {
       const { service, store, clock } = await open();
-      const v1 = await service.remember(CTX, { text: "Extracted note", scope: SCOPE, source: "extracted" });
+      const v1 = await service.rememberExtracted(CTX, { text: "Extracted note", scope: SCOPE });
+      if (v1 === null) throw new Error("nothing was saved");
       const v2 = await service.update(CTX, { id: v1.id, text: "Extracted note v2", source: "extracted" });
       clock.advance(181 * DAY_MS);
       const result = await service.prune(CTX);

@@ -60,10 +60,12 @@ const memoryOriginSchema = z.strictObject({
   sessionId: z.exactOptional(freeText(128)),
 });
 
+export const MemoryKindSchema = z.enum(["fact", "preference", "convention", "decision", "gotcha"]);
+
 export const memoryContentSchema = z.strictObject({
   text: freeText(MAX_TEXT_LENGTH),
   scope: memoryScopeSchema,
-  kind: z.enum(["fact", "preference", "convention", "decision", "gotcha"]),
+  kind: MemoryKindSchema,
   tags: z
     .array(tagSchema)
     .max(MAX_TAGS)

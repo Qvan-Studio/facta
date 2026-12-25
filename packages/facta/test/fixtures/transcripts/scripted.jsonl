@@ -1,0 +1,2 @@
+{"type": "user", "uuid": "u1", "sessionId": "session-1", "cwd": "/work/widgets", "entrypoint": "sdk-cli", "timestamp": "2026-01-01T00:00:00.000Z", "message": {"role": "user", "content": "Summarise the repository for the nightly report."}}
+{"type": "assistant", "uuid": "u2", "sessionId": "session-1", "cwd": "/work/widgets", "entrypoint": "sdk-cli", "timestamp": "2026-01-01T00:00:00.000Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "Here is the summary."}]}}

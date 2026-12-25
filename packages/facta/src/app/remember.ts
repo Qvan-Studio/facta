@@ -1,9 +1,11 @@
 import { z } from "zod";
-import { decideRemember, mergeAttributes, normalizeTags, type RememberDecision } from "../core/dedup.ts";
+import { decideRemember, mayRevise, mergeAttributes, normalizeTags, type RememberDecision } from "../core/dedup.ts";
 import { memoryScopeSchema } from "../core/op/schemas.ts";
 import type { MemoryId } from "../core/op/ids.ts";
-import type { MemoryContent, RememberStructure, ReviseStructure } from "../core/op/types.ts";
+import type { MemoryContent, MemorySource, Op, RememberStructure, ReviseStructure } from "../core/op/types.ts";
+import type { Store } from "../core/ports/index.ts";
 import type { Redaction } from "../core/redact.ts";
+import type { ApplyResult } from "./apply-ops.ts";
 import { buildOp } from "./build-op.ts";
 import { commitOps, requireLive, retryOnConflict } from "./commit.ts";
 import { incomingAttributes, makeContent, memoryKindSchema, prepareText } from "./content.ts";
@@ -20,9 +22,15 @@ export const RememberInputSchema = z.strictObject({
   scope: memoryScopeSchema,
   kind: memoryKindSchema.optional(),
   tags: z.array(z.string().max(MAX_INPUT_TAG_CHARS)).max(MAX_INPUT_TAGS).optional(),
-  source: MemorySourceSchema,
+  // `extracted` is left out so that rememberExtracted is the only way to save a fact from a transcript.
+  source: MemorySourceSchema.exclude(["extracted"]),
 });
 export type RememberInput = z.infer<typeof RememberInputSchema>;
+
+const ExtractedInputSchema = RememberInputSchema.omit({ source: true });
+export type ExtractedInput = z.infer<typeof ExtractedInputSchema>;
+
+type SourcedInput = ExtractedInput & { readonly source: MemorySource };
 
 export interface SimilarMemory {
   readonly id: MemoryId;
@@ -43,7 +51,7 @@ export interface RememberResult {
 
 interface Plan {
   readonly call: CallContext;
-  readonly input: RememberInput;
+  readonly input: SourcedInput;
   readonly text: string;
   readonly vector: Float32Array | null;
 }
@@ -102,15 +110,44 @@ async function readSimilar(deps: AppDeps, ids: readonly MemoryId[]): Promise<rea
   );
 }
 
-/** One attempt: search, decide, build, commit. Nothing here awaits inside the transaction. */
-async function writeOnce(deps: AppDeps, plan: Plan): Promise<Written> {
+/** Rolls a Revise back: it would have replaced a memory the user wrote. */
+class UserWrittenError extends Error {}
+
+/**
+ * The commit check of a Revise. It reads the chain inside the transaction, so an update that
+ * arrived after the search counts too: that one makes a fork, which leaves the new version live
+ * and so passes requireLive. `manual` is the reducer's rule: any version of the chain.
+ */
+function requireRevisable(id: MemoryId, source: MemorySource): (result: ApplyResult) => void {
+  const live = requireLive(id);
+  return (result) => {
+    live(result);
+    const chain = result.states.flatMap((state) => state.chains).find((c) => c.versionIds.includes(id));
+    if (chain?.manual === true && !mayRevise("manual", source)) throw new UserWrittenError();
+  };
+}
+
+/** false: rolled back because the user wrote the memory it would replace. */
+async function commitOrDrop(store: Store, op: Op, check: ((result: ApplyResult) => void) | undefined): Promise<boolean> {
+  try {
+    await commitOps(store, [op], check);
+    return true;
+  } catch (error) {
+    if (error instanceof UserWrittenError) return false;
+    throw error;
+  }
+}
+
+/** One attempt: search, decide, build, commit. Nothing here awaits inside the transaction. null: nothing written. */
+async function writeOnce(deps: AppDeps, plan: Plan): Promise<Written | null> {
   const decision = await findDecision(deps, plan);
   const built = decision.kind === "new" ? buildNew(deps, plan) : await buildRevise(deps, plan, decision.prev.id);
   const op = buildOp(deps, built.structure, built.content);
   const revisedId = built.structure.type === "revise/v1" ? built.structure.prev : null;
   // Read before the write: a failed read must not turn a saved memory into an error.
   const similar = decision.kind === "new" ? await readSimilar(deps, decision.similar) : [];
-  await commitOps(deps.store, [op], revisedId === null ? undefined : requireLive(op.opId));
+  const check = revisedId === null ? undefined : requireRevisable(op.opId, plan.input.source);
+  if (!(await commitOrDrop(deps.store, op, check))) return null;
   return { id: op.opId, revisedId, related: decision.related, similar, tagsDropped: built.tagsDropped };
 }
 
@@ -130,12 +167,11 @@ async function afterCommit(deps: AppDeps, plan: Plan, written: Written): Promise
  * memory is still stored without dedup (the embed queue fills the vector later). The embedding
  * is reused when a ConflictError retries the search and commit.
  */
-export async function remember(deps: AppDeps, ctx: CallContext, input: RememberInput): Promise<RememberResult> {
-  const call = parseCall(ctx);
-  const parsed = parseInput(RememberInputSchema, input);
-  const { text, redactions } = prepareText(parsed.text);
-  const plan: Plan = { call, input: parsed, text, vector: await tryEmbedOne(deps.embedder, text) };
+async function save(deps: AppDeps, call: CallContext, input: SourcedInput): Promise<RememberResult | null> {
+  const { text, redactions } = prepareText(input.text);
+  const plan: Plan = { call, input, text, vector: await tryEmbedOne(deps.embedder, text) };
   const written = await retryOnConflict(() => writeOnce(deps, plan));
+  if (written === null) return null;
   const warnings = await afterCommit(deps, plan, written);
   return {
     id: written.id,
@@ -146,4 +182,25 @@ export async function remember(deps: AppDeps, ctx: CallContext, input: RememberI
     redactions,
     warnings,
   };
+}
+
+export async function remember(deps: AppDeps, ctx: CallContext, input: RememberInput): Promise<RememberResult> {
+  const call = parseCall(ctx);
+  const result = await save(deps, call, parseInput(RememberInputSchema, input));
+  // Only an extracted write is ever dropped, and the schema above does not take that source.
+  if (result === null) throw new Error("remember wrote nothing");
+  return result;
+}
+
+/**
+ * Saves a fact read from a transcript, with the source `extracted`. null: a memory the user wrote
+ * already covers it, so nothing was written.
+ */
+export async function rememberExtracted(
+  deps: AppDeps,
+  ctx: CallContext,
+  input: ExtractedInput,
+): Promise<RememberResult | null> {
+  const call = parseCall(ctx);
+  return save(deps, call, { ...parseInput(ExtractedInputSchema, input), source: "extracted" });
 }

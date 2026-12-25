@@ -41,7 +41,7 @@ What it changes:
 | Where | What |
 |---|---|
 | `~/.facta/` (or `$FACTA_HOME`) | The token, the device and sync keys (`keys/device.json`), `config.json`, the model, a copy of the package with its dependencies (about 155 MB on macOS; not measured elsewhere) and of Node ([see below](#factas-own-node)) in `versions/<version>/`; `current` points at it |
-| `~/.claude/settings.json` | Three hooks: `SessionStart`, `UserPromptSubmit`, `SessionEnd`. Your other settings and hooks stay. Needs Claude Code 2.1.139 or newer |
+| `~/.claude/settings.json` | Three hooks: `SessionStart`, `UserPromptSubmit`, `SessionEnd`, and `Stop` while [transcript extraction](#transcript-extraction) is on. Your other settings and hooks stay. Needs Claude Code 2.1.139 or newer |
 | Claude Code's MCP servers | The server `facta` in user scope, added with `claude mcp add` |
 | `~/.codex/config.toml` | The `[mcp_servers.facta]` table |
 | macOS: `~/Library/LaunchAgents/io.github.qvan-studio.facta.plist` | The service, unless `--no-service` |
@@ -122,6 +122,13 @@ npx @qvan-studio/facta relay
 Starts a self-hosted relay on `127.0.0.1:8710`, with its data in `$FACTA_HOME/relay`. It takes the
 flags of [`@qvan-studio/facta-relay`](../relay/README.md). Devices cannot sync through it yet: the
 client half is not built.
+
+## Transcript extraction
+
+Off by default. When you turn it on in `config.json`, the daemon reads finished Claude Code
+sessions and saves the facts in them, using a local Ollama model or an OpenAI-compatible endpoint
+with your key. See [docs/extraction.md](../../docs/extraction.md) for the settings and for what
+leaves your machine.
 
 ## Viewer
 

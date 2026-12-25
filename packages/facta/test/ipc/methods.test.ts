@@ -153,3 +153,18 @@ describe("handshake schemas", () => {
     expect(AuthenticateResultSchema.safeParse({ ok: true }).success).toBe(true);
   });
 });
+
+describe("the extraction block of daemon.status", () => {
+  const schema = METHODS["daemon.status"].result;
+  const base = EXAMPLES["daemon.status"].result;
+  const extraction = {
+    enabled: true, provider: "ollama", model: "made-up:7b", apiKeyPresent: false,
+    queued: 1, running: 0, failed: 0, doneLast30Days: 2, lastErrorCode: null,
+  };
+
+  it("is optional and strict: no key or transcript field can ride along", () => {
+    expect(schema.safeParse(base).success).toBe(true);
+    expect(schema.safeParse({ ...(base as object), extraction }).success).toBe(true);
+    expect(schema.safeParse({ ...(base as object), extraction: { ...extraction, apiKey: "made-up" } }).success).toBe(false);
+  });
+});

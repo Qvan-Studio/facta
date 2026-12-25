@@ -38,9 +38,12 @@ describe("the claude-code step", () => {
     await writeFile(world.ctx.paths.config, '{"extraction":{"enabled":true}}');
     await runStep("claude-code", world.ctx);
     expect(await events(world)).toContain("Stop");
-    await writeFile(world.ctx.paths.config, '{"extraction":{"enabled":"yes"}}');
+    await writeFile(world.ctx.paths.config, '{"extraction":{"enabled":false}}');
     await runStep("claude-code", world.ctx);
     expect(await events(world)).not.toContain("Stop");
+    // Not a boolean: an invalid config.json stops init, as any other bad key does.
+    await writeFile(world.ctx.paths.config, '{"extraction":{"enabled":"yes"}}');
+    await expect(runStep("claude-code", world.ctx)).rejects.toThrow(/extraction\.enabled/);
   });
 
   it("without the claude command, writes the hooks and gives the command to run by hand", async () => {
