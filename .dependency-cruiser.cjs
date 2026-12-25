@@ -353,6 +353,17 @@ module.exports = {
       to: { dependencyTypes: ["core"] },
     },
     {
+      name: "e2e-public-surfaces-only", // #38
+      severity: "error",
+      comment: "End-to-end tests drive the shipped programs. The one shared module is the schema of `status --json`.",
+      from: { path: "^packages/facta/test/e2e/" },
+      to: {
+        path: "^packages/(facta/src|relay)/",
+        pathNot: "^packages/facta/src/cli/status-schema\\.ts$",
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
       name: "no-circular", // rule 6
       severity: "error",
       from: {},

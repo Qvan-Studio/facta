@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 const PACKAGES = ["protocol", "facta", "relay", "eval"] as const;
 
@@ -12,6 +12,8 @@ export default defineConfig({
         name,
         root: `packages/${name}`,
         include: ["test/**/*.test.ts"],
+        // They start real daemons: `bun run test:e2e:sync` (vitest.e2e.config.ts).
+        exclude: [...configDefaults.exclude, "**/*.e2e.test.ts"],
         environment: "node",
       },
     })),

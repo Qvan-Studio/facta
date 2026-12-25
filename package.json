@@ -13,7 +13,8 @@
     "depcruise": "depcruise packages --config .dependency-cruiser.cjs",
     "eval": "bun run --cwd packages/eval eval",
     "eval:fetch": "bun run --cwd packages/eval eval:fetch",
-    "bench": "bun run --cwd packages/eval bench"
+    "bench": "bun run --cwd packages/eval bench",
+    "test:e2e:sync": "vitest run --config vitest.e2e.config.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

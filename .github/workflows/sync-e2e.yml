@@ -1,0 +1,66 @@
+name: sync-e2e
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # `facta relay` and two `facta daemon`s, each with its own home, keys and database, on one machine
+  # (packages/facta/test/e2e/sync-two-replicas.e2e.test.ts). docs/runbook.md says what this does not
+  # prove. No `paths` filter: once the check is required, a skipped run would block its pull request.
+  # GitHub-hosted runner only: this repository is public.
+  sync-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        # reads the version from package.json "packageManager"
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: bun run build
+
+      # Empty the first time: the test then fills it from what `init` downloaded.
+      - name: Restore model cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/facta-e2e/models
+          key: facta-model-${{ hashFiles('packages/facta/src/adapters/embedder-onnx/manifest.ts') }}
+
+      - name: Sync two replicas through a relay
+        env:
+          FACTA_E2E_MODELS: ${{ runner.temp }}/facta-e2e/models
+          FACTA_E2E_ARTIFACTS: ${{ runner.temp }}/facta-e2e/artifacts
+        run: bun run test:e2e:sync
+
+      # The daemon logs, the relay log and the last status of each home, without memory text. The test
+      # writes nothing else there: no keys, token, database or output of `init`.
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sync-e2e-logs
+          path: ${{ runner.temp }}/facta-e2e/artifacts
+          if-no-files-found: ignore
+          retention-days: 7

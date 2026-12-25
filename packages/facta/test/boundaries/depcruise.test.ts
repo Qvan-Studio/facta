@@ -107,6 +107,7 @@ describe("dependency boundaries", () => {
     ["viewer-server-to-cli", ["viewer-server-imports"]],
     ["viewer-to-daemon-value", ["viewer-server-daemon-types-only"]],
     ["daemon-to-viewer", ["viewer-only-from-routes-and-wire"]],
+    ["e2e-to-core-value", ["e2e-public-surfaces-only"]],
     ["unresolvable", ["not-to-unresolvable"]],
   ])("fixture %s reports exactly %j", async (fixture, rules) => {
     const violations = await cruiseFixture(fixture);
