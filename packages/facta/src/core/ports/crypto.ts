@@ -1,5 +1,6 @@
 import type { GroupGenesis, OpHeader, UnsignedOpHeader } from "@qvan-studio/facta-protocol";
 import type { PairingCrypto } from "./pairing.ts";
+import type { RequestSigner } from "./transport.ts";
 
 /*
  * The Crypto port: every key, byte format and signature of sync lives behind it
@@ -27,6 +28,8 @@ export interface SealInput {
   readonly opId: string;
   readonly part: PartName;
   readonly plaintext: Uint8Array;
+  /** For `seal`: a held epoch other than the current one. */
+  readonly epochId?: string;
 }
 export interface OpenInput {
   readonly opId: string;
@@ -79,6 +82,21 @@ export interface RecoverySession {
   dispose(): void;
 }
 
+/** `facta device reset`: a new device signing key, and the old one until the relay has the new one. */
+export interface DeviceResetSession {
+  readonly oldDeviceId: string;
+  readonly next: DeviceKeys; // new signing key, same KEM key
+  /** `signerKey` must be `oldDeviceId`. */
+  signHeaderAsOld(unsigned: UnsignedOpHeader): OpHeader;
+  readonly asOld: RequestSigner;
+  /** One key-file write: the new device key, and the old one under `retiring`. Epochs, KEM key and group stay. */
+  commit(): Promise<void>;
+  /** Deletes the old seed. */
+  finish(): Promise<void>;
+  /** Wipes the seeds in memory. Changes no file. */
+  discard(): void;
+}
+
 /** A first device's new keys, in memory until `commit`. */
 export interface StagedIdentity {
   readonly device: DeviceKeys;
@@ -102,7 +120,7 @@ export interface Crypto {
   /** base64url SHA-256. */
   hash(bytes: Uint8Array): string;
 
-  /** With the current epoch key. */
+  /** With the current epoch key, or with that of `input.epochId`. */
   seal(input: SealInput): Uint8Array;
   /** Padded but not encrypted: for the parts of a KeyEpoch op only. */
   sealClear(input: SealInput): Uint8Array;
@@ -119,6 +137,9 @@ export interface Crypto {
   epochIds(): readonly string[];
   currentEpochId(): string | null;
   createEpoch(): Promise<string>;
+  /** Takes an epoch's key out of the key file, for one no op will ever name. Nothing for one not held;
+   *  refuses the current epoch. */
+  discardEpoch(epochId: string): Promise<void>;
   setCurrentEpoch(epochId: string): Promise<void>;
   wrapKey(epochId: string, recipientKemPublicKey: string): string;
   /** With this device's KEM key. */
@@ -140,6 +161,11 @@ export interface Crypto {
    */
   abandonUnregisteredGroup(): Promise<void>;
   readonly pairing: PairingCrypto;
+
+  /** Changes no file until `commit`. Throws while one is pending. */
+  beginDeviceReset(): DeviceResetSession;
+  /** The reset a crash left, read from the key file; its `commit` does nothing. */
+  pendingDeviceReset(): DeviceResetSession | null;
 
   readonly recovery: {
     generatePhrase(): string;

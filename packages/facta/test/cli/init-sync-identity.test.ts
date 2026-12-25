@@ -86,7 +86,7 @@ describe("facta init and the recovery phrase", () => {
     expect(run.code).toBe(0);
     expect(run.out).toContain(STEP_LINE);
     expect(run.out).not.toContain("show your recovery phrase");
-    expect(user.screen()).toContain('run "facta pair" on a device in the group, then "facta join <code>" here.');
+    expect(user.screen()).toContain('run "facta pair" on a device in the group, then "facta join <code>" here, or run "facta recovery restore" with your recovery phrase.');
     expect(user.words().size).toBe(0);
     expect((await keys(world)).group.recovery).toBeUndefined();
   });

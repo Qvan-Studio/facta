@@ -63,7 +63,7 @@ describe("the relay the group is registered on", () => {
     it("asks the relay and stores the origin only once it answered", async () => {
       const a = await unknown();
       world.relay().failNext("pullHeaders", new TransportError("unauthorized", "made up refusal"));
-      await expect(a.sync.registerGroup()).rejects.toThrow("made up refusal");
+      await expect(a.sync.registerGroup()).rejects.toThrow("The relay refuses this device");
       expect(await registeredOrigin(a.store)).toBeUndefined();
 
       const { sync, requests } = serviceFor(a, OTHER);

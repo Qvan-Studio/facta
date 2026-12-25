@@ -5,6 +5,8 @@ export interface Clock {
   now(): Hlc;
   /** Advance on a remote op that is being applied. Never called for a held op. */
   observe(remote: Hlc): void;
+  /** Forgets the last HLC: the next one starts at `wallMs`. Only for a new device id. */
+  reset(wallMs: number): void;
   /** The last HLC issued or observed (seeded at startup). */
   last(): Hlc;
   /** Physical wall clock, epoch ms. Used for createdAt, isAheadOfLocal, usage timestamps and

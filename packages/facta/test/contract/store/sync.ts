@@ -20,7 +20,7 @@ export function syncStoreContract(makeStore: MakeStore): void {
       expect(await store.sync.envelope(remember().opId)).toBeUndefined();
     });
 
-    it("discards group ops that were never pushed, and nothing else", async () => {
+    it("discards group ops the relay does not have, and nothing else", async () => {
       const store = await open();
       const [gone, kept] = [deviceRemove(OTHER, { at: hlcAt(1000) }), deviceRemove(ME, { at: hlcAt(2000) })];
       await apply(store, gone, kept);
@@ -30,7 +30,21 @@ export function syncStoreContract(makeStore: MakeStore): void {
       expect(await outboxIds(store)).toEqual([kept.opId]);
     });
 
-    it.each(["sealed", "headers-pushed", "complete", "conflict"] as const)(
+    it("discards a sealed op with its envelope and push state", async () => {
+      const store = await open();
+      const op = deviceRemove(OTHER, { at: hlcAt(1000) });
+      await apply(store, op);
+      await store.transact((tx) => {
+        tx.sync.saveEnvelope(op.opId, envelopeOf(op));
+        tx.sync.setPushState([op.opId], "sealed");
+      });
+      await store.transact((tx) => tx.ops.discardUnpushed([op.opId]));
+      expect(await store.ops.header(op.opId)).toBeNull();
+      expect(await store.sync.envelope(op.opId)).toBeUndefined();
+      expect(await outboxIds(store)).toEqual([]);
+    });
+
+    it.each(["headers-pushed", "complete", "conflict"] as const)(
       "refuses to discard an op that is %s, and discards none of the call",
       async (state) => {
         const store = await open();
@@ -160,6 +174,19 @@ export function syncStoreContract(makeStore: MakeStore): void {
       expect(await store.sync.rejected(10)).toEqual([entry(b, 2), entry(a, 1)]);
       expect(await store.sync.rejected(1)).toEqual([entry(b, 2)]);
       expect(await store.sync.rejectedCount()).toBe(2);
+    });
+
+    it("says which of the given ops were rejected, however many others were", async () => {
+      const store = await open();
+      const [a, b, c] = [remember().opId, remember().opId, remember().opId];
+      await store.transact((tx) => {
+        for (const [opId, at] of [[a, 1], [b, 2]] as const) {
+          tx.sync.recordRejected({ opId, deviceId: OTHER, why: "conflict", at });
+        }
+      });
+      expect(await store.sync.rejectedAmong([a, c])).toEqual([a]);
+      expect(await store.sync.rejectedAmong([c])).toEqual([]);
+      expect(await store.sync.rejectedAmong([])).toEqual([]);
     });
 
     it("stores named values", async () => {

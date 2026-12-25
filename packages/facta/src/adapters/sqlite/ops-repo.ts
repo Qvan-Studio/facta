@@ -35,14 +35,16 @@ function componentOps(db: SqliteDriver, memoryIds: readonly MemoryId[]): Op[] {
 /** A sealed op may be on a relay already, and a component op has materialized rows. */
 function discardUnpushed(db: SqliteDriver, opIds: readonly OpId[]): void {
   const select = db.prepare(SELECT_OP);
-  const pushed = db.prepare("SELECT 1 AS n FROM sync_push_state WHERE op_id = ? UNION SELECT 1 FROM sync_envelope WHERE op_id = ?");
-  const remove = db.prepare("DELETE FROM ops WHERE op_id = ?");
+  const pushed = db.prepare("SELECT 1 AS n FROM sync_push_state WHERE op_id = ? AND state NOT IN ('unsealed', 'sealed')");
+  const removals = ["ops", "sync_envelope", "sync_push_state"].map((table) =>
+    db.prepare(`DELETE FROM ${table} WHERE op_id = ?`),
+  );
   for (const opId of opIds) {
     const row = select.get<OpRow>(opId);
     if (row === undefined) continue;
     if (!isGroupOp(rowToOp(row))) throw new Error("only group ops can be discarded");
-    if (pushed.get(opId, opId) !== undefined) throw new Error("an op that was pushed cannot be discarded");
-    remove.run(opId);
+    if (pushed.get(opId) !== undefined) throw new Error("an op that was pushed cannot be discarded");
+    for (const remove of removals) remove.run(opId);
   }
 }
 

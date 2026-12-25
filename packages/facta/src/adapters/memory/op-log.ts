@@ -50,10 +50,11 @@ function discardUnpushed(t: Tables, opIds: readonly OpId[]): void {
     const stored = t.ops.get(opId);
     if (stored === undefined) continue;
     if (!isGroupOp(stored.op)) throw new Error("only group ops can be discarded");
-    if (t.sync.pushStates.has(opId) || t.sync.envelopes.has(opId)) {
-      throw new Error("an op that was pushed cannot be discarded");
-    }
+    const state = t.sync.pushStates.get(opId) ?? "unsealed";
+    if (state !== "unsealed" && state !== "sealed") throw new Error("an op that was pushed cannot be discarded");
     t.ops.delete(opId);
+    t.sync.pushStates.delete(opId);
+    t.sync.envelopes.delete(opId);
   }
 }
 

@@ -127,6 +127,36 @@ describe("the Crypto port", () => {
     expect(codeOf(() => crypto.wrapKey(unknown, crypto.device().kemPublicKey))).toBe("unknown-epoch");
   });
 
+  it("discards an epoch key for good, and only that one", async () => {
+    const { crypto, home, staged } = await initialised(1);
+    const epochId = await crypto.createEpoch();
+    const other = await crypto.createEpoch();
+
+    await crypto.discardEpoch(epochId);
+
+    expect(crypto.epochIds()).toEqual([staged.epochId, other]);
+    expect(createNobleCrypto({ factaHome: home }).epochIds()).toEqual([staged.epochId, other]);
+    expect((await readKeys(home)).epochs).toHaveLength(2);
+  });
+
+  it("does nothing when asked to discard an epoch it does not hold", async () => {
+    const { crypto, home, staged } = await initialised(1);
+    const before = await readKeys(home);
+
+    await crypto.discardEpoch("01900000-0000-7000-8000-0000000000ff");
+
+    expect(crypto.epochIds()).toEqual([staged.epochId]);
+    expect(await readKeys(home)).toEqual(before);
+  });
+
+  it("refuses to discard the current epoch", async () => {
+    const { crypto, staged } = await initialised(1);
+
+    expect(await codeOfAsync(crypto.discardEpoch(staged.epochId))).toBe("malformed");
+
+    expect(crypto.epochIds()).toEqual([staged.epochId]);
+  });
+
   it("joins a group: unwraps the epoch key, then adopts the group", async () => {
     const first = await initialised(1);
     const joiner = await device(2);

@@ -65,7 +65,8 @@ describe("facta pair beside a running daemon", { timeout: 60_000 }, () => {
     expect(await both(terminal(a), terminal(j), ["--relay", url])).toEqual({ a: 0, j: 0 });
     await remember(da, "Saved through the daemon after pairing");
 
-    await expect(da.client.call("sync.run", {})).resolves.toMatchObject({ pushed: 1, conflicts: 0 });
+    // The memory, and the wrap of the epoch for the device just paired.
+    await expect(da.client.call("sync.run", {})).resolves.toMatchObject({ pushed: 2, conflicts: 0 });
     expect(await status(da)).toMatchObject({ state: "idle", lastError: null, outbound: { count: 0 } });
   });
 

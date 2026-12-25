@@ -144,6 +144,7 @@ describe("METHODS and the services agree", () => {
         "sync.forksSeen",
         "sync.ignoredSeen",
         "sync.addDevice",
+        "sync.removeDevice",
         "sync.pull",
         "sync.push",
         "sync.register",

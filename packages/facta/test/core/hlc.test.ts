@@ -9,6 +9,7 @@ import {
   encodeHlc,
   hlcExceedsDriftCap,
   isAheadOfLocal,
+  localSeed,
   nextHlc,
   observeHlc,
   type Hlc,
@@ -251,5 +252,27 @@ describe("observeHlc", () => {
     const out = observeHlc(last, remote, 5);
     expect(out).not.toBe(last);
     expect(out).not.toBe(remote);
+  });
+});
+
+describe("localSeed", () => {
+  const at = (wallMs: number, counter = 0) => encodeHlc({ wallMs, counter });
+  const AHEAD = WALL + MAX_DRIFT_MS + 1;
+
+  it("counts this device's own latest HLC however far ahead it is", () => {
+    expect(localSeed({ me: at(AHEAD), peer: at(WALL) }, "me", WALL)).toEqual({ wallMs: AHEAD, counter: 0 });
+  });
+
+  it("ignores another id's HLC beyond the drift cap", () => {
+    expect(localSeed({ me: at(WALL - 5), old: at(AHEAD) }, "me", WALL)).toEqual({ wallMs: WALL - 5, counter: 0 });
+  });
+
+  it("counts another id's HLC within the cap", () => {
+    const edge = WALL + MAX_DRIFT_MS;
+    expect(localSeed({ me: at(WALL), peer: at(edge, 3) }, "me", WALL)).toEqual({ wallMs: edge, counter: 3 });
+  });
+
+  it("is HLC_ZERO for an empty log", () => {
+    expect(localSeed({}, "me", WALL)).toEqual(HLC_ZERO);
   });
 });

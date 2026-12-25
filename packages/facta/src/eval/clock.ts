@@ -33,6 +33,9 @@ export function createEvalClock(): Clock {
       last = result.hlc;
       return result.hlc;
     },
+    reset(wallMs) {
+      last = { wallMs, counter: 0 };
+    },
     observe(remote) {
       last = observeHlc(last, remote, wallMs());
     },

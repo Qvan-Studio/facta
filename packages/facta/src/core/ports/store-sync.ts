@@ -70,6 +70,8 @@ export interface SyncStateReads extends SnapshotStateReads {
   /** Newest first. */
   rejected(limit: number): Promise<readonly RejectedEntry[]>;
   rejectedCount(): Promise<number>;
+  /** Those of `opIds` that were rejected. */
+  rejectedAmong(opIds: readonly string[]): Promise<readonly string[]>;
   getValue(key: string): Promise<string | undefined>;
   /**
    * Queued relay deletes that may be sent now, oldest first: the relay has the deleted op's header

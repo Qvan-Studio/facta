@@ -3,6 +3,7 @@ import { readCaughtUp, sendRelayDeletes, type DeleteScope } from "../retention.t
 import { backfill } from "./backfill.ts";
 import { pull, pullToEnd } from "./pull.ts";
 import { push } from "./push.ts";
+import { asRefusal, refusedByLog } from "./refused.ts";
 import { registerGroup } from "./register-group.ts";
 import { relayChange } from "./relay-origin.ts";
 import type { SnapshotService } from "../snapshot/index.ts";
@@ -16,6 +17,8 @@ const PUSH_ONLY: ReadonlySet<TransportErrorKind> = new Set([
   "over-quota",
   "payload-too-large",
   "out-of-order",
+  // A trust op the relay refuses may be what the pull explains: this device's own removal.
+  "forbidden",
   "hash-mismatch",
   "conflict",
 ]);
@@ -90,16 +93,19 @@ async function syncOnce(deps: SyncDeps, snapshots: SnapshotService, forced: bool
 
 /**
  * Binds `deps`. Calls run one after another: two pushes at once would seal an op twice. Each is
- * refused, with nothing sent, when the group is registered on another relay.
+ * refused, with nothing sent, when the group is registered on another relay or this device's log
+ * shows it was removed.
  */
 export function createSyncService(deps: SyncDeps): SyncService {
   const snapshots = createSyncSnapshots(deps);
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(run: () => Promise<T>): Promise<T> => {
     const next = queue.then(async () => {
-      const refused = await relayChange(deps.store, deps.relayOrigin);
+      const refused = (await relayChange(deps.store, deps.relayOrigin)) ?? (await refusedByLog(deps));
       if (refused !== null) throw refused;
-      return run();
+      return run().catch(async (error: unknown) => {
+        throw await asRefusal(deps, error);
+      });
     });
     queue = next.catch(() => undefined);
     return next;

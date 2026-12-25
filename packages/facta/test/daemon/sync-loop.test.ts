@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SyncSummary } from "../../src/app/sync/index.ts";
+import { DeviceRefusedError } from "../../src/app/sync/refused.ts";
 import { TransportError } from "../../src/core/ports/index.ts";
 import { createSyncLoop, type SyncLoop } from "../../src/daemon/sync-loop.ts";
 
@@ -161,6 +162,58 @@ describe("sync loop", () => {
     await pushed;
     await after(0);
     expect(calls.slice(0, 2)).toEqual(["sync", "push"]);
+  });
+
+  it("runs other work after the running cycle, and its failure is not the loop's", async () => {
+    const { loop, calls, stub } = setup();
+    let open = (): void => undefined;
+    stub.gate = new Promise<void>((resolve) => (open = resolve));
+    loop.start();
+    await after(5_000);
+    const work = loop.exclusive(async () => {
+      calls.push("work");
+      throw new RangeError("made up");
+    });
+    const outcome = expect(work).rejects.toThrow("made up");
+    await after(0);
+    expect(calls).toEqual(["sync"]);
+    open();
+    await outcome;
+    expect(calls).toEqual(["sync", "work"]);
+    expect(loop.state()).toMatchObject({ state: "idle", lastError: null });
+  });
+
+  it("parks after the relay refused this device: no timer and no cycle until asked", async () => {
+    const { loop, calls, stub } = setup();
+    stub.fail = new DeviceRefusedError("made up refusal");
+    loop.start();
+    await after(5_000);
+    expect(calls).toEqual(["sync"]);
+    expect(loop.state()).toMatchObject({ state: "error", lastError: "made up refusal", nextAttemptAt: null });
+
+    loop.notifyLocalWrite();
+    await after(3_600_000);
+    expect(calls).toEqual(["sync"]);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await expect(loop.runNow("sync")).rejects.toThrow("made up refusal");
+    expect(calls).toEqual(["sync", "sync"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    ["the settings change", async (loop: SyncLoop) => loop.reconfigure()],
+    ["a cycle asked for succeeds", async (loop: SyncLoop) => void (await loop.runNow("sync"))],
+  ])("starts again when %s", async (_name, resume) => {
+    const { loop, calls, stub } = setup();
+    stub.fail = new DeviceRefusedError("made up refusal");
+    loop.start();
+    await after(5_000);
+    stub.fail = null;
+    await resume(loop);
+    const before = calls.length;
+    await after(30_000);
+    expect(calls.length).toBeGreaterThan(before);
   });
 
   it("runs one kind of cycle on demand and records what moved when", async () => {

@@ -33,7 +33,8 @@ describe("two snapshots made at once", () => {
     });
     await syncOver(d, onlyA.transport).syncOnce();
 
-    for (const replica of [a, b, c, d]) await replica.sync.syncOnce();
+    // Twice: the first round also writes the wraps of the epoch for the new devices.
+    for (const replica of [a, b, c, d, a, b, c, d]) await replica.sync.syncOnce();
     for (const replica of [b, c, d]) {
       expect(await digest(replica)).toBe(await digest(a));
       expect(await frontier(replica)).toEqual(await frontier(a));

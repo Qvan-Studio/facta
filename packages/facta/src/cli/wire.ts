@@ -14,13 +14,14 @@ import { commitDeviceAdd } from "../app/trust-ops.ts";
 import { pairJoiner } from "../app/join.ts";
 import { ADD_UNCONFIRMED, pairInitiator } from "../app/pair.ts";
 import { PairingRefusedError, type PairingDeps, type PairResult, type PairSync, type PairUi } from "../app/pairing-channel.ts";
-import { latestHlc } from "../core/hlc.ts";
+import { localSeed } from "../core/hlc.ts";
 import type { Store } from "../core/ports/index.ts";
 import { endJoinPause, loadConfig } from "../home/config.ts";
 import { readDaemonInfo } from "../home/daemon-info.ts";
 import { loadOrCreateDeviceIdentity } from "../home/identity.ts";
 import { factaPaths, type FactaPaths } from "../home/paths.ts";
 import { checkingJoin, refuseCutShortJoin } from "../daemon/sync-join.ts";
+import { refuseUnfinishedReset } from "../daemon/sync-reset.ts";
 import { DaemonConnectionError, DaemonHandshakeTimeoutError, type DaemonClient } from "../ipc/client.ts";
 import { FACTA_VERSION } from "../ipc/version.ts";
 import { openDaemon, within } from "./daemon-probe.ts";
@@ -33,7 +34,8 @@ import { terminalPrompt } from "./prompts/terminal.ts";
 import { createServiceFor } from "./service-access.ts";
 
 /*
- * The CLI's composition root: the only CLI file that reaches an adapter or the relay.
+ * The CLI's composition root: with `device-wire.ts`, the only CLI files that reach an adapter; only
+ * this one reaches the relay.
  * `commands/init.ts` imports it after the platform check, `commands/relay.ts` for the relay.
  */
 
@@ -44,7 +46,7 @@ const START_WAIT_MS = 10_000;
 const MAX_DEVICE_NAME = 32;
 
 /** The key file as it is, or null when there is none. Writes nothing. */
-function peekKeys(home: string): ReturnType<typeof readKeyFile> | null {
+export function peekKeys(home: string): ReturnType<typeof readKeyFile> | null {
   try {
     return readKeyFile(home);
   } catch (error) {
@@ -65,11 +67,11 @@ async function withStore<T>(paths: FactaPaths, run: (store: Store) => Promise<T>
 }
 
 /** The adapters of the bootstrap service. The `identity` step has made the key file by now. */
-async function withSyncDeps<T>(paths: FactaPaths, run: (deps: SyncIdentityDeps) => Promise<T>): Promise<T> {
+export async function withSyncDeps<T>(paths: FactaPaths, run: (deps: SyncIdentityDeps) => Promise<T>): Promise<T> {
   const device = await loadOrCreateDeviceIdentity(paths);
   return withStore(paths, async (store) => {
     const crypto = createNobleCrypto({ factaHome: paths.home });
-    const clock = createSystemClock({ seed: latestHlc(await store.ops.frontier()) });
+    const clock = createSystemClock({ seed: localSeed(await store.ops.frontier(), device.deviceId, Date.now()) });
     return run({ crypto, store, clock, device });
   });
 }
@@ -95,7 +97,7 @@ async function holdsPhrase(paths: FactaPaths, phrase: string): Promise<boolean> 
     session.dispose();
   }
 }
-const deviceNameFrom = (host: string): string => Array.from(host).slice(0, MAX_DEVICE_NAME).join("") || "device";
+export const deviceNameFrom = (host: string): string => Array.from(host).slice(0, MAX_DEVICE_NAME).join("") || "device";
 
 export function createSyncSetup(paths: FactaPaths, deviceName: string = hostname()): SyncSetup {
   const name = deviceNameFrom(deviceName);
@@ -127,7 +129,7 @@ async function relayState(paths: FactaPaths, url: string): Promise<RelayState> {
   return origin === undefined ? "unverified" : "registered";
 }
 
-function httpTransportFor(url: string, syncGroupId: string, { crypto, clock, device }: SyncIdentityDeps) {
+export function httpTransportFor(url: string, syncGroupId: string, { crypto, clock, device }: SyncIdentityDeps) {
   return createHttpTransport({
     baseUrl: url,
     syncGroupId,
@@ -139,9 +141,11 @@ function httpTransportFor(url: string, syncGroupId: string, { crypto, clock, dev
 }
 
 /** For use without a daemon: the same service the daemon runs, over the same store. */
-function syncServiceFor(paths: FactaPaths, url: string, deps: SyncIdentityDeps): SyncService {
+export function syncServiceFor(paths: FactaPaths, url: string, deps: SyncIdentityDeps): SyncService {
   const { crypto, store, clock, device } = deps;
+  refuseUnfinishedReset(crypto);
   const syncGroupId = (): string => crypto.group()?.syncGroupId ?? device.syncGroupId;
+  const pendingJoin = async () => (await loadConfig(paths)).sync.pendingJoin;
   const service = createSyncService({
     store,
     transport: httpTransportFor(url, syncGroupId(), deps),
@@ -153,8 +157,8 @@ function syncServiceFor(paths: FactaPaths, url: string, deps: SyncIdentityDeps):
     // The daemon embeds what was pulled here when it next starts, and there is no log to write.
     afterCommit: () => undefined,
     log: () => undefined,
+    joinPending: async () => (await pendingJoin()) !== undefined,
   });
-  const pendingJoin = async () => (await loadConfig(paths)).sync.pendingJoin;
   const checked = checkingJoin(service, {
     store,
     crypto,

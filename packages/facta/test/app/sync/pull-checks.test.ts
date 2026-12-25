@@ -49,7 +49,7 @@ describe("what a pull checks, holds and rejects", () => {
     expect(await heads(b)).toEqual([]);
 
     b.clock.advance(TEN_MINUTES);
-    expect((await b.sync.pull()).released).toBe(1);
+    expect((await b.sync.pull()).released).toBe(2); // the op, and C's wrap of the epoch for B
     expect((await heads(b)).map((h) => h.id)).toEqual([id]);
     expect(b.clock.last().wallMs).toBeGreaterThanOrEqual(START + TEN_MINUTES);
   });
@@ -108,7 +108,9 @@ describe("what a pull checks, holds and rejects", () => {
     await b.sync.pull();
     expect((await held(b)).filter(([opId]) => opId === id)).toEqual([[id, "unknown-signer"]]);
     b.clock.advance(TEN_MINUTES);
-    expect((await b.sync.pull()).released).toBe(2);
+    // The add, the op and C's wrap for B. The held add admits C, so the last two need no release.
+    const { applied, released } = await b.sync.pull();
+    expect(applied + released).toBe(3);
     expect((await heads(b)).map((h) => h.id)).toEqual([id]);
     expect(await held(b)).toEqual([]);
   });

@@ -7,6 +7,7 @@ import { commitOps } from "../../../src/app/commit.ts";
 import { hlcAt, resetOpBuilders } from "../../support/ops.ts";
 import { START, type Replica } from "../sync/replica.ts";
 import { useWorld, write } from "../sync/world.ts";
+import { makeKey, type Key } from "../../contract/transport-world.ts";
 import { digest, joined, latestBlob, produce, resign, serving, sortHeaders, statusOf, syncOver, type Parts } from "./support.ts";
 
 const flip = (text: string): string => {
@@ -150,4 +151,66 @@ describe("a tampered snapshot is rejected whole", () => {
     await syncOver(c, serving(c.transport, [blob]).transport).syncOnce({ resync: true });
     expect((await statusOf(c)).snapshot.lastRejection).toBe("producer-untrusted");
   });
+});
+
+describe("a snapshot taken after a rotation of the recovery key", () => {
+  const world = useWorld();
+
+  it("verifies with the RecoveryRotate and the removal of the genesis key it carries", async () => {
+    const { a } = await world.pair();
+    const next = makeKey();
+    const genesis = a.crypto.group()!.recovery.signPublicKey;
+    const device = { deviceId: a.deviceId, syncGroupId: a.syncGroupId() };
+    a.clock.setWallMs(START + 1_000);
+    const rotate = {
+      type: "recovery-rotate/v1" as const,
+      signPublicKey: next.publicKey,
+      kemPublicKey: a.crypto.device().kemPublicKey,
+    };
+    await commitOps(a.store, [buildOp({ clock: a.clock, device }, rotate, null)]);
+    await a.sync.push();
+    await removeSignedBy(a, next, genesis);
+    await a.sync.syncOnce();
+    await write(a, "Written after the rotation");
+    await a.sync.syncOnce();
+    const c = await joined(a, () => world.replica());
+    // The rotation made A re-key. As pairing does, and `joined` does not, hand over every epoch.
+    for (const epochId of a.crypto.epochIds()) {
+      await c.crypto.unwrapKey(epochId, a.crypto.wrapKey(epochId, c.crypto.device().kemPublicKey));
+    }
+    await produce(a);
+    const spy = serving(c.transport, [await latestBlob(a)]);
+
+    await syncOver(c, spy.transport).syncOnce();
+
+    expect((await statusOf(c)).snapshot.lastRejection).toBeNull();
+    expect(spy.bodies.filter((key) => key.endsWith(":structure"))).toEqual([]);
+  });
+
+  /** A removes `key` under its own id, signed by `signer`, onto the relay; A pulls it back. */
+  async function removeSignedBy(a: Replica, signer: Key, key: string): Promise<void> {
+    const opId = "0194f7c2-0000-7000-8000-00000000000b";
+    const structure = { type: "device-remove/v1" as const, key };
+    const seal = (part: "structure" | "content", value: unknown): Uint8Array =>
+      a.crypto.seal({ opId, part, plaintext: new TextEncoder().encode(JSON.stringify(value)) });
+    const parts = { structure: seal("structure", structure), content: seal("content", null) };
+    const unsigned: UnsignedOpHeader = {
+      v: 1,
+      opId,
+      hlc: hlcAt(START + 2_000),
+      deviceId: a.deviceId,
+      syncGroupId: a.syncGroupId(),
+      structureHash: a.crypto.hash(parts.structure),
+      contentHash: a.crypto.hash(parts.content),
+      trustType: "device-remove",
+      subjectKey: key,
+      signerKey: signer.publicKey,
+    };
+    await a.transport.pushHeaders([{ ...unsigned, signature: signer.sign(headerSigningInput(unsigned)) }]);
+    await a.transport.putBody(opId, "structure", parts.structure);
+    await a.transport.putBody(opId, "content", parts.content);
+    a.clock.setWallMs(START + 3_000);
+    await a.sync.pull();
+    expect(await a.store.ops.header(opId)).not.toBeNull();
+  }
 });

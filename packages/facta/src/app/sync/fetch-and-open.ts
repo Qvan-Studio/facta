@@ -81,6 +81,10 @@ export async function fetchAndOpen(deps: SyncDeps, header: OpHeader): Promise<Op
   const structure = await deps.transport.getBody(header.opId, "structure");
   if (structure.kind !== "ok") return awaiting(header, "structure", structure.kind);
   if (deps.crypto.hash(structure.bytes) !== header.structureHash) return awaiting(header, "structure", "hash-mismatch");
+  // A trust op's content is always empty, and a full group has no room for it: it is not asked for.
+  if (header.trustType !== undefined) {
+    return openEnvelope(deps, { header, structureCiphertext: structure.bytes, contentCiphertext: null });
+  }
   const content = await deps.transport.getBody(header.opId, "content");
   if (content.kind === "missing") return awaiting(header, "content", "missing");
   // Gone content is never refetched: the op applies without it, as if dropBody had run. The commit

@@ -1,8 +1,10 @@
+import { removeDevices, type Removal } from "../app/device-remove.ts";
 import { markForksSeen } from "../app/seen-forks.ts";
 import { markIgnoredSeen } from "../app/snapshot/status.ts";
 import type { LogGate } from "../app/deps.ts";
 import { CAUGHT_UP_AT, CAUGHT_UP_GROUP, isCaughtUp } from "../app/retention.ts";
 import { createSyncService, type SyncLogEvent, type SyncService } from "../app/sync/index.ts";
+import { refusedByLog } from "../app/sync/refused.ts";
 import { relayChange } from "../app/sync/relay-origin.ts";
 import { readHeads, readSyncStatus, type LoopSnapshot, type StatusJson } from "../app/sync/status.ts";
 import { commitDeviceAdd } from "../app/trust-ops.ts";
@@ -10,8 +12,16 @@ import type { Clock, Crypto, Store, Transport } from "../core/ports/index.ts";
 import type { FactaConfig } from "../home/config.ts";
 import type { MethodParams, SyncPreview, SyncRun } from "../ipc/methods.ts";
 import type { Logger } from "./log.ts";
-import { BAD_KEYS_MESSAGE, NO_KEYS_MESSAGE, NO_RELAY_MESSAGE, SyncUnavailableError } from "./sync-errors.ts";
+import {
+  BAD_KEYS_MESSAGE,
+  JOIN_UNCHECKED_MESSAGE,
+  NO_KEYS_MESSAGE,
+  NO_RELAY_MESSAGE,
+  SyncUnavailableError,
+} from "./sync-errors.ts";
 import { checkingJoin, joinNotice, refuseCutShortJoin } from "./sync-join.ts";
+import { refuseUnfinishedReset, resetNotice } from "./sync-reset.ts";
+import { rotationNotice } from "./sync-rotation.ts";
 import { createSyncLoop, type CycleResult, type RunKind, type SyncLoop } from "./sync-loop.ts";
 
 /*
@@ -29,6 +39,8 @@ export interface DaemonSync {
   notifyLocalWrite(): void;
   /** `facta pair`'s DeviceAdd, stamped by this process's clock. */
   addDevice(device: MethodParams<"sync.addDevice">): Promise<string>;
+  /** `facta device remove`: stamped and pushed here, never beside a cycle. */
+  removeDevice(deviceId: string): Promise<Removal>;
   push(): Promise<SyncRun>;
   pull(dryRun: boolean): Promise<SyncPreview>;
   /** `resync`: take the best snapshot first. */
@@ -90,6 +102,7 @@ function serviceFor(deps: DaemonSyncDeps, state: State): SyncService {
   const { crypto } = state;
   if (crypto === null) throw new SyncUnavailableError(BAD_KEYS_MESSAGE);
   refuseCutShortJoin(crypto, state.settings.sync.pendingJoin);
+  refuseUnfinishedReset(crypto);
   const group = crypto.group();
   if (group === null) throw new SyncUnavailableError(NO_KEYS_MESSAGE);
   const key = `${url} ${group.syncGroupId}`;
@@ -103,6 +116,7 @@ function serviceFor(deps: DaemonSyncDeps, state: State): SyncService {
       localDeviceId: device.deviceId,
       currentSyncGroupId: () => crypto.group()?.syncGroupId ?? device.syncGroupId,
       afterCommit: () => state.afterCommit(),
+      joinPending: () => state.settings.sync.pendingJoin !== undefined,
       log: (event) => logEvent(deps.log, event),
     });
     const checked = checkingJoin(sync, {
@@ -120,9 +134,17 @@ function serviceFor(deps: DaemonSyncDeps, state: State): SyncService {
   return state.service.sync;
 }
 
-/** A relay the group is not registered on is an error whether or not a cycle has run yet. */
-async function loopState(store: Store, relayUrl: string | undefined, loop: SyncLoop): Promise<LoopSnapshot> {
-  const refused = relayUrl === undefined ? null : await relayChange(store, relayUrl);
+/** A wrong relay, or a removal in the log, is an error whether or not a cycle has run yet. */
+async function loopState(
+  { store, device }: DaemonSyncDeps,
+  crypto: Crypto,
+  relayUrl: string | undefined,
+  loop: SyncLoop,
+): Promise<LoopSnapshot> {
+  const refused =
+    relayUrl === undefined
+      ? null
+      : ((await relayChange(store, relayUrl)) ?? (await refusedByLog({ store, crypto, localDeviceId: device.deviceId })));
   return refused === null ? loop.state() : { ...loop.state(), state: "error", lastError: refused.message };
 }
 
@@ -139,9 +161,9 @@ async function status(deps: DaemonSyncDeps, state: State, loop: SyncLoop): Promi
     localDeviceId: device.deviceId,
     relayUrl: relay?.url ?? null,
     mode: relay === null ? "off" : sync.mode,
-    loop: await loopState(store, relay?.url, loop),
+    loop: await loopState(deps, crypto, relay?.url, loop),
   });
-  const notice = joinNotice(crypto, sync.pendingJoin);
+  const notice = resetNotice(crypto) ?? joinNotice(crypto, sync.pendingJoin) ?? (await rotationNotice(store, crypto));
   return { sync: notice === undefined ? read : { ...read, notice }, heads: await readHeads({ store, crypto }) };
 }
 
@@ -153,6 +175,25 @@ async function addDevice(deps: DaemonSyncDeps, state: State, { key, kemPublicKey
   if (syncGroupId === undefined) throw new SyncUnavailableError(NO_KEYS_MESSAGE);
   const trust = { store, clock, deviceId: device.deviceId, syncGroupId };
   return commitDeviceAdd(trust, { type: "device-add/v1", key, kemPublicKey, name });
+}
+
+/** Under the loop's lock. Without a relay the removal waits in the outbox. */
+function removeDevice(deps: DaemonSyncDeps, state: State, deviceId: string): Promise<Removal> {
+  const { store, clock, device } = deps;
+  const { crypto } = state;
+  if (crypto === null) throw new SyncUnavailableError(BAD_KEYS_MESSAGE);
+  const syncGroupId = crypto.group()?.syncGroupId;
+  if (syncGroupId === undefined) throw new SyncUnavailableError(NO_KEYS_MESSAGE);
+  const removal = {
+    store,
+    crypto,
+    clock,
+    deviceId: device.deviceId,
+    syncGroupId,
+    log: (event: SyncLogEvent) => logEvent(deps.log, event),
+    sync: state.settings.relay === null ? null : serviceFor(deps, state),
+  };
+  return removeDevices(removal, [deviceId]);
 }
 
 /**
@@ -242,6 +283,12 @@ export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
       return logGate(deps, state, loop);
     },
     addDevice: (added) => addDevice(deps, state, added),
+    async removeDevice(deviceId) {
+      await reload();
+      // The log is not one to act on until the join has been checked against it.
+      if (state.settings.sync.pendingJoin !== undefined) throw new SyncUnavailableError(JOIN_UNCHECKED_MESSAGE);
+      return loop.exclusive(() => removeDevice(deps, state, deviceId));
+    },
     push: () => runNow("push"),
     run: (resync) => runNow(resync === true ? "resync" : "sync"),
     pull: async (dryRun) => (dryRun ? preview() : runNow("pull")),

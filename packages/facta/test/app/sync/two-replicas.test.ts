@@ -197,7 +197,7 @@ describe("sync between two replicas", () => {
   it("never pushes back its own ops that it got from the relay", async () => {
     const { a } = await world.pair();
     await write(a);
-    await a.sync.push();
+    await a.sync.syncOnce(); // the wrap of the epoch for B is on the relay too
     const restored = createMemoryStore(); // this device's database, lost and pulled again
     const sync = createSyncService({ ...a.deps(), store: restored });
     expect(await sync.pull()).toMatchObject({ rejected: 0, held: 0 });

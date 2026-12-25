@@ -190,4 +190,28 @@ export function runTransportContract(make: MakeTransport): void {
       expect(await kindOf(transport.putSnapshot(one.id, one.bytes))).toBe("conflict");
     });
   });
+
+  describe("Transport contract: recovery", () => {
+    beforeEach(registered);
+
+    it("finds the group of a recovery key, and nothing for another key", async () => {
+      expect(await transport.lookupGroups(world.recovery)).toEqual([world.syncGroupId]);
+      expect(await transport.lookupGroups(makeKey())).toEqual([]);
+    });
+
+    it("finds nothing for a rotated-out key and the group for the new one", async () => {
+      const next = makeKey();
+      const rotate = world.sealed(10, { trustType: "recovery-rotate", subject: next.publicKey });
+      await transport.pushHeaders([rotate.header]);
+      expect(await transport.lookupGroups(world.recovery)).toEqual([]);
+      expect(await transport.lookupGroups(next)).toEqual([world.syncGroupId]);
+    });
+
+    it("pushes a recovery-signed device-add with requests signed by the recovery key", async () => {
+      const added = makeKey();
+      const options = { author: added, signer: world.recovery, trustType: "device-add", subject: added.publicKey } as const;
+      const add = world.sealed(10, options);
+      expect(await transport.as(world.recovery).pushHeaders([add.header])).toEqual({ accepted: ids([add]), duplicate: [] });
+    });
+  });
 }

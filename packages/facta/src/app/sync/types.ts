@@ -26,6 +26,10 @@ export interface SyncLogEvent {
     | "push-skipped"
     | "upload-gone"
     | "bad-epoch-key"
+    | "bad-device-key"
+    | "rekeyed"
+    | "rekey-skipped"
+    | "epoch-key-kept"
     | SnapshotLogEvent["event"];
   readonly opId?: OpId;
   readonly deviceId?: string;
@@ -42,6 +46,8 @@ export interface SyncDeps {
   readonly localDeviceId: string;
   /** Read at every push and pull, never cached: #36's join adopts another group's id. */
   readonly currentSyncGroupId: () => string;
+  /** Whether a join is not checked yet, which holds the automatic re-key back. Absent means no. */
+  readonly joinPending?: () => boolean | Promise<boolean>;
   /** The embed-queue notification local writes already use. */
   readonly afterCommit: () => void;
   readonly log: (event: SyncLogEvent) => void;

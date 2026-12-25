@@ -2,8 +2,9 @@ import type { PendingEntry } from "../../core/ports/index.ts";
 import { classify, type Run } from "./classify.ts";
 import { commitOutcomes } from "./commit.ts";
 import { fetchAndOpen, openEnvelope } from "./fetch-and-open.ts";
-import { signerOf } from "./trust.ts";
+import { mayWriteAs, signerOf } from "./trust.ts";
 import type { Outcome, SyncDeps } from "./types.ts";
+import { forbidden } from "./verify-header.ts";
 
 /* Another look at held ops, round after round until one applies nothing. */
 
@@ -11,6 +12,8 @@ import type { Outcome, SyncDeps } from "./types.ts";
 async function retry(deps: SyncDeps, run: Run, entry: PendingEntry): Promise<Outcome | null> {
   const { header, op, envelope } = entry;
   if (!run.admission.isKnown(signerOf(header))) return null;
+  // Held before its signer was known: the check `screen` makes for a known one still has to run.
+  if (!mayWriteAs(header, run.admission)) return forbidden(header);
   if (op !== null && envelope !== null) return classify(deps, run, { kind: "opened", header, op, envelope });
   if (envelope !== null) return classify(deps, run, openEnvelope(deps, envelope));
   if (run.fetched.has(entry.opId)) return null;

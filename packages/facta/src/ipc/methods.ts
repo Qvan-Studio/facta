@@ -203,6 +203,11 @@ export const METHODS = {
     params: z.strictObject({ key: z.string().max(64), kemPublicKey: z.string().max(2048), name: z.string().max(64) }),
     result: z.strictObject({ opId: z.string() }),
   },
+  /** `facta device remove`: `notSent` says why the relay does not have it yet. */
+  "sync.removeDevice": {
+    params: z.strictObject({ deviceId: z.string().max(64) }),
+    result: z.strictObject({ notSent: z.string().nullable() }),
+  },
   "sync.push": { params: NoParamsSchema, result: SyncRunSchema },
   "sync.pull": { params: z.strictObject({ dryRun: z.boolean().optional() }), result: SyncPreviewSchema },
   "sync.run": { params: z.strictObject({ resync: z.boolean().optional() }), result: SyncRunSchema },

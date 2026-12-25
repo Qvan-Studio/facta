@@ -1,5 +1,6 @@
 import { b64uEncode, verifyEd25519, verifyHeaderSignature } from "@qvan-studio/facta-protocol";
 import { CryptoError, type Crypto, type GroupKeys } from "../../core/ports/crypto.ts";
+import { deviceResetOps } from "./device-reset.ts";
 import { epochOps } from "./epochs.ts";
 import { createKeyRing, type KeyRing } from "./key-ring.ts";
 import { createPairingCrypto } from "./pairing.ts";
@@ -22,19 +23,21 @@ export interface NobleCryptoOptions {
 
 type Bodies = Pick<Crypto, "seal" | "sealClear" | "open" | "signHeader" | "verifyHeader" | "sign" | "verify" | "hash">;
 
-function currentKey(ring: KeyRing): { epochId: string; key: Uint8Array } {
+/** The epoch `wanted`, else the current one. */
+function sealingKey(ring: KeyRing, wanted?: string): { epochId: string; key: Uint8Array } {
   const { recovery, currentEpochId, epochs } = ring.state();
   if (recovery === null) throw new CryptoError("no-group", "this device has no sync group yet");
-  const key = currentEpochId === null ? undefined : epochs.get(currentEpochId);
-  if (currentEpochId === null || key === undefined) throw new CryptoError("unknown-epoch", "there is no current epoch");
-  return { epochId: currentEpochId, key };
+  const id = wanted ?? currentEpochId;
+  const key = id === null ? undefined : epochs.get(id);
+  if (id === null || key === undefined) throw new CryptoError("unknown-epoch", "there is no current epoch");
+  return { epochId: id, key };
 }
 
 function bodyOps(ring: KeyRing): Bodies {
   return {
     hash: (bytes) => b64uEncode(sha256Bytes(bytes)),
     seal: (input) => {
-      const { epochId, key } = currentKey(ring);
+      const { epochId, key } = sealingKey(ring, input.epochId);
       return sealPart(input, epochId, key);
     },
     sealClear: (input) => sealClearPart(input.plaintext),
@@ -79,6 +82,7 @@ export function createNobleCrypto(opts: NobleCryptoOptions): Crypto {
   const epochs = epochOps(ring, now);
   return {
     ...identityOps(ring, now),
+    ...deviceResetOps(ring, now),
     ...bodyOps(ring),
     ...epochs,
     pairing: createPairingCrypto(ring),

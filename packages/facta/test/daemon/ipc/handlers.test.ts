@@ -51,6 +51,7 @@ function spySync(calls: string[] = []) {
   const run = { pushed: 1, pulled: 2, held: 0, rejected: 0, conflicts: 0 };
   return {
     addDevice: () => (calls.push("addDevice"), Promise.resolve(ID)),
+    removeDevice: (deviceId: string) => (calls.push(`remove ${deviceId}`), Promise.resolve({ removed: [deviceId], notSent: null })),
     push: () => (calls.push("push"), Promise.resolve(run)),
     pull: (dryRun: boolean) => (calls.push(dryRun ? "preview" : "pull"), Promise.resolve(run)),
     run: (resync: boolean) => (calls.push(resync ? "resync" : "run"), Promise.resolve(run)),

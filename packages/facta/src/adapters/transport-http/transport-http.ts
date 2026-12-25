@@ -10,6 +10,7 @@ import {
 import { TransportError, type BodyPart, type Transport } from "../../core/ports/index.ts";
 import { relayError, type Reply } from "./errors.ts";
 import { createHttpPairing } from "./pairing.ts";
+import { lookupGroups, signedBy } from "./recovery.ts";
 import { signedRequest, type RequestInput, type RequestOptions } from "./request.ts";
 
 /* The Transport over HTTP: every request is signed with the device key. Nothing is logged. */
@@ -121,7 +122,9 @@ interface SnapshotLimits {
   readonly downloadMs: number;
 }
 
-function blobOps(client: Client, base: string, limits: SnapshotLimits): Omit<Transport, keyof Ops | "pairing"> {
+type Blobs = Omit<Transport, keyof Ops | "pairing" | "as" | "lookupGroups">;
+
+function blobOps(client: Client, base: string, limits: SnapshotLimits): Blobs {
   const bodyPath = (opId: string, part: BodyPart): string => `${base}/bodies/${encodeURIComponent(opId)}/${part}`;
   const snapshotPath = (id: string): string => `${base}/snapshots/${encodeURIComponent(id)}`;
   return {
@@ -160,12 +163,19 @@ export function createHttpTransport(options: HttpTransportOptions): Transport {
     timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     nowMs: options.nowMs,
   };
-  const client = createClient({ ...options, ...connection });
+  const signing = { ...options, ...connection };
+  const client = createClient(signing);
   const base = `/v1/groups/${encodeURIComponent(options.syncGroupId)}`;
   const limits = {
     uploadMs: options.uploadTimeoutMs ?? UPLOAD_TIMEOUT_MS,
     downloadMs: options.downloadTimeoutMs ?? DOWNLOAD_TIMEOUT_MS,
   };
   const pairing = createHttpPairing(connection);
-  return { ...headerOps(client, base), ...blobOps(client, base, limits), pairing };
+  return {
+    ...headerOps(client, base),
+    ...blobOps(client, base, limits),
+    pairing,
+    as: (signer) => createHttpTransport(signedBy(options, signer)),
+    lookupGroups: (signer) => lookupGroups(signing, signer),
+  };
 }

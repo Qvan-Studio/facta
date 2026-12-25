@@ -2,6 +2,7 @@ import { decodeHlc, isAheadOfLocal } from "../../core/hlc.ts";
 import type { Frontier } from "../../core/op/types.ts";
 import { absorbKeyEpochs } from "../key-epochs.ts";
 import { advanceFrontier } from "../../core/sync/frontier.ts";
+import { rekeyIfNeeded } from "../rekey.ts";
 import { CAUGHT_UP_AT, CAUGHT_UP_GROUP } from "../retention.ts";
 import type { Run } from "./classify.ts";
 import { commitOutcomes } from "./commit.ts";
@@ -108,14 +109,19 @@ export async function pullToEnd(deps: SyncDeps, opts: { readonly dryRun?: boolea
   if (group === null || deps.crypto.pendingBootstrap() !== null) {
     return { summary: dryRun ? { ...NOTHING, preview: [] } : NOTHING, complete: false };
   }
-  const admission = createAdmission(await deps.store.ops.groupOps(), group.recovery.signPublicKey);
+  const held = (await deps.store.sync.pending()).map((entry) => entry.header);
+  const admission = createAdmission(await deps.store.ops.groupOps(), group.recovery.signPublicKey, held);
   const run: Run = { admission, created: new Set(), fetched: new Set() };
   const { summary, complete } = await pullPages(deps, run, dryRun);
   if (dryRun) return { summary, complete };
   const released = await release(deps, run);
   // A released op may be a KeyEpoch that waited for its signer.
   if (released > 0) await absorbKeyEpochs(deps);
-  if (complete) await recordCaughtUp(deps);
+  if (complete) {
+    await recordCaughtUp(deps);
+    // Last, and never per page: only the whole log says who is still trusted.
+    await rekeyIfNeeded({ ...deps, joinPending: deps.joinPending ?? (() => false) });
+  }
   return { summary: { ...summary, released }, complete };
 }
 
