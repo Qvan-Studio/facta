@@ -38,6 +38,16 @@ function guardTx(tx: StoreTx, isOpen: () => boolean): StoreTx {
       dropBody: guard(tx.ops.dropBody),
     },
     memories: { replaceComponent: guard(tx.memories.replaceComponent) },
+    sync: {
+      saveEnvelope: guard(tx.sync.saveEnvelope),
+      setPushState: guard(tx.sync.setPushState),
+      dropContentCiphertext: guard(tx.sync.dropContentCiphertext),
+      setPullFrontier: guard(tx.sync.setPullFrontier),
+      putPending: guard(tx.sync.putPending),
+      removePending: guard(tx.sync.removePending),
+      recordRejected: guard(tx.sync.recordRejected),
+      setValue: guard(tx.sync.setValue),
+    },
   };
 }
 

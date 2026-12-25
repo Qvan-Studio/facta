@@ -11,7 +11,7 @@ export function atomicityContract(makeStore: MakeStore): void {
       const { service, store } = await open({
         wrapStore: (inner) =>
           withTx(inner, (tx) => ({
-            ops: tx.ops,
+            ...tx,
             memories: {
               replaceComponent: () => {
                 throw new Error("disk full");
@@ -34,7 +34,7 @@ export function atomicityContract(makeStore: MakeStore): void {
           withTx(inner, (tx) =>
             failing
               ? {
-                  ops: tx.ops,
+                  ...tx,
                   memories: {
                     replaceComponent: () => {
                       throw new Error("disk full");

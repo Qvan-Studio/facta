@@ -176,7 +176,8 @@ never holds keys.
   - the core, application services, daemon or clients import the eval wiring, which skips dedup
     and redaction and is for the eval and the bench only;
   - the relay imports any workspace package but the protocol package, or anything but the CLI's
-    `cli/wire.ts` imports the relay (and it does so with `import()`).
+    `cli/wire.ts` (with `import()`) and the client's tests, which start one in-process, imports
+    the relay.
 
   Package `exports` maps hide internals.
 - **Application services.** One function per use case. They call ports only and own the
@@ -189,11 +190,12 @@ never holds keys.
   | `Store` | `transact(fn(tx))`: the only way to write ops and memories. `tx.ops.append(op)` and `tx.memories.replaceComponent(reduceComponent(...))` commit together or not at all. One port covers memories, ops and usage because they share one database. |
   | `Store.memories` (reads) | `get(id)`; `heads(filter)` (browse and list, with paging); `scopeCounts()` (viewer); `nearestInScope(scope, vector, k)` (dedup on remember); `hybridSearch(query) → StoreCandidate[]`; `nearest(vector, scopes, k)` (per-prompt recall); `contextCandidates(scopes, limit)` (session start; orders by pinned, then use count, then last active, before the limit, in one query because usage lives in the same database); `chain(id)` (history) |
   | `Store.ops` | Reads: `since(frontier)`; `frontier()`; `header(id)`. Inside `transact`: `tx.ops.append(op)`, `tx.ops.component(op)` (every op of the op's component), `tx.ops.dropBody(opId)` (for Forget, Trim and Expire). |
+  | `Store.sync` | What sync must remember: envelopes, push states, held and rejected ops, the pull frontier. Reads here, writes on `tx.sync` inside `transact`. |
   | `Store.usage` | Keyed by component root id, so a remote `Revise` or `Supersede` keeps usage. `markSurfaced(ids, at)` (hook display); `recordUsage(ids, at)` (explicit recall); `usage(ids) → {useCount, lastUsedAt, lastSurfacedAt}`. Device-local. Written outside `transact`, best effort. |
   | `Embedder` | `embed(texts) → vectors`; `fingerprint` |
   | `Extractor` | `extract(transcriptSlice) → candidate facts` (optional) |
   | `Crypto` | `seal/open` (bodies), `signHeader/verifyHeader` (headers), `wrapKey/unwrapKey`, epochs, the recovery phrase and the key file (see [Keys and byte formats](#keys-and-byte-formats)) |
-  | `Transport` | `pushHeaders`, `pullHeaders(since)`, `putBody`, `getBody`, `deleteBodies(signedRequest)`, `putSnapshot`, `latestSnapshots` |
+  | `Transport` | `createGroup`, `pushHeaders`, `pullHeaders(since, limit)`, `putBody`, `getBody`, `deleteBodies`, `putSnapshot`, `latestSnapshots`, `getSnapshot`. The HTTP adapter signs each request. |
   | `Clock` | `now()` (HLC), `observe(remoteHlc)` |
 
   `StoreCandidate` carries what the store knows: `{id, scope, pinned, createdAt, vectorRank,
@@ -422,8 +424,6 @@ in the daemon runs the jobs one at a time:
 ```
  MCP shim / hook / CLI ──► app service ──► redactSecrets ──► build op (structure + content)
                                                    │
-                                     Crypto.seal + sign (header: structureHash, contentHash)
-                                                   │
                                Store.transact(tx => {
                                  tx.ops.append(op)
                                  ops = tx.ops.component(op)            ── one path for early,
@@ -431,8 +431,14 @@ in the daemon runs the jobs one at a time:
                                  tx.memories.replaceComponent(state)   ── FTS rows written here
                                })
                                                    │ commit
-                       embed queue (vectors)       ─┴─  sync loop: push header + parts (signed)
+                       embed queue (vectors)       ─┴─  sync loop: at an op's first push,
+                                                        Crypto.seal + sign (header:
+                                                        structureHash, contentHash), once;
+                                                        then push header, then parts
 ```
+
+An op is not sealed or signed when it is written, so a device without sync pays nothing for it
+and ops written before sync was turned on are pushed when it is.
 
 ## Op model
 
@@ -646,6 +652,45 @@ and "forget means forget".
   - Ops it created offline and never pushed are kept, then re-applied after the snapshot under the
     normal apply rules. An op touching a chain forgotten during the gap is ignored and listed in
     `facta status`. Nothing is discarded silently.
+
+### The sync client
+
+`app/sync` is the one place remote ops enter a replica; it writes them through the same
+`applyOpsInTx` as local writes.
+
+- **Push** moves each local op through `unsealed → sealed → headers-pushed → complete`, saved after
+  every step. An op is sealed and signed once: sealing is random, so sealing again would change
+  the hashes its header signs. The envelope is stored before any request, and the content
+  ciphertext is dropped once uploaded. A header the relay has a different version of is marked
+  `conflict`, never retried, and leaves the outbox. Content that a `Forget` or `Trim` removed
+  before its upload is dropped from the envelope too and is never sent: the client asks the relay
+  to delete that part (`deleteBodies`), so peers apply the op without it instead of waiting.
+  Content that was uploaded before it was removed stays on the relay for now (#34).
+- **Pull** checks each header (sync group, not stored yet, signature, signer in `knownSigners`,
+  and the relay's rule for who may write under a device id) before fetching anything, then the
+  body hashes, decryption, the op schema and the trust fields. A header is applied, held or
+  rejected, and the frontier moves in the same transaction. A header is verified only when a
+  trusted signer that may write under its `deviceId` signed it, and, past the drift cap, only when
+  that signer is the device itself or the recovery key (a `device-add` under another device's id
+  is allowed from any signer). An unverified header more than 5 minutes ahead does not move the
+  frontier, or one forged header could hide all of a device's later ops. A header from an unknown
+  key never takes the place of a known signer's header with the same `opId`. If the relay fails
+  part way through a page, the part already done is kept. Screening yields to the event loop
+  every 25 headers, so a large page does not stall the daemon.
+- **Only the op's own bytes reject it.** A part that does not decrypt or parse is rejected. A
+  failure of this device (the key file, the file system) ends the cycle like a transport error:
+  the headers already done are kept, and the rest, held ops included, stay as they were.
+- **A refused push still pulls.** When a sync cycle's push is refused in a way that leaves reading
+  unharmed (`over-quota`, `payload-too-large`, `out-of-order`, `hash-mismatch`, `conflict`), the
+  cycle pulls and then reports the push error. `offline`, `unauthorized`, `rate-limited` and
+  other failures end the cycle.
+- **Held ops** (`awaiting-body`, `unknown-epoch`, `unsupported-type`, `unknown-signer`,
+  `clock-ahead`, `missing-dependency`) are looked at again in the same cycle once something
+  applies, or later. A missing body is retried with backoff.
+- **Gone content** (410) applies the op without its content. The client cannot check the delete
+  that caused it.
+- **Bootstrap ops are stamped just before the oldest op already stored.** The relay takes a
+  device's headers in rising `hlc` order only, and the bootstrap ops reach it first.
 
 ### Relay data per sync group
 

@@ -1,6 +1,13 @@
 import type { MemoryId, OpId } from "../../core/op/ids.ts";
 import type { Op } from "../../core/op/types.ts";
-import type { MemoryRecord, UsageStats } from "../../core/ports/index.ts";
+import type {
+  Envelope,
+  MemoryRecord,
+  PendingEntry,
+  PushState,
+  RejectedEntry,
+  UsageStats,
+} from "../../core/ports/index.ts";
 import type { ChainState } from "../../core/reduce/index.ts";
 
 /*
@@ -33,6 +40,15 @@ export function dropVectors(t: Tables, versionId: MemoryId): void {
   for (const [key, stored] of t.vectors) if (key === vectorKey(stored.fingerprint, versionId)) t.vectors.delete(key);
 }
 
+export interface SyncTables {
+  readonly envelopes: Map<OpId, Envelope>;
+  readonly pushStates: Map<OpId, PushState>;
+  readonly pending: Map<OpId, PendingEntry>;
+  readonly rejected: Map<OpId, RejectedEntry>;
+  readonly frontier: Map<string, string>; // deviceId -> hlc
+  readonly values: Map<string, string>;
+}
+
 export interface Tables {
   readonly ops: Map<OpId, StoredOp>;
   /** memory id -> ids of the component ops that name it (index for component/forComponent) */
@@ -44,6 +60,7 @@ export interface Tables {
   readonly vectors: Map<string, StoredVector>;
   /** keyed by componentId */
   readonly usage: Map<MemoryId, UsageStats>;
+  readonly sync: SyncTables;
 }
 
 export function emptyTables(): Tables {
@@ -54,6 +71,14 @@ export function emptyTables(): Tables {
     chains: new Map(),
     vectors: new Map(),
     usage: new Map(),
+    sync: {
+      envelopes: new Map(),
+      pushStates: new Map(),
+      pending: new Map(),
+      rejected: new Map(),
+      frontier: new Map(),
+      values: new Map(),
+    },
   };
 }
 
@@ -65,6 +90,14 @@ export function copyTables(from: Tables): Tables {
     chains: new Map(from.chains),
     vectors: new Map(from.vectors),
     usage: new Map(from.usage),
+    sync: {
+      envelopes: new Map(from.sync.envelopes),
+      pushStates: new Map(from.sync.pushStates),
+      pending: new Map(from.sync.pending),
+      rejected: new Map(from.sync.rejected),
+      frontier: new Map(from.sync.frontier),
+      values: new Map(from.sync.values),
+    },
   };
 }
 

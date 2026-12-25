@@ -22,6 +22,7 @@ function fakeTx(preloaded: readonly Op[] = []): FakeTx {
   const calls: Call[] = [];
   const replaced: ComponentState[] = [];
   const tx: StoreTx = {
+    sync: {} as StoreTx["sync"], // applyOpsInTx never writes sync state
     ops: {
       append: (op) => {
         calls.push(["append", op.opId]);

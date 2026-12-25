@@ -74,6 +74,12 @@ describe("migrations", () => {
         "ops",
         "schema_migrations",
         "scopes",
+        "sync_envelope",
+        "sync_frontier",
+        "sync_kv",
+        "sync_pending",
+        "sync_push_state",
+        "sync_rejected",
         "usage",
         "vec_indexes",
         "vector_rows",
@@ -82,6 +88,7 @@ describe("migrations", () => {
     expect(db.prepare("SELECT version, name, applied_at FROM schema_migrations").all()).toEqual([
       { version: 1, name: "initial", applied_at: NOW },
       { version: 2, name: "extraction-jobs", applied_at: NOW },
+      { version: 3, name: "sync", applied_at: NOW },
     ]);
   });
 

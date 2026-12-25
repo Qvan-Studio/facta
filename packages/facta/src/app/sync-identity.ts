@@ -1,3 +1,4 @@
+import { decodeHlc } from "../core/hlc.ts";
 import { trustFieldsFor } from "../core/op/header.ts";
 import { parseOpParts } from "../core/op/schemas.ts";
 import type { DeviceAddStructure, KeyEpochStructure, Op, Structure } from "../core/op/types.ts";
@@ -102,13 +103,33 @@ function keyEpoch(run: Bootstrapping): Built {
 const appendOps = (store: Store, ops: readonly Op[]): Promise<unknown> =>
   store.transact((tx) => applyOpsInTx(tx, ops));
 
+/**
+ * A clock that stamps the bootstrap ops just before the oldest op in the store. A relay takes a
+ * device's headers in rising hlc order only, and the bootstrap ops reach it first: stamped "now",
+ * everything written before sync was turned on could never be pushed (#32).
+ */
+async function bootstrapClock({ store, clock }: SyncIdentityDeps): Promise<Clock> {
+  const [oldest] = (await store.ops.since({}, 1)).ops;
+  if (oldest === undefined) return clock;
+  const wallMs = decodeHlc(oldest.hlc).wallMs - 1;
+  let counter = 0;
+  return {
+    now: () => ({ wallMs, counter: counter++ }),
+    observe: (remote) => clock.observe(remote),
+    last: () => clock.last(),
+    wallMs: () => clock.wallMs(),
+    randomBytes: (n) => clock.randomBytes(n),
+  };
+}
+
 /** One key-file write, then the Store. A failed Store write is repaired from the key file. */
 async function bootstrap(deps: SyncIdentityDeps, phrase: string, deviceName: string): Promise<void> {
+  const stamp = await bootstrapClock(deps);
   const session = deps.crypto.recovery.open(phrase);
   let staged: StagedIdentity | undefined;
   try {
     staged = deps.crypto.beginIdentity({ recovery: session.publicKeys });
-    const run = { deps, staged };
+    const run = { deps: { ...deps, clock: stamp }, staged };
     const genesis = staged.signGenesis(
       {
         type: "facta-group-genesis",

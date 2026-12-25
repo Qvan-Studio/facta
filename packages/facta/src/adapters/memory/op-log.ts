@@ -27,6 +27,8 @@ function dropBody(t: Tables, opId: OpId): void {
   const stored = t.ops.get(opId);
   if (stored === undefined || !isMemoryOp(stored.op)) return;
   t.ops.set(opId, { op: { ...stored.op, content: null }, contentDropped: true });
+  const envelope = t.sync.envelopes.get(opId);
+  if (envelope !== undefined) t.sync.envelopes.set(opId, { ...envelope, contentCiphertext: null });
 }
 
 /** Closure over shared opRefs (the same set as #7's componentOf), order-key ascending. */

@@ -42,6 +42,8 @@ export function createTxOps(db: SqliteDriver, now: () => number, markContentDrop
   );
   const dropBody = db.prepare("UPDATE ops SET content = NULL, body_dropped = 1 WHERE op_id = ?");
 
+  const dropSealed = db.prepare("UPDATE sync_envelope SET content = NULL WHERE op_id = ?");
+
   return {
     append(op) {
       if (insertOp.run(...opToParams(op, now())).changes === 0) return "duplicate";
@@ -50,7 +52,9 @@ export function createTxOps(db: SqliteDriver, now: () => number, markContentDrop
     },
     component: (op) => (isComponentOp(op) ? componentOps(db, opRefs(op)) : []),
     dropBody(opId) {
-      if (dropBody.run(opId).changes > 0) markContentDropped();
+      if (dropBody.run(opId).changes === 0) return;
+      dropSealed.run(opId);
+      markContentDropped();
     },
   };
 }
