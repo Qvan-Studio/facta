@@ -45,7 +45,8 @@ Its processes see only a temporary directory: `HOME`, `FACTA_HOME`, `CLAUDE_CONF
 `CODEX_HOME` are inside it, `PATH` holds nothing but decoys of the service managers' programs, and
 no service is installed. It does not touch your own Facta or agents. The first run downloads the
 embedding model (about 111 MB) and keeps it under `node_modules/.cache/facta-e2e`.
-`FACTA_E2E_ARTIFACTS=<dir>` keeps the logs. To run it in a container instead, on what is committed:
+`FACTA_E2E_ARTIFACTS=<dir>` keeps the logs. A run you interrupt leaves an `fe-*` folder in the
+temporary directory: delete it. To run it in a container instead, on what is committed:
 
 ```bash
 docker run -d --init --name facta-sync-e2e node:26-bookworm sleep infinity

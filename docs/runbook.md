@@ -30,8 +30,9 @@ Below, `facta` is `~/.facta/current/bin/facta` (Windows: `%USERPROFILE%\.facta\c
 1. A, in a terminal: `npx @qvan-studio/facta@<rc-version> init --relay <url>`. Answer that this is
    the first device, and note the recovery phrase until the check is over.
 2. B, in a terminal: `npx @qvan-studio/facta@<rc-version> init`. Answer `n` to "first device".
-3. A: `facta pair`. B: the `facta join <code> --relay <url>` line it prints. Compare the six digits
-   on both screens, then answer yes on both. **Check.**
+3. A: `facta pair`. B: `facta join <code> --relay <url>`, with the code that A shows. Do not paste the
+   `npx` line that A prints: it names no version, so it runs the latest published release instead of
+   the candidate. Compare the six digits on both screens, then answer yes on both. **Check.**
 4. Through the agent on A, remember three things; recall them on B. Pin the first on B. **Check.**
 5. Cut B off from the relay only. Leave B's internet on: by default the agents need it for every
    turn. Stop B's `ssh` forwarding. If B reaches the relay over TLS instead, add the relay's host
