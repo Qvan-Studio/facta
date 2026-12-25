@@ -9,7 +9,7 @@ export const DAY_MS = 86_400_000;
 export const KEEPER_WINDOW_DAYS = 180;
 export const SURFACED_TOUCH_INTERVAL_DAYS = 30;
 export const TRIM_AFTER_DAYS = 90;
-/** For #34: content of an Expire left standing this long is deleted (docs/design.md, "Prune"). */
+/** Content of an Expire left standing this long is deleted (core/retention.ts). */
 export const EXPIRED_CONTENT_RETENTION_DAYS = 90;
 
 /** Structural input; the Store port's ChainKeeperFacts is assignable (port-compat.test.ts). */
@@ -48,7 +48,7 @@ export interface TrimCandidate {
   readonly createdAt: number;
   readonly trimmed: boolean;
   readonly forgotten: boolean;
-  readonly forkDemoted: boolean; // demoted successor of a fork: never trimmed by this rule
+  readonly forkDemoted: boolean; // demoted fork successor the user has not seen yet: never trimmed
 }
 
 /**

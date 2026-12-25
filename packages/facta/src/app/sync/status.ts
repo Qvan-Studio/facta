@@ -4,6 +4,7 @@ import type { Clock, Crypto, MemoryRecord, PendingEntry, Store } from "../../cor
 import { reduceGroup } from "../../core/reduce/reduce-group.ts";
 import { headsDigestInput } from "../../core/sync/heads-digest.ts";
 import type { Heads, SyncStatus } from "../../core/sync/status-schema.ts";
+import { readRetention } from "../retention.ts";
 import { readSeenForks } from "../seen-forks.ts";
 import { componentFacts } from "./components.ts";
 
@@ -105,6 +106,8 @@ export async function readSyncStatus(deps: SyncStatusDeps): Promise<SyncStatus> 
     droppedVersions,
     totals: { held: pending.length, rejected: await store.sync.rejectedCount(), ...totals },
     indexingBacklog: await deps.indexingBacklog(),
+    // With a relay but no group there is nothing caught up with, so the empty id never matches.
+    retention: await readRetention(store, nowMs, relayUrl === null ? null : (deps.crypto.group()?.syncGroupId ?? "-")),
   };
 }
 

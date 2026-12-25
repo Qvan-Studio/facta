@@ -63,7 +63,7 @@ export function createTxMemories(t: Tables): StoreTx["memories"] {
 
 function matchesFilter(row: MemoryRecord, filter: HeadFilter): boolean {
   const statuses = filter.statuses ?? ["live"];
-  if (!isHeadRow(row) || !statuses.some((s) => s === row.status)) return false;
+  if (!isHeadRow(row) || row.content === null || !statuses.some((s) => s === row.status)) return false;
   if (filter.scopes !== undefined && !filter.scopes.some((s) => s === row.content?.scope)) return false;
   if (filter.kinds !== undefined && !filter.kinds.some((k) => k === row.content?.kind)) return false;
   return filter.pinned === undefined || row.pinned === filter.pinned;

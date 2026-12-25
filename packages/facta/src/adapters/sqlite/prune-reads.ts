@@ -1,5 +1,6 @@
 import type {
   CursorPage,
+  ExpiredComponentPage,
   MemoryReads,
   PruneCandidate,
   PruneCandidatePage,
@@ -84,9 +85,24 @@ function trimCandidates(db: SqliteDriver, page: CursorPage): TrimCandidatePage {
   return { items: items.map(toTrimRow), cursor: hasMore && last !== undefined ? encodeCursor([last.id]) : null };
 }
 
-export function createPruneReads(db: SqliteDriver): Pick<MemoryReads, "pruneCandidates" | "trimCandidates"> {
+function expiredComponents(db: SqliteDriver, page: CursorPage): ExpiredComponentPage {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT component_root AS id FROM chains
+       WHERE expired = 1 AND component_root > ? ORDER BY component_root LIMIT ?`,
+    )
+    .all<{ id: string }>(after(page), page.limit + 1);
+  const { items, hasMore } = trimPage(rows, page.limit);
+  const last = items[items.length - 1];
+  return { componentIds: items.map((row) => row.id), cursor: hasMore && last !== undefined ? encodeCursor([last.id]) : null };
+}
+
+type PruneReads = Pick<MemoryReads, "pruneCandidates" | "trimCandidates" | "expiredComponents">;
+
+export function createPruneReads(db: SqliteDriver): PruneReads {
   return {
     pruneCandidates: async (page) => pruneCandidates(db, page),
     trimCandidates: async (page) => trimCandidates(db, page),
+    expiredComponents: async (page) => expiredComponents(db, page),
   };
 }

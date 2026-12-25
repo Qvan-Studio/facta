@@ -75,17 +75,42 @@ function historyRows({ forks, droppedVersions, totals }: SyncStatus, row: Row, t
   ];
 }
 
+function retentionRows({ retention }: SyncStatus, row: Row, time: TimeText): string[] {
+  const { lastPruneAt, contentGone, lostStructures, totals } = retention;
+  const gone = contentGone.map(
+    ({ opId, deviceId, seenAt }) =>
+      `  warning: content deleted on the relay without a matching Forget, Trim or Expire: ${short(opId)} from ${short(deviceId)}; ${time(seenAt)}`,
+  );
+  const lost = lostStructures.map(
+    ({ opId, deviceId, since }) =>
+      `  error: the relay says the structure of ${short(opId)} from ${short(deviceId)} is gone, so it is not applied; since ${time(since)}`,
+  );
+  return [
+    row("last prune", lastPruneAt === null ? "never" : time(lastPruneAt)),
+    ...(retention.pruneWaitsForPull ? ["  warning: prune waits for a pull that reached the end of the log in the last 24 hours"] : []),
+    ...gone,
+    ...andMore(totals.contentGone, contentGone.length),
+    ...lost,
+    ...andMore(totals.lostStructures, lostStructures.length),
+  ];
+}
+
 export function syncRows({ sync, syncProblem }: StatusReport, row: Row, time: TimeText): string[] {
   if (sync === undefined) {
     return [row("sync", syncProblem === undefined ? "n/a" : `unavailable: ${printable(syncProblem)}`)];
   }
   const waiting = sync.held.length + sync.rejected.length + sync.forks.length + sync.droppedVersions.length;
   const lists = [...heldRows(sync, row, time), ...historyRows(sync, row, time)];
-  if (sync.mode === "off") return [row("sync", "off; run facta init --relay <url>"), ...(waiting > 0 ? lists : [])];
+  const retention = retentionRows(sync, row, time);
+  if (sync.mode === "off") {
+    return [row("sync", "off; run facta init --relay <url>"), ...(waiting > 0 ? lists : []), ...retention];
+  }
   return [
     ...loopRows(sync, row, time),
     ...outboundRows(sync, row, time),
+    row("to delete", `${sync.retention.queuedRelayDeletes} on the relay`),
     ...lists,
+    ...retention,
     row("indexing", `${sync.indexingBacklog} to embed`),
   ];
 }

@@ -1,6 +1,7 @@
 import type { MemoryId, OpId } from "../../core/op/ids.ts";
 import type { Op } from "../../core/op/types.ts";
 import type {
+  ContentGoneEntry,
   Envelope,
   MemoryRecord,
   PendingEntry,
@@ -47,6 +48,9 @@ export interface SyncTables {
   readonly rejected: Map<OpId, RejectedEntry>;
   readonly frontier: Map<string, string>; // deviceId -> hlc
   readonly values: Map<string, string>;
+  /** keyed by the deleted op, in the order queued */
+  readonly relayDeletes: Map<OpId, { readonly reasonOpId: OpId; readonly sent: boolean }>;
+  readonly contentGone: Map<OpId, ContentGoneEntry>;
 }
 
 export interface Tables {
@@ -78,6 +82,8 @@ export function emptyTables(): Tables {
       rejected: new Map(),
       frontier: new Map(),
       values: new Map(),
+      relayDeletes: new Map(),
+      contentGone: new Map(),
     },
   };
 }
@@ -97,6 +103,8 @@ export function copyTables(from: Tables): Tables {
       rejected: new Map(from.sync.rejected),
       frontier: new Map(from.sync.frontier),
       values: new Map(from.sync.values),
+      relayDeletes: new Map(from.sync.relayDeletes),
+      contentGone: new Map(from.sync.contentGone),
     },
   };
 }

@@ -44,6 +44,10 @@ export interface SyncLoop {
   /** A dry-run pull: writes nothing and leaves the loop's state alone, a Retry-After apart. */
   preview(): Promise<PullSummary>;
   notifyLocalWrite(): void;
+  /** True while a cycle that pulls is running (a dry run writes nothing and does not count). */
+  isPulling(): boolean;
+  /** How many such cycles have started. */
+  pullsStarted(): number;
   /** The settings changed. */
   reconfigure(): void;
   state(): LoopSnapshot;
@@ -85,6 +89,8 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
   let periodic: unknown = null;
   let debounce: unknown = null;
   let unpushed = false; // a local write that no push has taken yet
+  let pulling = false;
+  let pulls = 0;
   let nextAt: number | null = null;
   let snapshot: Omit<LoopSnapshot, "nextAttemptAt"> = { state: "idle", lastPushAt: null, lastPullAt: null, lastError: null };
 
@@ -193,8 +199,18 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
     }
   }
 
+  async function run(kind: RunKind): Promise<CycleResult> {
+    pulling = kind !== "push";
+    if (pulling) pulls += 1;
+    try {
+      return await runKind(deps.service(), kind);
+    } finally {
+      pulling = false;
+    }
+  }
+
   const cycle = (kind: RunKind): Promise<CycleResult> =>
-    tracked(() => runKind(deps.service(), kind), () => succeeded(kind), kind !== "pull");
+    tracked(() => run(kind), () => succeeded(kind), kind !== "pull");
 
   return {
     start() {
@@ -231,6 +247,8 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
           throw error;
         }
       }),
+    isPulling: () => pulling,
+    pullsStarted: () => pulls,
     notifyLocalWrite() {
       if (!started || stopped || !deps.config().auto) return;
       unpushed = true;

@@ -189,6 +189,7 @@ export async function startDaemon(opts: StartDaemonOptions, extraListeners: Arra
     });
     markStarted();
     runtime.sync.start(() => embedWorker.kick());
+    runtime.pruning.start();
   } catch (error) {
     await Promise.all(started.map((listener) => attempt(log, "listener stop failed", () => listener.stop(0))));
     await attempt(log, "embed worker stop failed", () => embedWorker.stop());

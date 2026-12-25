@@ -177,7 +177,8 @@ describe("what a pull checks, holds and rejects", () => {
     await a.sync.push();
     await a.transport.deleteBodies([id]);
     expect(await b.sync.pull()).toMatchObject({ applied: 1, held: 0 });
-    expect(await heads(b)).toEqual([expect.objectContaining({ id, text: null })]);
+    expect(await b.store.memories.get(id)).toMatchObject({ status: "live", content: null });
+    expect(await heads(b)).toEqual([]); // a head without content is not listed
   });
 
   it("holds an op of an epoch it has no key for", async () => {

@@ -1,6 +1,7 @@
 import { decodeHlc, isAheadOfLocal } from "../../core/hlc.ts";
 import type { Frontier } from "../../core/op/types.ts";
 import { advanceFrontier } from "../../core/sync/frontier.ts";
+import { CAUGHT_UP_AT, CAUGHT_UP_GROUP } from "../retention.ts";
 import type { Run } from "./classify.ts";
 import { commitOutcomes } from "./commit.ts";
 import { openPage } from "./page.ts";
@@ -55,11 +56,13 @@ function tally(summary: PullSummary, outcomes: readonly Outcome[]): PullSummary 
 
 const moved = (from: Frontier, to: Frontier): boolean => Object.keys(to).some((id) => from[id] !== to[id]);
 
-async function pullPages(deps: SyncDeps, run: Run, dryRun: boolean): Promise<PullSummary> {
+/** `complete`: the relay said there was no page after the last one read. */
+async function pullPages(deps: SyncDeps, run: Run, dryRun: boolean): Promise<{ summary: PullSummary; complete: boolean }> {
   let summary = NOTHING;
   const previews: PreviewEntry[] = [];
   const seen = new Map<string, Taken>();
   let since = await deps.store.sync.pullFrontier();
+  let complete = false;
   for (;;) {
     const page = await deps.transport.pullHeaders(since, PAGE_LIMIT);
     const pending = new Map((await deps.store.sync.pending()).map((entry) => [entry.opId, entry]));
@@ -71,10 +74,21 @@ async function pullPages(deps: SyncDeps, run: Run, dryRun: boolean): Promise<Pul
     summary = tally(summary, outcomes);
     if (dryRun) previews.push(...outcomes.flatMap(preview));
     // A relay that repeats itself would otherwise keep us here.
-    if (!page.more || !moved(since, frontier)) break;
+    complete = !page.more;
+    if (complete || !moved(since, frontier)) break;
     since = frontier;
   }
-  return dryRun ? { ...summary, preview: previews } : summary;
+  return { summary: dryRun ? { ...summary, preview: previews } : summary, complete };
+}
+
+/** This pull reached the last page: prune may delete again, for the next 24 hours. */
+async function recordCaughtUp(deps: SyncDeps): Promise<void> {
+  const group = deps.currentSyncGroupId();
+  const at = String(deps.clock.wallMs());
+  await deps.store.transact((tx) => {
+    tx.sync.setValue(CAUGHT_UP_GROUP, group);
+    tx.sync.setValue(CAUGHT_UP_AT, at);
+  });
 }
 
 export async function pull(deps: SyncDeps, opts: { readonly dryRun?: boolean } = {}): Promise<PullSummary> {
@@ -84,7 +98,9 @@ export async function pull(deps: SyncDeps, opts: { readonly dryRun?: boolean } =
   if (group === null || deps.crypto.pendingBootstrap() !== null) return dryRun ? { ...NOTHING, preview: [] } : NOTHING;
   const admission = createAdmission(await deps.store.ops.groupOps(), group.recovery.signPublicKey);
   const run: Run = { admission, created: new Set(), fetched: new Set() };
-  const summary = await pullPages(deps, run, dryRun);
+  const { summary, complete } = await pullPages(deps, run, dryRun);
   if (dryRun) return summary;
-  return { ...summary, released: await release(deps, run) };
+  const released = await release(deps, run);
+  if (complete) await recordCaughtUp(deps);
+  return { ...summary, released };
 }

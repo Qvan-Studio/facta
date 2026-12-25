@@ -17,14 +17,14 @@ const who = (entry: { agent: string | null; sessionId: string | null }): string 
 function versionRow(version: VersionEntry): HTMLElement {
   const facts = [version.state, version.at, version.opType, who(version), `device ${version.deviceId.slice(0, 8)}`];
   return el("div", { class: "entry" }, [
-    el("p", { class: "text", text: version.text ?? "content removed" }),
+    el("p", { class: "text", text: version.text ?? "(content deleted)" }),
     el("div", { class: "meta", text: facts.join(" · ") }),
   ]);
 }
 
 function blameRow(op: BlameEntry): HTMLElement {
   const device = `${op.deviceId.slice(0, 8)}${op.isThisDevice ? " (this device)" : ""}`;
-  const cells = [op.at, `${op.opType}${op.contentRemoved ? " (content removed)" : ""}`, device, who(op)];
+  const cells = [op.at, `${op.opType}${op.contentRemoved ? " (content deleted)" : ""}`, device, who(op)];
   return el("tr", {}, cells.map((text) => el("td", { text })));
 }
 

@@ -30,7 +30,13 @@ function trimItems(t: Tables): TrimCandidateRow[] {
     }));
 }
 
-export function createPruneReads(read: () => Tables): Pick<MemoryReads, "pruneCandidates" | "trimCandidates"> {
+const expiredIds = (t: Tables): string[] => [
+  ...new Set([...t.chains.values()].filter(({ chain }) => chain.expired).map((row) => row.componentId)),
+];
+
+type PruneReads = Pick<MemoryReads, "pruneCandidates" | "trimCandidates" | "expiredComponents">;
+
+export function createPruneReads(read: () => Tables): PruneReads {
   return {
     pruneCandidates: (page) =>
       attempt(() => {
@@ -41,6 +47,12 @@ export function createPruneReads(read: () => Tables): Pick<MemoryReads, "pruneCa
       attempt(() => {
         requireInRange("trimCandidates limit", page.limit, CURSOR_PAGE_LIMIT);
         return keysetPage(trimItems(read()), (item) => item.versionId, page.cursor, page.limit);
+      }),
+    expiredComponents: (page) =>
+      attempt(() => {
+        requireInRange("expiredComponents limit", page.limit, CURSOR_PAGE_LIMIT);
+        const { items, cursor } = keysetPage(expiredIds(read()), (id) => id, page.cursor, page.limit);
+        return { componentIds: items, cursor };
       }),
   };
 }

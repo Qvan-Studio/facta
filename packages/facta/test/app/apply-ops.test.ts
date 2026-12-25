@@ -22,7 +22,11 @@ function fakeTx(preloaded: readonly Op[] = []): FakeTx {
   const calls: Call[] = [];
   const replaced: ComponentState[] = [];
   const tx: StoreTx = {
-    sync: {} as StoreTx["sync"], // applyOpsInTx never writes sync state
+    // applyOpsInTx writes only these two, and only for content it dropped.
+    sync: {
+      queueRelayDelete: (opId: string, reasonOpId: string) => void calls.push(["queueRelayDelete", `${opId}<${reasonOpId}`]),
+      clearContentGone: (opIds: readonly string[]) => void calls.push(["clearContentGone", opIds.join()]),
+    } as unknown as StoreTx["sync"],
     ops: {
       append: (op) => {
         calls.push(["append", op.opId]);
@@ -30,6 +34,7 @@ function fakeTx(preloaded: readonly Op[] = []): FakeTx {
         stored.set(op.opId, op);
         return "inserted";
       },
+      forComponent: () => [],
       component: (op) => {
         calls.push(["component", op.opId]);
         return componentOf(op, [...stored.values()]);
@@ -112,7 +117,14 @@ describe("applyOpsInTx", () => {
 
     expect(replaced[0]?.contentToDrop).toEqual([r.opId, v2.opId]);
     expect(calls.filter(([name]) => name === "dropBody").map(([, id]) => id)).toEqual([r.opId, v2.opId]);
-    expect(names(calls)).toEqual(["append", "component", "dropBody", "dropBody", "replaceComponent"]);
+    expect(calls.filter(([name]) => name === "queueRelayDelete").map(([, ids]) => ids)).toEqual([
+      `${r.opId}<${f.opId}`,
+      `${v2.opId}<${f.opId}`,
+    ]);
+    expect(names(calls)).toEqual([
+      "append", "component", "dropBody", "dropBody", "queueRelayDelete", "queueRelayDelete", "clearContentGone",
+      "replaceComponent",
+    ]);
   });
 
   it("only appends a group op", () => {

@@ -1,4 +1,6 @@
 import { markForksSeen } from "../app/seen-forks.ts";
+import type { LogGate } from "../app/deps.ts";
+import { CAUGHT_UP_AT, CAUGHT_UP_GROUP, isCaughtUp } from "../app/retention.ts";
 import { createSyncService, type SyncLogEvent, type SyncService } from "../app/sync/index.ts";
 import { relayChange } from "../app/sync/relay-origin.ts";
 import { readHeads, readSyncStatus, type LoopSnapshot, type StatusJson } from "../app/sync/status.ts";
@@ -29,6 +31,8 @@ export interface DaemonSync {
   status(): Promise<StatusJson>;
   /** The forks of a status answer that has reached its reader. */
   forksSeen(demotedIds: readonly string[]): Promise<void>;
+  /** The gate a prune, scheduled or not, asks before it deletes or expires. */
+  openLogGate(): Promise<LogGate>;
 }
 
 export interface DaemonSyncDeps {
@@ -114,6 +118,23 @@ async function status(deps: DaemonSyncDeps, state: State, loop: SyncLoop): Promi
   return { sync: read, heads: await readHeads({ store, crypto }) };
 }
 
+/**
+ * With a relay, a log that lacks another device's ops could expire or drop what is in use there. So
+ * the gate is open only while this group's log was pulled up to its last page within the last 24
+ * hours and no pull runs, and it stays shut once a pull has started after it was opened.
+ */
+function logGate({ clock }: DaemonSyncDeps, state: State, loop: SyncLoop): LogGate {
+  const startedBefore = loop.pullsStarted();
+  return (tx) => {
+    if (state.settings.relay === null) return true;
+    if (loop.isPulling() || loop.pullsStarted() !== startedBefore) return false;
+    const group = state.crypto?.group()?.syncGroupId;
+    if (group === undefined) return false;
+    const mark = { group: tx.sync.getValue(CAUGHT_UP_GROUP), at: tx.sync.getValue(CAUGHT_UP_AT) };
+    return isCaughtUp(group, clock.wallMs(), mark);
+  };
+}
+
 export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
   const state: State = { settings: settingsOf(deps.config), crypto: deps.crypto, service: null, afterCommit: () => undefined };
   const loop = createSyncLoop({
@@ -171,6 +192,10 @@ export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
       await loop.stop();
     },
     notifyLocalWrite: () => loop.notifyLocalWrite(),
+    async openLogGate() {
+      await refresh(); // a relay added to config.json since the last request counts
+      return logGate(deps, state, loop);
+    },
     push: () => runNow("push"),
     run: () => runNow("sync"),
     pull: async (dryRun) => (dryRun ? preview() : runNow("pull")),

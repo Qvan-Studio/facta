@@ -128,6 +128,29 @@ export function runTransportContract(make: MakeTransport): void {
     });
   });
 
+  describe("Transport contract: deleting bodies", () => {
+    let op: Sealed;
+    beforeEach(async () => {
+      await registered();
+      [op] = (await pushed(10)) as [Sealed];
+    });
+
+    it("takes the same delete twice", async () => {
+      const { opId } = op.header;
+      await transport.putBody(opId, "content", op.content);
+      await transport.deleteBodies([opId]);
+      await transport.deleteBodies([opId]);
+      expect(await transport.getBody(opId, "content")).toEqual({ kind: "gone" });
+    });
+
+    it("leaves a tombstone for a body never uploaded: GET and PUT both answer gone", async () => {
+      const { opId } = op.header;
+      await transport.deleteBodies([opId]);
+      expect(await transport.getBody(opId, "content")).toEqual({ kind: "gone" });
+      expect(await kindOf(transport.putBody(opId, "content", op.content))).toBe("gone");
+    });
+  });
+
   describe("Transport contract: snapshots", () => {
     const snapshot = (n: number) => {
       const id = newUuidV7(world.baseMs + n, new Uint8Array(10).fill(n));

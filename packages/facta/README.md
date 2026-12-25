@@ -155,6 +155,14 @@ invalid changes nothing: the daemon keeps the settings it had.
 and exit 1 when they fail. `facta status --json` carries the same under `sync`, plus `heads`, a
 count and digest of the live memories for comparing two devices.
 
+The daemon prunes once a day. What you forget, and history trimmed by prune, is removed here at
+once and deleted from the relay at the next sync; a memory that stays expired for 90 days loses
+its text the same way, unless it was ever recalled. With a relay configured, nothing is expired,
+trimmed or dropped by prune unless a pull reached the end of the log within the last 24 hours, so
+an offline device keeps everything until it has synced again. `facta status` shows the last prune,
+whether prune is waiting for such a pull, and the deletes still waiting. Forgetting frees space in a full group only while the relay still has room
+for the `Forget` itself (about 1 KB).
+
 ## Transcript extraction
 
 Off by default. When you turn it on in `config.json`, the daemon reads finished Claude Code

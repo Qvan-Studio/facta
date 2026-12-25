@@ -10,7 +10,9 @@ import { createOpenAiCompatibleExtractor } from "../adapters/extractor-openai-co
 import { openSqliteExtractionQueue } from "../adapters/sqlite/extraction-queue.ts";
 import { createSqliteStore } from "../adapters/sqlite/index.ts";
 import { createHttpTransport } from "../adapters/transport-http/transport-http.ts";
-import { createMemoryService, type AppDeps, type MemoryService } from "../app/index.ts";
+import { createMemoryService, prune, type AppDeps, type MemoryService } from "../app/index.ts";
+import type { OpenLogGate } from "../app/deps.ts";
+import { createRetentionService } from "../app/retention.ts";
 import { repairBootstrapOps } from "../app/sync-identity.ts";
 import { latestHlc } from "../core/hlc.ts";
 import { newUuidV7 } from "../core/op/ids.ts";
@@ -35,6 +37,7 @@ import { createTranscriptReader } from "./extraction/transcript-reader.ts";
 import { HOUSEKEEPING_RETENTION_MS, startExtractionWorker } from "./extraction/worker.ts";
 import { watchLocalWrites } from "./local-writes.ts";
 import type { Logger } from "./log.ts";
+import { createPruneSchedule, type PruneSchedule } from "./prune-schedule.ts";
 import { createDaemonSync, type DaemonSync } from "./sync.ts";
 
 /*
@@ -61,7 +64,9 @@ export interface DaemonRuntime {
   warmUp(): Promise<void>;
   /** The sync loop and what `sync.*` asks of it. */
   sync: DaemonSync;
-  /** Stops the sync loop and the extraction worker, and closes the store. */
+  /** The daily prune; `close` stops it. */
+  pruning: Pick<PruneSchedule, "start">;
+  /** Stops the prune schedule, the sync loop and the extraction worker, and closes the store. */
   close(): Promise<void>;
 }
 
@@ -257,6 +262,35 @@ function wireSync({ opts, store, crypto, reopenKeys, clock, device, embedder }: 
   });
 }
 
+interface PruneParts {
+  readonly store: Store;
+  readonly clock: Clock;
+  readonly deps: AppDeps;
+  readonly sync: DaemonSync;
+  readonly log: Logger;
+}
+
+function wirePrune({ store, clock, deps, sync, log }: PruneParts): PruneSchedule {
+  const logGate = () => sync.openLogGate();
+  return createPruneSchedule({
+    prune: () => prune(deps, { agent: "daemon" }),
+    logGate,
+    retention: createRetentionService({
+      logGate,
+      store,
+      transport: null, // the sync loop sends the deletes, between its push and its pull
+      clock,
+      log: ({ event, count }) => log.info(`retention: ${event}`, { count }),
+    }),
+    syncLoop: sync,
+    store,
+    timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (handle) => clearTimeout(handle as NodeJS.Timeout) },
+    random: Math.random,
+    wallMs: () => clock.wallMs(),
+    log,
+  });
+}
+
 export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
   const { paths, overrides = {} } = opts;
   const device = await loadOrCreateDeviceIdentity(paths);
@@ -273,7 +307,8 @@ export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
   let onLocalWrite = (): void => undefined;
   const store = watchLocalWrites(base, device.deviceId, () => onLocalWrite());
   const clock = overrides.clock ?? createSystemClock({ seed: latestHlc(await store.ops.frontier()) });
-  const deps: AppDeps = { store, embedder, clock, device };
+  let openLogGate: OpenLogGate = async () => () => false; // shut until sync is wired
+  const deps: AppDeps = { store, embedder, clock, device, logGate: () => openLogGate() };
   opts.log.info("daemon wired", { fingerprint: embedder.fingerprint });
   const services = createMemoryService(deps);
   const { extraction: config } = opts.config;
@@ -282,10 +317,13 @@ export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
   if (extraction === null) await deleteOldJobs(paths.db, clock.wallMs(), opts.log);
   const sync = wireSync({ opts, store, crypto, reopenKeys, clock, device, embedder });
   onLocalWrite = () => sync.notifyLocalWrite();
+  openLogGate = () => sync.openLogGate();
+  const pruning = wirePrune({ store, clock, deps, sync, log: opts.log });
   return {
     services,
     deps,
     sync,
+    pruning,
     handoff: extraction?.handoff ?? disabledHandoff,
     ...(extraction === null ? {} : { extractionStatus: extraction.status }),
     viewer: await wireViewer(clock, overrides.viewerAssets, opts.log),
@@ -295,6 +333,7 @@ export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
       if ("warmUp" in embedder && typeof embedder.warmUp === "function") await embedder.warmUp();
     },
     close: async () => {
+      await pruning.stop();
       await sync.stop();
       await extraction?.stop();
       await store.close();

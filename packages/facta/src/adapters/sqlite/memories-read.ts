@@ -12,7 +12,7 @@ function inList(column: string, values: readonly string[]): { sql: string; param
 
 /** WHERE clauses and parameters of a heads filter (heads: head_id = id; default statuses ['live']). */
 function headsWhere(filter: HeadFilter, cursor: string | undefined): { where: string; params: SqlValue[] } {
-  const clauses = ["m.head_id = m.id"];
+  const clauses = ["m.head_id = m.id", "m.text IS NOT NULL"];
   const params: SqlValue[] = [];
   const add = (clause: { sql: string; params: SqlValue[] }): void => {
     clauses.push(clause.sql);

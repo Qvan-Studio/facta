@@ -580,6 +580,10 @@ that sync. Prune works from synced signals instead.
   device that sees the `Expire` still standing sends a signed `deleteBodies` for them. Revival
   within that window restores content. The relay never drops content on a timer. A device offline
   for longer than that bootstraps from a snapshot anyway (see [Sync](#sync)).
+- **A used chain's content is never dropped**, and no relay delete is asked for it, even while the
+  chain is expired. That state comes from a stale device: one that had not seen a `used` Touch
+  older than its `Expire`'s cutoff. The reducer still calls such a chain `expired`, so it stays
+  out of recall until a later op revives it.
 - **History pruning.** Old, non-head versions older than 90 days become `Trim{version}`, which
   drops the version's body and keeps its header. Whether history is trimmed is a sync-group
   setting (`GroupSetting{history: trim | keep}`, last writer wins), so no device trims what the
@@ -588,6 +592,25 @@ that sync. Prune works from synced signals instead.
 - **Local housekeeping.** Records of finished extraction jobs are deleted after 30 days: at each
   daemon start and, while extraction is on, every 24 hours. They are local and never synced.
 - **Any device may run prune.** Duplicate `Expire` and `Trim` ops are idempotent.
+- **Schedule.** The daemon prunes 10 minutes after start when its last run is more than 20 hours
+  old, then every 24 hours plus up to an hour of jitter, in every sync mode. A run emits `Expire`
+  and `Trim`, then drops content that has stayed expired for 90 days (by the local wall clock),
+  and records `lastPruneAt`.
+- **A log that is not caught up.** With a relay configured, a run, scheduled or started by hand,
+  emits, trims and drops nothing until this device holds its group's log up to the last page by a
+  pull that finished within the last 24 hours, and nothing while a pull runs: a later page can
+  revive an expired memory or replace the history setting, and dropped content never comes back. A
+  pull clears the mark in the transaction that applies a page, and sets it again, with the time,
+  when it reaches the last one. The age is what stops a device that is offline, or whose pulls fail
+  before the first page, from cleaning on an old log; a time ahead of the clock counts as too old,
+  so a clock that was set back waits for the next pull. Delete requests that only an `Expire`
+  justifies wait by the same rule. Every transaction that emits, trims or drops asks again, and a
+  run that a pull starts during is abandoned. A scheduled run that had to wait is tried again 10
+  minutes later. In manual mode the daemon never pulls by itself, so cleaning runs only within a
+  day of a `facta pull` or `facta sync`. `facta status` says when cleaning is waiting.
+- **Held ops.** A `Trim` is also not emitted while a held op is unread or is a group setting.
+- **Forks.** A demoted fork successor is trimmed by a device only once a human `facta status` on
+  that device has listed it.
 - **Tests.** A memory recalled on device A within the window is never expired by device B's prune,
   including when A was offline when B ran prune (A's `Touch` arrives later and revives it).
 - Usage counters stay device-local for ranking. A newly enrolled device starts with no usage
@@ -608,6 +631,25 @@ Headers and structure parts are small (a few hundred bytes, estimated) and kept 
 signed chain always verifies and every replica reduces to the same state. Content history is only
 as long as retention allows. That is the deliberate trade-off between "the op log is the product"
 and "forget means forget".
+
+- **One path per deletion.** `Forget` and `Trim` drop content when the op is applied, local or
+  remote. Expired content is dropped only by the prune job, per chain, once the qualifying
+  `Expire` is 90 days old, and never from a chain with a `used` Touch. Neither writes anything but
+  the drop and a queued relay delete.
+- **A held revival keeps the content.** While this device holds any op it has not applied whose
+  `hlc` is at or after an `Expire`'s cutoff, it neither drops that chain's content nor sends a
+  delete that only that `Expire` justifies.
+- **Relay deletes** are queued by every device that drops content and sent once the relay has the
+  op's header and all of the `Forget`, `Trim` or `Expire` that justifies it, at most 1000 per
+  request. A `Forget`'s or `Trim`'s delete goes before the pull of a sync cycle. A delete that
+  only an `Expire` justifies goes after a pull of that cycle has succeeded and the log is caught
+  up, and is checked again then: after a revival the relay keeps the content, although this device has dropped its own
+  copy. A queued delete whose reason becomes a `Forget` or `Trim` waits for that op instead.
+  Content the relay never got (the op was completed without it) is always deleted, revived or not:
+  there is no copy there to keep, and without the delete readers would wait for it for good.
+- **A head without content** is returned by no recall, context or head listing, so the `heads`
+  count and digest of `facta status` leave it out. History and blame still show the version and
+  its author.
 
 ## Sync
 
@@ -661,11 +703,12 @@ and "forget means forget".
 - **Push** moves each local op through `unsealed → sealed → headers-pushed → complete`, saved after
   every step. An op is sealed and signed once: sealing is random, so sealing again would change
   the hashes its header signs. The envelope is stored before any request, and the content
-  ciphertext is dropped once uploaded. A header the relay has a different version of is marked
-  `conflict`, never retried, and leaves the outbox. Content that a `Forget` or `Trim` removed
-  before its upload is dropped from the envelope too and is never sent: the client asks the relay
-  to delete that part (`deleteBodies`), so peers apply the op without it instead of waiting.
-  Content that was uploaded before it was removed stays on the relay for now (#34).
+  ciphertext is dropped once uploaded. The store never saves content in the envelope of an op
+  whose content was dropped. Content that was dropped before its upload is never sent: the
+  structure goes, the op is `complete`, and the queued relay delete follows once the op that
+  removed it is on the relay (`facta push` and every sync cycle send it), so peers get 410 and
+  apply the op without it instead of waiting. A header the relay has a different version of is
+  marked `conflict`, never retried, and leaves the outbox.
 - **Pull** checks each header (sync group, not stored yet, signature, signer in `knownSigners`,
   and the relay's rule for who may write under a device id) before fetching anything, then the
   body hashes, decryption, the op schema and the trust fields. A header is applied, held or
@@ -684,11 +727,25 @@ and "forget means forget".
   unharmed (`over-quota`, `payload-too-large`, `out-of-order`, `hash-mismatch`, `conflict`), the
   cycle pulls and then reports the push error. `offline`, `unauthorized`, `rate-limited` and
   other failures end the cycle.
+- **Forgetting in a full group.** After an `over-quota` refusal, push still sends the `Forget`,
+  `Trim` and `Expire` ops behind the refused upload, so their deletes can free space. The quota is
+  what the cycle reports, whatever the relay refuses next, so the pull still runs. Headers go in
+  batches, one at a time once a batch is refused, in `hlc` order and none is passed over: the relay would refuse it as out-of-order for good. The
+  relay keeps no quota reserve for these ops (each takes about 1 KB: header, structure and
+  content), so when the group has no room left for a `Forget`, or for a header ahead of it, the
+  `Forget` waits and so does its delete. Then only a larger `--max-group-bytes`, or a delete whose
+  op is already on the relay, makes room.
 - **Held ops** (`awaiting-body`, `unknown-epoch`, `unsupported-type`, `unknown-signer`,
   `clock-ahead`, `missing-dependency`) are looked at again in the same cycle once something
   applies, or later. A missing body is retried with backoff.
-- **Gone content** (410) applies the op without its content. The client cannot check the delete
-  that caused it.
+- **Gone content** (410) applies the op without its content and is not asked for again. The
+  client cannot check the delete that caused it, so it records the op until its own reduced state
+  explains it, and `facta status` warns about one still unexplained after 7 days. An `Expire` of
+  the same component that was 90 days old when the content was seen as gone also explains it,
+  even if a later revival set it aside. A content the
+  device already holds is never dropped because a relay says so.
+- **A gone structure** is never applied: the op is held, asked for again at most once a day, and
+  shown in `facta status` as an error.
 - **Bootstrap ops are stamped just before the oldest op already stored.** The relay takes a
   device's headers in rising `hlc` order only, and the bootstrap ops reach it first.
 
@@ -701,7 +758,7 @@ The daemon reads it again on every `sync.*` request and before every cycle it st
 so switching to manual or removing the relay stops the next one; an invalid file keeps the earlier
 settings. A key file that could not be read when the daemon started is tried again the same way.
 
-- **Auto mode** runs `push → pull → push` 5 s after start, every interval, and 2 s after the last of
+- **Auto mode** runs `push → relay deletes → pull → relay deletes of expired content → push` 5 s after start, every interval, and 2 s after the last of
   a burst of local writes. Every cycle first finishes a registration that is still pending. One
   cycle runs at a time, those the CLI asks for included. A run that pushes nothing (`facta pull`, a
   registration) leaves a pending write's 2 s trigger in place, and a write made while sync was
@@ -717,8 +774,9 @@ settings. A key file that could not be read when the daemon started is tried aga
   backlog. Each list is capped so the answer fits one socket frame (50 pending pushes, 500 of each
   other), and `totals` gives the real counts, so the CLI says how many entries are left out. Forks
   not seen yet are listed first. They count as seen once the reply has reached a person's
-  `facta status`, which then says so (`sync.forksSeen`; `--json` marks nothing). Forks and dropped
-  versions are reduced from the op log when asked, not stored.
+  `facta status`, which then says so (`sync.forksSeen`; `--json` marks nothing). `sync.retention`
+  adds the last prune, the queued relay deletes, unexplained gone content and lost structures.
+  Forks and dropped versions are reduced from the op log when asked, not stored.
 - **Comparing replicas:** `status --json` gives the frontier and `heads`, the count and SHA-256 of
   the live heads and their pins.
 - **`init --relay`** takes `https:`, or `http:` for this machine.
