@@ -33,20 +33,29 @@ Below, `facta` is `~/.facta/current/bin/facta` (Windows: `%USERPROFILE%\.facta\c
 3. A: `facta pair`. B: the `facta join <code> --relay <url>` line it prints. Compare the six digits
    on both screens, then answer yes on both. **Check.**
 4. Through the agent on A, remember three things; recall them on B. Pin the first on B. **Check.**
-5. B: turn the network off for at least 10 minutes. Meanwhile, through the agents: update the first
-   memory on both machines, with different texts; forget the second on A and pin it on B; remember
-   one new thing on each. Turn the network on. **Check:** also, both list one fork, neither recalls
-   the second memory, and each recalls what the other remembered.
-6. Put B to sleep, remember something on A, wake B. **Check.**
-7. Restart B, log in, and start its `ssh` forwarding again if it uses one. `facta status` shows a
+5. Cut B off from the relay only. Leave B's internet on: by default the agents need it for every
+   turn. Stop B's `ssh` forwarding. If B reaches the relay over TLS instead, add the relay's host
+   name to B's hosts file with the addresses `127.0.0.1` and `::1` (for an IP address, block it in
+   B's firewall). Run `facta sync` on B: it must fail, and `facta status` there shows `offline`.
+   Stay cut off for at least 10 minutes. Meanwhile, through the agents: update the first memory on
+   both machines, with different texts; forget the second on A and pin it on B; remember one new
+   thing on each. Undo the cut and run `facta sync` on B: after a long outage, its next try of its
+   own can be 15 minutes away. **Check:** also, both list one fork, neither recalls the second
+   memory, and each recalls what the other remembered.
+6. B: turn the whole network off (Wi-Fi off, cable out) for at least 10 minutes and remember
+   something on A. Turn it on, start B's `ssh` forwarding again if it uses one, and run
+   `facta sync` on B. **Check.**
+7. Put B to sleep, remember something on A, wake B. If its `ssh` forwarding stopped, start it again
+   and run `facta sync` on B. **Check.**
+8. Restart B, log in, and start its `ssh` forwarding again if it uses one. `facta status` shows a
    running daemon before any agent starts. **Check.**
-8. B: turn automatic time off, set the clock 2 minutes ahead, remember something. **Check.**
-9. B: set the clock 10 minutes ahead and remember something. The relay refuses B now:
-   `facta status` on B says that its clock is off from the relay's.
-   Set the clock right, turn automatic time on, and run `facta sync` on B at once. Within
-   4 minutes, `facta status` on A shows a held op from B with
-   `clock-ahead, its clock is <n> min ahead`. Wait 10 minutes; do not run `facta device reset`,
-   which B's status may suggest until then. **Check:** also, A recalls it and holds nothing.
+9. B: turn automatic time off, set the clock 2 minutes ahead, remember something. **Check.**
+10. B: set the clock 10 minutes ahead and remember something. The relay refuses B now:
+    `facta status` on B says that its clock is off from the relay's.
+    Set the clock right, turn automatic time on, and run `facta sync` on B at once. Within
+    4 minutes, `facta status` on A shows a held op from B with
+    `clock-ahead, its clock is <n> min ahead`. Wait 10 minutes; do not run `facta device reset`,
+    which B's status may suggest until then. **Check:** also, A recalls it and holds nothing.
 
 **Check** means: wait a minute, then run this on both machines. The output must be identical.
 
