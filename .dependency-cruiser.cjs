@@ -190,6 +190,49 @@ module.exports = {
       to: { path: "^packages/facta/src/eval/" },
     },
     {
+      name: "viewer-web-imports", // #25
+      severity: "error",
+      comment: "The browser code imports only itself, and types from viewer/api-types.ts.",
+      from: { path: "^packages/facta/src/viewer/web/" },
+      to: { pathNot: ["^packages/facta/src/viewer/web/", "^packages/facta/src/viewer/api-types\\.ts$"] },
+    },
+    {
+      name: "viewer-web-api-types-only", // #25
+      severity: "error",
+      from: { path: "^packages/facta/src/viewer/web/" },
+      to: { path: "^packages/facta/src/viewer/api-types\\.ts$", dependencyTypesNot: ["type-only"] },
+    },
+    {
+      name: "viewer-server-imports", // #25
+      severity: "error",
+      comment: "The viewer is an inbound adapter: app, core, home, zod, Node built-ins and the HTTP server's types.",
+      from: { path: "^packages/facta/src/viewer/(?!web/)" },
+      to: {
+        pathNot: ["^packages/facta/src/viewer/(?!web/)", "^packages/facta/src/(app|core|home|daemon)/", ZOD],
+        dependencyTypesNot: ["core"],
+      },
+    },
+    {
+      name: "viewer-server-daemon-types-only", // #25
+      severity: "error",
+      from: { path: "^packages/facta/src/viewer/" },
+      to: { path: "^packages/facta/src/daemon/", dependencyTypesNot: ["type-only"] },
+    },
+    {
+      name: "viewer-only-from-routes-and-wire", // #25
+      severity: "error",
+      comment: "Only the route table and the daemon's composition root import the viewer's server modules.",
+      from: {
+        pathNot: [
+          "^packages/facta/src/viewer/",
+          "^packages/facta/test/",
+          "^packages/facta/src/daemon/http/routes/index\\.ts$",
+          "^packages/facta/src/daemon/wire\\.ts$",
+        ],
+      },
+      to: { path: "^packages/facta/src/viewer/" },
+    },
+    {
       name: "cli-main-dynamic-commands-only", // #20
       severity: "error",
       comment: "cli/main.ts loads each command with a dynamic import(), so `facta hook` never loads SQLite.",

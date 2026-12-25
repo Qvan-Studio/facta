@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { checkInstall, checkWorkspaceDepsFromTarballs, snapshot, USER_CODEX_CONFIG, USER_SETTINGS } from "./assert-install.mjs";
 import { daemonPid, shutdownDaemon } from "./daemon-control.mjs";
 import { childEnv, findOnPath, nodeOptionsRequire } from "./env.mjs";
+import { checkViewer } from "./check-viewer.mjs";
 import { assertFreshUserHome, assertServiceAllowed, assertUsableHome, findTarballs } from "./preflight.mjs";
 import { printedCommands, runPrinted } from "./printed-command.mjs";
 import { run } from "./run.mjs";
@@ -114,6 +115,7 @@ async function installAndShare(home, env, tarballs) {
     if (process.platform === "win32") await step("facta upgrade from the installed copy", () => upgradeFromInstalledCopy(home, env));
     checkWorkspaceDepsFromTarballs(home);
     await step("share a memory with the network blocked", () => shareMemory(home, env));
+    await step("open the viewer", () => checkViewer(home, env));
   } finally {
     await shutdownDaemon(home);
   }

@@ -75,6 +75,10 @@ const EXAMPLES: Record<MethodName, { params: unknown; result: unknown }> = {
       memories: { total: 3, byScope: [{ scope: "global", count: 1 }, { scope: "repo:acme/widgets", count: 2 }] },
     },
   },
+  "viewer.launchCode": {
+    params: {},
+    result: { url: `http://127.0.0.1:4711/viewer#code=${"a".repeat(43)}`, expiresAt: "2026-12-15T10:01:00.000Z" },
+  },
   "daemon.shutdown": { params: {}, result: { ok: true } },
 };
 

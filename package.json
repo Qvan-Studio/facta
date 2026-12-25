@@ -7,7 +7,7 @@
   "workspaces": ["packages/*"],
   "scripts": {
     "typecheck": "tsc -b",
-    "build": "tsc -b && bun run --cwd packages/facta bundle:hook",
+    "build": "tsc -b && node packages/facta/scripts/copy-viewer-static.mjs && bun run --cwd packages/facta bundle:hook",
     "test": "vitest run",
     "test:property": "FC_PROFILE=property vitest run packages/facta/test/property",
     "depcruise": "depcruise packages --config .dependency-cruiser.cjs",

@@ -74,6 +74,11 @@ describe("METHODS and the services agree", () => {
           deviceId: device.deviceId,
           memories: { total: 0, byScope: [] },
         }),
+      viewerLaunch: () =>
+        Promise.resolve({
+          url: `http://127.0.0.1:4711/viewer#code=${"a".repeat(43)}`,
+          expiresAt: "2026-12-15T10:01:00.000Z",
+        }),
       requestShutdown: () => undefined,
     });
     return { cwd, handlers };
@@ -116,6 +121,7 @@ describe("METHODS and the services agree", () => {
     const history = (await roundTrip(handlers, "memory.history", { ctx, id: updated.id })) as { versions: unknown[] };
     expect(history.versions.length).toBeGreaterThanOrEqual(2);
     expect(await roundTrip(handlers, "memory.forget", { ctx, id: updated.id })).toMatchObject({ status: "forgotten" });
+    expect(await roundTrip(handlers, "viewer.launchCode", {})).toMatchObject({ expiresAt: "2026-12-15T10:01:00.000Z" });
     expect(await roundTrip(handlers, "daemon.status", {})).toMatchObject({ pid: 1 });
     expect(await roundTrip(handlers, "daemon.shutdown", {})).toEqual({ ok: true });
   });
@@ -132,6 +138,7 @@ describe("METHODS and the services agree", () => {
         "memory.recall",
         "memory.remember",
         "memory.update",
+        "viewer.launchCode",
       ].sort(),
     );
   });

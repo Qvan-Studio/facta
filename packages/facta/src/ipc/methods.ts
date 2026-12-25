@@ -125,6 +125,15 @@ export const METHODS = {
     params: z.strictObject({ ctx: ClientContextSchema, id: IdSchema }),
     result: z.strictObject({ versions: z.array(HistoryVersionSchema), events: z.array(HistoryEventSchema) }),
   },
+  /** Socket only: the code logs a browser in to the viewer. */
+  "viewer.launchCode": {
+    params: NoParamsSchema,
+    result: z.strictObject({
+      // The CLI hands this to the platform's opener, so only the daemon's own shape is accepted.
+      url: z.string().regex(/^http:\/\/127\.0\.0\.1:\d{1,5}\/viewer#code=[A-Za-z0-9_-]{43}$/),
+      expiresAt: z.iso.datetime(),
+    }),
+  },
   "daemon.status": {
     params: NoParamsSchema,
     result: z.strictObject({

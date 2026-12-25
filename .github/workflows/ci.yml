@@ -164,7 +164,7 @@ jobs:
         # also builds the workspace packages that the daemon processes of these tests load
         run: bun run typecheck
 
-      - name: Daemon, ipc, home, cli, MCP shim, lock and clock tests
+      - name: Daemon, ipc, home, cli, MCP shim, viewer, lock and clock tests
         run: >-
           bun run test
           packages/facta/test/daemon
@@ -174,5 +174,6 @@ jobs:
           packages/facta/test/mcp
           packages/facta/test/hook
           packages/facta/test/helpers
+          packages/facta/test/viewer
           packages/facta/test/adapters/sqlite/process-lock.test.ts
           packages/facta/test/adapters/clock-system

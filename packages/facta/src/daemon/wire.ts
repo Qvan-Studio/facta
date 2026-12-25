@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { createOnnxEmbedder } from "../adapters/embedder-onnx/index.ts";
 import { createSystemClock } from "../adapters/clock-system/index.ts";
 import { createNobleCrypto } from "../adapters/crypto-noble/index.ts";
@@ -10,6 +11,8 @@ import type { FactaConfig } from "../home/config.ts";
 import { loadOrCreateDeviceIdentity } from "../home/identity.ts";
 import type { FactaPaths } from "../home/paths.ts";
 import type { MemoryCounts } from "../ipc/methods.ts";
+import { loadViewerAssets, missingViewerAssets, type ViewerAssets } from "../viewer/assets.ts";
+import { createViewerRuntime, type ViewerRuntime } from "../viewer/runtime.ts";
 import { disabledHandoff, type TranscriptHandoff } from "./extraction-handoff.ts";
 import type { Logger } from "./log.ts";
 
@@ -25,6 +28,8 @@ export interface DaemonRuntime {
   deps: AppDeps;
   /** Where finished transcripts go; disabled until extraction (#24). */
   handoff: TranscriptHandoff;
+  /** Launch codes, sessions and the page's files. */
+  viewer: ViewerRuntime;
   /** Versions still waiting for a vector of the active embedder. */
   embedBacklog(): Promise<number>;
   /** Live memories per scope, for `daemon.status`. */
@@ -40,6 +45,7 @@ export interface WireOverrides {
   embedder?: Embedder & { warmUp?: () => Promise<void> };
   store?: Store;
   clock?: Clock;
+  viewerAssets?: ViewerAssets;
 }
 
 export interface WireOptions {
@@ -66,6 +72,25 @@ async function repairSync(factaHome: string, store: Store, log: Logger): Promise
   }
 }
 
+/** The build puts the page's files in `dist/viewer/`, beside `dist/daemon/`. */
+const VIEWER_DIR = fileURLToPath(new URL("../viewer/", import.meta.url));
+
+/** A broken package still starts: the viewer is one feature, and the log says why it fails. */
+async function builtViewerAssets(log: Logger): Promise<ViewerAssets> {
+  const assets = await loadViewerAssets(VIEWER_DIR);
+  const missing = missingViewerAssets(assets);
+  if (missing.length > 0) log.warn("viewer files are missing; the viewer will not work", { missing: missing.join(", ") });
+  return assets;
+}
+
+async function wireViewer(clock: Clock, assets: ViewerAssets | undefined, log: Logger): Promise<ViewerRuntime> {
+  return createViewerRuntime({
+    now: () => clock.wallMs(),
+    randomBytes: (n) => crypto.getRandomValues(new Uint8Array(n)),
+    assets: assets ?? (await builtViewerAssets(log)),
+  });
+}
+
 export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
   const { paths, overrides = {} } = opts;
   const device = await loadOrCreateDeviceIdentity(paths);
@@ -85,6 +110,7 @@ export async function wireDaemon(opts: WireOptions): Promise<DaemonRuntime> {
     services: createMemoryService(deps),
     deps,
     handoff: disabledHandoff,
+    viewer: await wireViewer(clock, overrides.viewerAssets, opts.log),
     embedBacklog: () => store.vectors.backlog(embedder.fingerprint),
     memoryCounts: () => countMemories(store),
     warmUp: async () => {

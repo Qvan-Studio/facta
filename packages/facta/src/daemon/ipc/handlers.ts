@@ -18,6 +18,8 @@ export interface HandlerContext {
   /** Wakes the embed worker; called after every successful write. */
   readonly embedWorker: { kick(): void };
   readonly status: () => Promise<MethodResult<"daemon.status">>;
+  /** A new single-use viewer URL. */
+  readonly viewerLaunch: () => Promise<MethodResult<"viewer.launchCode">>;
   /** Starts the shutdown and returns at once, so `daemon.shutdown` can answer first. */
   readonly requestShutdown: () => void;
 }
@@ -107,6 +109,7 @@ export function buildMethodHandlers(ctx: HandlerContext): MethodHandlers {
   return {
     ...writeHandlers(ctx),
     ...readHandlers(ctx),
+    "viewer.launchCode": () => ctx.viewerLaunch(),
     "daemon.status": () => ctx.status(),
     "daemon.shutdown"() {
       ctx.requestShutdown();
