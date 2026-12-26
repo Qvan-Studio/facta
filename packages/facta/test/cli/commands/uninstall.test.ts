@@ -99,8 +99,8 @@ describe("facta uninstall", () => {
     const run = await uninstall(world);
     expect(run.code).toBe(0);
     expect(run.out).toContain(`Kept in ${world.ctx.paths.home}`);
-    expect(run.out).toContain("npx @qvan-studio/facta uninstall --purge");
-    expect(run.out).toContain("npx @qvan-studio/facta init");
+    expect(run.out).toContain("npx --ignore-scripts @qvan-studio/facta uninstall --purge");
+    expect(run.out).toContain("npx --ignore-scripts @qvan-studio/facta init");
     expect(run.out).toContain(".facta-backup");
   });
 

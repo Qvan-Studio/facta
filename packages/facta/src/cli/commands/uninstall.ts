@@ -2,6 +2,7 @@ import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { RELAY_DIR } from "../../home/data-files.ts";
+import { npxCommand } from "../../home/npx-command.ts";
 import type { InitContext } from "../init-steps/index.ts";
 import { unsupportedNodeMessage, unsupportedPlatformMessage } from "../init-steps/preflight.ts";
 import { terminalPrompt } from "../prompts/terminal.ts";
@@ -45,7 +46,6 @@ interface Flags {
   readonly purge: boolean;
 }
 
-const NPX = "npx @qvan-studio/facta";
 const PURGE_WORD = "delete";
 /** As `facta device list` shows ids. */
 const SHORT_ID = 8;
@@ -102,8 +102,8 @@ async function ending(home: string, purge: boolean): Promise<string | null> {
   if (!exists) return null;
   return [
     `\nKept in ${home}: the memories, keys, settings, logs and model. So are ${backups}.`,
-    `${NPX} init brings Facta back with them.`,
-    `To delete them too: ${NPX} uninstall --purge`,
+    `${npxCommand("init")} brings Facta back with them.`,
+    `To delete them too: ${npxCommand("uninstall --purge")}`,
   ].join("\n");
 }
 

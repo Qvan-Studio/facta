@@ -1,3 +1,4 @@
+import { npxCommand } from "../../home/npx-command.ts";
 import { serviceSpec } from "../service/spec.ts";
 import { ServiceRefusedError, type ServiceBlocker, type ServiceManager } from "../service/types.ts";
 import { StepFailure, type InitContext, type InitStep, type SkippedPlan, type StepPlan } from "./contract.ts";
@@ -6,7 +7,7 @@ import { DaemonStartError, installAndStart, runningVersion, stopDaemon } from ".
 /* The user service that runs the daemon from `current`. It comes after `current`, which it starts. */
 
 const ON_DEMAND = "Nothing to do: the MCP server starts the daemon when an agent needs it.";
-const STILL_USED = "It keeps starting the daemon. To remove Facta: npx @qvan-studio/facta uninstall";
+const STILL_USED = `It keeps starting the daemon. To remove Facta: ${npxCommand("uninstall")}`;
 
 const skipped = (detail: string): SkippedPlan => ({ state: "skipped", detail, manual: ON_DEMAND });
 const NOT_SET_UP = "not set up by this run";
