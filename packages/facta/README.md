@@ -138,15 +138,20 @@ is no terminal. Your memories, keys, settings, logs and the model stay in the Fa
 `init` brings everything back with the same memories.
 
 Only what runs this home is removed: the hooks, servers and service of another Facta home are left,
-as is everything else in your files. Only the Claude Code profile that `CLAUDE_CONFIG_DIR` names is
-cleaned. The `.facta-backup` copies beside your settings stay.
+as is everything else in your files. The `.facta-backup` copies beside your settings stay.
+
+Each Claude Code profile is cleaned by its own run: the one `CLAUDE_CONFIG_DIR` names, else
+`~/.claude`. While another `.claude*` folder in your home still has a hook of this Facta, the
+programs stay, and the command prints how to run it for that profile. Profiles kept elsewhere are
+not looked for.
 
 `uninstall --purge` deletes the data too. It asks you to type `delete`; with `--yes` it does not
 ask. It cannot be undone. In a sync group, the other devices still trust this one: run
 `facta device remove <this device's id>` on one of them. If it is your only device, the memories
 can only come back with the recovery phrase and a relay that has them. `--purge` deletes the files
 Facta made, never the home as a whole: your own files there stay, and so does the data of a relay
-(`relay/`).
+(`relay/`). It deletes only where `facta.db` or `keys/device.json` is, and never in your home folder
+or one above it, so that a wrong `FACTA_HOME` does not cost you a `logs/` or `models/` of your own.
 
 The programs stay while a hook, a service or a running daemon of this home still uses them. A step
 that fails says what to do by hand, the others still run, and the exit code is 1; run it again
