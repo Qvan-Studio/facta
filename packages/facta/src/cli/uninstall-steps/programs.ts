@@ -1,17 +1,16 @@
-import { lstat, readdir, readlink, rmdir, unlink } from "node:fs/promises";
+import { lstat, readlink, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { claudePaths, planHooksRemoval } from "../agents/claude-code.ts";
 import { StepFailure, type InitContext, type InitStep, type StepPlan } from "../init-steps/contract.ts";
 import { isVersion } from "../install/compare-versions.ts";
 import { installLayout, type InstallLayout } from "../install/layout.ts";
-import { pruneVersions, TEMP_MARK } from "../install/prune-versions.ts";
-import { answers } from "./daemon-check.ts";
+import { isFactaVersion, isLeftoverOf, listDirectories, pruneVersions, type PruneResult } from "../install/prune-versions.ts";
+import { factaLinks } from "./current-links.ts";
+import { answers, lingeringPid } from "./daemon-check.ts";
 import { otherProfiles } from "./other-profiles.ts";
 import { ownsScript } from "./own.ts";
 
-/* The installed copies: `current`, then `versions/`. */
-
-const CURRENT_TEMP = `current${TEMP_MARK}`;
+/* The installed copies: `current`, then `versions/`. Only what Facta made: see prune-versions.ts. */
 
 const errorCode = (error: unknown): string => (error as NodeJS.ErrnoException).code ?? "";
 
@@ -22,33 +21,23 @@ const lookAt = (path: string) =>
     throw error;
   });
 
-const namesIn = (dir: string): Promise<string[]> =>
-  readdir(dir).catch((error: unknown) => {
-    if (errorCode(error) === "ENOENT") return [];
-    throw error;
-  });
-
-/** `current` and what a killed switch left beside it: only the links. */
-async function currentLinks({ paths }: InitContext): Promise<string[]> {
-  const names = (await namesIn(paths.home)).filter((name) => name === "current" || name.startsWith(CURRENT_TEMP));
-  const links = await Promise.all(
-    names.map(async (name) => ((await lookAt(join(paths.home, name)))?.isSymbolicLink() ? join(paths.home, name) : null)),
-  );
-  return links.filter((path) => path !== null);
+async function holdsFactaVersion({ versionsDir }: InstallLayout): Promise<boolean> {
+  const names = (await listDirectories(versionsDir)).filter(isVersion);
+  return (await Promise.all(names.map((name) => isFactaVersion(join(versionsDir, name))))).includes(true);
 }
 
-/** Whether `versions/` still holds anything this step removes. */
-async function hasVersions({ versionsDir }: InstallLayout): Promise<boolean> {
-  const info = await lookAt(versionsDir);
+/** Whether `versions/` holds anything this step removes, or has to tell about. */
+async function hasVersions(layout: InstallLayout): Promise<boolean> {
+  const info = await lookAt(layout.versionsDir);
   if (info === null) return false;
-  if (info.isSymbolicLink()) return true;
-  const names = await namesIn(versionsDir);
-  return names.length === 0 || names.some((name) => isVersion(name) || name.includes(TEMP_MARK));
+  if (await holdsFactaVersion(layout)) return true;
+  if (info.isSymbolicLink()) return false;
+  return (await listDirectories(layout.versionsDir)).some((name) => isLeftoverOf(name, isVersion));
 }
 
 async function plan(ctx: InitContext): Promise<StepPlan> {
   const layout = installLayout(ctx.paths.home);
-  if ((await currentLinks(ctx)).length === 0 && !(await hasVersions(layout))) {
+  if ((await factaLinks(ctx.paths.home)).length === 0 && !(await hasVersions(layout))) {
     return { state: "present", detail: "nothing installed" };
   }
   return { state: "change", detail: `remove the installed programs in ${layout.versionsDir}` };
@@ -68,6 +57,13 @@ async function hookLeft(ctx: InitContext): Promise<string | null> {
   }
 }
 
+/** A daemon that no longer answers, or cannot without its token, is known by the pid in `daemon.json`. */
+async function runningDaemon(ctx: InitContext): Promise<string | null> {
+  if (await answers(ctx)) return "a running daemon";
+  const pid = await lingeringPid(ctx);
+  return pid === null ? null : `process ${pid}, named in ${ctx.paths.daemonInfo}`;
+}
+
 /**
  * Looked at again right before deleting. A hook whose program is gone fails on every prompt, and a
  * service whose program is gone restarts for ever.
@@ -77,7 +73,7 @@ async function stillPointing(ctx: InitContext): Promise<string[]> {
   const registered = service !== null && (await service.registration()) !== "none";
   return [
     registered ? `the service at ${service.definitionPath()}` : null,
-    (await answers(ctx)) ? "a running daemon" : null,
+    await runningDaemon(ctx),
     await hookLeft(ctx),
     await hooksElsewhere(ctx),
   ].filter((left) => left !== null);
@@ -87,21 +83,30 @@ async function stillPointing(ctx: InitContext): Promise<string[]> {
 const removeLink = ({ platform }: InitContext, path: string): Promise<void> =>
   platform === "win32" && process.platform === "win32" ? rmdir(path) : unlink(path);
 
-/** Versions under their own rename-then-remove; returns the names that stayed against our will. */
-async function removeVersions(ctx: InitContext, layout: InstallLayout): Promise<string[]> {
+const NOTHING: PruneResult = { removed: [], skipped: [], recent: [] };
+
+/** A `versions/` that is a link: the link goes, what it leads to stays. */
+async function removeVersionsLink(ctx: InitContext, layout: InstallLayout): Promise<void> {
+  if (!(await holdsFactaVersion(layout))) return;
+  const target = await readlink(layout.versionsDir);
+  await removeLink(ctx, layout.versionsDir);
+  ctx.print(`${layout.versionsDir} was a link. The programs in ${target} were not deleted.`);
+}
+
+/** An empty `versions/` goes only in a run that removed something: alone it may be anyone's. */
+async function removeVersions(ctx: InitContext, layout: InstallLayout, removedLinks: boolean): Promise<PruneResult> {
   const info = await lookAt(layout.versionsDir);
-  if (info === null) return [];
+  if (info === null) return NOTHING;
   if (info.isSymbolicLink()) {
-    const target = await readlink(layout.versionsDir);
-    await removeLink(ctx, layout.versionsDir);
-    ctx.print(`${layout.versionsDir} was a link. The programs in ${target} were not deleted.`);
-    return [];
+    await removeVersionsLink(ctx, layout);
+    return NOTHING;
   }
-  const { skipped } = await pruneVersions(layout, []);
+  const result = await pruneVersions(layout, []);
+  if (!removedLinks && result.removed.length === 0) return result;
   await rmdir(layout.versionsDir).catch((error: unknown) => {
     if (!["ENOTEMPTY", "EEXIST", "ENOENT"].includes(errorCode(error))) throw error;
   });
-  return skipped;
+  return result;
 }
 
 async function apply(ctx: InitContext): Promise<void> {
@@ -113,11 +118,15 @@ async function apply(ctx: InitContext): Promise<void> {
     );
   }
   const layout = installLayout(ctx.paths.home);
-  for (const link of await currentLinks(ctx)) await removeLink(ctx, link);
-  const skipped = await removeVersions(ctx, layout);
+  const links = await factaLinks(ctx.paths.home);
+  for (const link of links) await removeLink(ctx, link);
+  const { skipped, recent } = await removeVersions(ctx, layout, links.length > 0);
+  const paths = (names: string[]): string => names.map((name) => join(layout.versionsDir, name)).join(", ");
+  if (recent.length > 0) {
+    ctx.print(`Kept ${paths(recent)}: an install may still be running. If none is, delete them by hand.`);
+  }
   if (skipped.length === 0) return;
-  const folders = skipped.map((name) => join(layout.versionsDir, name)).join(", ");
-  const manual = `Delete ${folders} by hand.`;
+  const manual = `Delete ${paths(skipped)} by hand.`;
   // Windows cannot rename the folder of the running node.exe, which may be this one.
   if (ctx.platform !== "win32") throw new StepFailure(`Could not remove ${skipped.join(", ")}.`, manual);
   ctx.print(`Could not remove a version that is in use. ${manual}`);
