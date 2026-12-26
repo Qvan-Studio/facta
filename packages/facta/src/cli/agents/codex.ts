@@ -152,3 +152,53 @@ export async function applyCodex(options: CodexOptions): Promise<void> {
   if (next.state === "manual") throw new AgentFileError(options.configFile, "cannot edit [mcp_servers.facta] safely");
   if (next.state === "change") await writeUserFile(next.file, next.text);
 }
+
+export type CodexRemovalPlan =
+  | { readonly state: "absent" }
+  /** The server runs something else than this home's install; `script` is what it runs, if it runs one. */
+  | { readonly state: "foreign"; readonly script: string | null }
+  | { readonly state: "change" }
+  | { readonly state: "manual"; readonly reason: string };
+
+type Removal = Exclude<CodexRemovalPlan, { state: "change" }> | { state: "change"; file: UserFile; text: string };
+
+/** The text without Facta's tables, or null when removing them would not give exactly that change. */
+function withoutTables({ file, document }: Config): string | null {
+  const before = file.text ?? "";
+  let text = removeTables(before, ["mcp_servers", "facta"]);
+  // At the end of the file, the blank line that set the table apart goes with it.
+  if (before.startsWith(text)) text = text.replace(/(\r?\n)(?:\r?\n)+$/, "$1");
+  if (text.trim() === "") text = "";
+  let result: Table;
+  try {
+    result = parseToml(text);
+  } catch {
+    return null;
+  }
+  const gone = serversOf(result).facta === undefined;
+  return gone && isDeepStrictEqual(others(result), others(document)) ? text : null;
+}
+
+async function removal(configFile: string, owns: (script: string) => boolean): Promise<Removal> {
+  const config = await readConfig(configFile);
+  const current = registration(config.document);
+  if (current.state === "absent") return current;
+  const script = current.args[0] ?? null;
+  if (script === null || !owns(script)) return { state: "foreign", script };
+  const text = withoutTables(config);
+  if (text !== null) return { state: "change", file: config.file, text };
+  return { state: "manual", reason: new AgentFileError(configFile, "cannot edit [mcp_servers.facta] safely").message };
+}
+
+/** Throws `AgentFileError` when the file is not valid TOML. Writes nothing. */
+export async function planCodexRemoval(configFile: string, owns: (script: string) => boolean): Promise<CodexRemovalPlan> {
+  const next = await removal(configFile, owns);
+  return next.state === "change" ? { state: "change" } : next;
+}
+
+/** Throws `AgentFileError` when `planCodexRemoval` says `manual`. */
+export async function removeCodex(configFile: string, owns: (script: string) => boolean): Promise<void> {
+  const next = await removal(configFile, owns);
+  if (next.state === "manual") throw new AgentFileError(configFile, "cannot edit [mcp_servers.facta] safely");
+  if (next.state === "change") await writeUserFile(next.file, next.text);
+}
