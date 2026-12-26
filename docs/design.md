@@ -359,7 +359,8 @@ however many agent tools are open.
     while one holds a hook of this home, the programs stay. `--purge` deletes only in a folder that
     holds `facta.db` or `keys/device.json` and is not the user's home or above it, and takes those
     two last. It deletes the names Facta creates (`home/data-files.ts`), never the home as a whole,
-    removes a link as a link, and leaves a relay's data in `relay/`.
+    removes a link as a link, and leaves a relay's data in `relay/`. A printed `npx`
+    command carries `FACTA_HOME` when the home is not the default one (`cli/npx-for-home.ts`).
   - `FACTA_HOME` (default `~/.facta`) must be on a local disk: the single-instance lock and the
     database use SQLite locks, which are unreliable on network file systems.
 
