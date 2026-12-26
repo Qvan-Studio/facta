@@ -342,6 +342,17 @@ however many agent tools are open.
   - Shim and daemon exchange a protocol version on connect. The daemon accepts any shim with the
     same protocol major version. Otherwise the shim gets an error telling the user to run
     `facta upgrade`.
+  - `facta uninstall` takes back what `init` set up, in this order: the agents' entries (so that no
+    agent starts the daemon again), the service, the daemon, the programs, and with `--purge` the
+    data. A hook, MCP server or table counts as this home's only when the script it runs is this
+    home's `current` or lies under its `versions/`; a service, when its definition names this home.
+    Everything else stays. Two rules protect the user. The programs are deleted only when no hook
+    of this home is left in `settings.json`, its service is not registered and its daemon does not
+    answer, since a hook without its program fails on every prompt and a service without it restarts
+    for ever. A leftover MCP entry does not hold them back. The data is deleted only when no daemon
+    holds the database and `current` is gone. `--purge` deletes the names Facta creates
+    (`home/data-files.ts`), never the home as a whole, removes a link as a link, and leaves a
+    relay's data in `relay/`.
   - `FACTA_HOME` (default `~/.facta`) must be on a local disk: the single-instance lock and the
     database use SQLite locks, which are unreliable on network file systems.
 

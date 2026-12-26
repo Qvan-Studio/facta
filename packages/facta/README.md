@@ -56,7 +56,8 @@ What it changes:
 `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are respected. An agent that is not installed is skipped,
 and `init` prints what to run or paste for it. Before its first change to `settings.json` or
 `config.toml`, `init` saves a copy beside it as `<file>.facta-backup`, and never overwrites that
-copy. Running `init` again changes only what is out of date. There is no uninstall command yet.
+copy. Running `init` again changes only what is out of date. [`uninstall`](#uninstall) takes it all
+back.
 
 To see what is set up and whether the daemon runs:
 
@@ -123,6 +124,34 @@ package does the same.
 `upgrade` takes [`--system-node`](#factas-own-node) too. It does not remember the choice made for
 the version before: without the flag, the new version gets its own copy of Node when yours can be
 copied.
+
+## Uninstall
+
+```
+npx @qvan-studio/facta uninstall
+```
+
+It lists what it will remove, asks once, and removes the service, Facta's MCP server and hooks in
+Claude Code, the `[mcp_servers.facta]` table in Codex's `config.toml`, the running daemon and the
+installed programs (`current`, `versions/`). `--yes` skips the question, and is required when there
+is no terminal. Your memories, keys, settings, logs and the model stay in the Facta home, so
+`init` brings everything back with the same memories.
+
+Only what runs this home is removed: the hooks, servers and service of another Facta home are left,
+as is everything else in your files. Only the Claude Code profile that `CLAUDE_CONFIG_DIR` names is
+cleaned. The `.facta-backup` copies beside your settings stay.
+
+`uninstall --purge` deletes the data too. It asks you to type `delete`; with `--yes` it does not
+ask. It cannot be undone. In a sync group, the other devices still trust this one: run
+`facta device remove <this device's id>` on one of them. If it is your only device, the memories
+can only come back with the recovery phrase and a relay that has them. `--purge` deletes the files
+Facta made, never the home as a whole: your own files there stay, and so does the data of a relay
+(`relay/`).
+
+The programs stay while a hook, a service or a running daemon of this home still uses them. A step
+that fails says what to do by hand, the others still run, and the exit code is 1; run it again
+after. On Windows the folder of a running `node.exe` cannot be deleted: the command prints it, and
+you delete it by hand. It does not remove Node or npx's cache, and nothing on a relay.
 
 ## `facta relay`
 
