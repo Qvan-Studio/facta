@@ -13,6 +13,7 @@ import { programsThere, settingsOf, setUp, uninstall } from "./world.ts";
 
 const makeWorld = useWorlds();
 const NPX = "npx --ignore-scripts @qvan-studio/facta uninstall";
+const windows = process.platform === "win32";
 
 /** A profile holding what `init` wrote into the default one. */
 async function profile(world: FakeWorld, name: string, content?: string): Promise<{ dir: string; settings: string }> {
@@ -35,7 +36,7 @@ describe("a hook of this home in another profile", () => {
     const before = await readFile(work.settings, "utf8");
     const run = await uninstall(world.ctx, world, true);
     expect(run.code).toBe(1);
-    expect(run.out).toContain(`CLAUDE_CONFIG_DIR=${work.dir} ${NPX}`);
+    expect(run.out).toContain(windows ? `$env:CLAUDE_CONFIG_DIR='${work.dir}'; ${NPX}` : `CLAUDE_CONFIG_DIR=${work.dir} ${NPX}`);
     expect(run.out).toMatch(new RegExp(`✗ programs .*the hooks in ${work.settings.replaceAll("\\", "\\\\")}`));
     expect(programsThere(world)).toBe(true);
     expect(existsSync(world.ctx.paths.deviceKeys)).toBe(true);
@@ -58,7 +59,7 @@ describe("a hook of this home in another profile", () => {
     const work = await profile(world, ".claude-work");
     const run = await uninstall(naming(world, work.dir), world);
     expect(run.code).toBe(1);
-    expect(run.out).toContain(`env -u CLAUDE_CONFIG_DIR ${NPX}`);
+    expect(run.out).toContain(windows ? `$env:CLAUDE_CONFIG_DIR=$null; ${NPX}` : `env -u CLAUDE_CONFIG_DIR ${NPX}`);
     expect(programsThere(world)).toBe(true);
   });
 
