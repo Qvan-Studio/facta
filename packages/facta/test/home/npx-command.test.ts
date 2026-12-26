@@ -35,7 +35,7 @@ async function filesIn(dir: string): Promise<string[]> {
 
 async function sources(): Promise<string[]> {
   const found = await Promise.all((await packageDirs()).map((dir) => filesIn(join(dir, "src"))));
-  return found.flat().filter((path) => path.endsWith(".ts"));
+  return found.flat().filter((path) => /\.(tsx?|[cm]?js|html)$/.test(path));
 }
 
 async function documents(): Promise<string[]> {
@@ -44,7 +44,8 @@ async function documents(): Promise<string[]> {
       (await readdir(dir)).includes("README.md") ? [join(dir, "README.md")] : [],
     ),
   );
-  return [...["README.md", "docs/design.md", "docs/runbook.md"].map((path) => join(REPO, path)), ...readmes.flat()];
+  const docs = (await filesIn(join(REPO, "docs"))).filter((path) => path.endsWith(".md"));
+  return [join(REPO, "README.md"), ...docs, ...readmes.flat()];
 }
 
 /** `file:line` of everything `find` reports in the files. */
