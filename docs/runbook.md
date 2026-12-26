@@ -12,8 +12,8 @@ is the one with two real machines ([success criteria](design.md#success-criteria
 
 - Two physical machines, A and B, if possible with different operating systems and networks.
 - On each, a **new user account of the operating system**, logged in at its own desktop. `init`
-  registers one service per user and edits that user's agent settings, and there is no uninstall
-  command: never use the account that holds your own Facta. Install Node, `jq` and one supported
+  registers one service per user and edits that user's agent settings: never use the account that
+  holds your own Facta. Install Node, `jq` and one supported
   agent (Claude Code or Codex) there. Use made-up memories only.
 - The relay of the same release, on A or a third host, not on B: B's clock is changed below. In its
   own directory: `npx --ignore-scripts @qvan-studio/facta@<rc-version> relay --data-dir ./relay-check`, or the
@@ -70,8 +70,10 @@ facta status --json | jq -S '.sync.frontier, .heads'
 In the release pull request: the versions, both operating systems, how the relay was reached, the
 date, the result of each step and anything odd. No memory text, URLs, logs or phrase.
 
-Then clean up: remove the service on B and A, delete both accounts, and delete the relay's data
-directory.
+Then clean up: run `facta uninstall --purge` on B and A, delete both accounts, and delete the
+relay's data directory.
+
+If `uninstall` cannot remove the service, remove it by hand:
 
 | System | Remove the service |
 |---|---|

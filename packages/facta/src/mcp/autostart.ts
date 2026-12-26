@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
+import { SPAWN_LOCK_FILE } from "../home/data-files.ts";
 import { installedEntry, installedNode } from "../home/install-paths.ts";
 import { npxCommand } from "../home/npx-command.ts";
 import type { FactaPaths } from "../home/paths.ts";
@@ -19,7 +20,6 @@ export const SPAWN_LOCK_STALE_MS = 10_000;
 /** How long after a start that may have lost the daemon lock to a stopping daemon the next one is due. */
 export const RESPAWN_MS = 1_000;
 
-const SPAWN_LOCK_FILE = "daemon.spawn.lock";
 const UNREACHABLE_CODES = ["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE"] as const;
 const UNREACHABLE_PATTERN = new RegExp(`\\((${UNREACHABLE_CODES.join("|")})\\)`);
 const MAX_CAUSE_DEPTH = 4;

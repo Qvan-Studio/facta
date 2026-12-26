@@ -1,10 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { packageIn } from "../../home/install-paths.ts";
+import { readInstallJson } from "../../home/installed-home.ts";
 import { isVersion } from "./compare-versions.ts";
 import type { InstallLayout } from "./layout.ts";
 
-/* Removes old versions and the leftovers of killed installs. */
+/*
+ * Removes old versions and the leftovers of killed installs. `FACTA_HOME` can point anywhere, such
+ * as at another program's `versions/`, so only what Facta made is removed.
+ */
 
 export interface PruneDeps {
   readonly rename: typeof rename;
@@ -14,13 +19,35 @@ export interface PruneDeps {
 export interface PruneResult {
   readonly removed: string[];
   readonly skipped: string[];
+  /** Leftovers too young to remove: an install may still be writing them. */
+  readonly recent: string[];
 }
 
-const TEMP_MARK = ".tmp-";
+export const TEMP_MARK = ".tmp-";
 /** A younger temporary directory may belong to an init that is still running. */
 const TEMP_MAX_AGE_MS = 60 * 60 * 1000;
 
-type Outcome = "removed" | "skipped" | "kept";
+const LEFTOVER = new RegExp(`^(.+)${TEMP_MARK.replace(".", "\\.")}[0-9a-f]{12}$`);
+
+/** True for the temporary name Facta gives a path: `<base>.tmp-<12 hex>`. */
+export function isLeftoverOf(name: string, isBase: (base: string) => boolean): boolean {
+  const base = LEFTOVER.exec(name)?.[1];
+  return base !== undefined && isBase(base);
+}
+
+/**
+ * An installed version is published by a rename, so it has both marks; either is enough, so that a
+ * damaged install still goes.
+ */
+export async function isFactaVersion(dir: string): Promise<boolean> {
+  if ((await readInstallJson(dir)) !== null) return true;
+  return stat(packageIn(dir)).then(
+    (info) => info.isDirectory(),
+    () => false,
+  );
+}
+
+type Outcome = "removed" | "skipped" | "recent" | "kept";
 
 /**
  * A version is renamed first, so one that is in use (Windows) stays whole and one that is only
@@ -39,7 +66,7 @@ async function pruneVersion(path: string, deps: PruneDeps): Promise<Outcome> {
 
 async function pruneTemp(path: string, deps: PruneDeps): Promise<Outcome> {
   try {
-    if (Date.now() - (await stat(path)).mtimeMs < TEMP_MAX_AGE_MS) return "kept";
+    if (Date.now() - (await stat(path)).mtimeMs < TEMP_MAX_AGE_MS) return "recent";
     await deps.rm(path, { recursive: true, force: true });
     return "removed";
   } catch {
@@ -47,12 +74,13 @@ async function pruneTemp(path: string, deps: PruneDeps): Promise<Outcome> {
   }
 }
 
-async function listDirectories(dir: string): Promise<string[]> {
+/** The folders in `dir`; a link is not one. */
+export async function listDirectories(dir: string): Promise<string[]> {
   try {
     const entries = await readdir(dir, { withFileTypes: true });
     return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return [];
     throw error;
   }
 }
@@ -63,12 +91,12 @@ export async function pruneVersions(
   overrides: Partial<PruneDeps> = {},
 ): Promise<PruneResult> {
   const deps = { rename, rm, ...overrides };
-  const result: PruneResult = { removed: [], skipped: [] };
+  const result: PruneResult = { removed: [], skipped: [], recent: [] };
   for (const name of await listDirectories(layout.versionsDir)) {
     const path = join(layout.versionsDir, name);
     let outcome: Outcome = "kept";
-    if (name.includes(TEMP_MARK)) outcome = await pruneTemp(path, deps);
-    else if (isVersion(name) && !keep.includes(name)) outcome = await pruneVersion(path, deps);
+    if (isLeftoverOf(name, isVersion)) outcome = await pruneTemp(path, deps);
+    else if (isVersion(name) && !keep.includes(name) && (await isFactaVersion(path))) outcome = await pruneVersion(path, deps);
     if (outcome !== "kept") result[outcome].push(name);
   }
   return result;

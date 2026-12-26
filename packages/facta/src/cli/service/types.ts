@@ -40,7 +40,7 @@ export interface ServiceManager {
   start(): Promise<void>;
   restart(): Promise<void>;
   stop(): Promise<void>;
-  /** Removes this home's definition. For `init --no-service`, tests and the E2E cleanup: there is no command yet. */
+  /** Removes this home's definition, for `uninstall` and `init --no-service`. */
   uninstall(): Promise<void>;
   /** Runs no command when this home has no definition. */
   registration(): Promise<Registration>;
