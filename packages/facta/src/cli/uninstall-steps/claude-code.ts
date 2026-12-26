@@ -57,7 +57,9 @@ async function inspect(ctx: InitContext): Promise<State> {
   const hooks = await inspectHooks(ctx, files);
   const unread = server.state === "unknown" ? [new StepFailure(`Cannot read ${files.stateFile}.`, BY_HAND)] : [];
   const foreign = server.state === "registered" && !ownServer ? [`The MCP server facta ${ANOTHER}.`] : [];
-  return { files, ownServer, claude, ownHooks: hooks.own, failures: [...unread, ...hooks.failures], notes: [...foreign, ...hooks.notes, ...(await otherProfileNotes(ctx))] };
+  const failures = [...unread, ...hooks.failures];
+  const notes = [...foreign, ...hooks.notes, ...(await otherProfileNotes(ctx))];
+  return { files, ownServer, claude, ownHooks: hooks.own, failures, notes };
 }
 
 const noProgram = (): SkippedPlan => ({
