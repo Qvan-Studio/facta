@@ -64,6 +64,12 @@ describe("the npx command for Facta", () => {
     expect(npxCommand("init")).toBe("npx --ignore-scripts @qvan-studio/facta init");
     expect(npxCommand("upgrade", "latest")).toBe("npx --ignore-scripts @qvan-studio/facta@latest upgrade");
   });
+
+  it("names a pre-release version whole", () => {
+    expect(npxCommand("join AAAA --relay http://127.0.0.1:8710", "1.0.0-rc.1")).toBe(
+      "npx --ignore-scripts @qvan-studio/facta@1.0.0-rc.1 join AAAA --relay http://127.0.0.1:8710",
+    );
+  });
 });
 
 describe("the scan for commands without --ignore-scripts", () => {
