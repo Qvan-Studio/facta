@@ -23,6 +23,7 @@ const COMMANDS: Readonly<Record<string, () => Promise<CommandModule>>> = {
   relay: () => import("./commands/relay.ts"),
   status: () => import("./commands/status.ts"),
   sync: () => import("./commands/sync.ts"),
+  uninstall: () => import("./commands/uninstall.ts"),
   upgrade: () => import("./commands/upgrade.ts"),
   viewer: () => import("./commands/viewer.ts"),
 };

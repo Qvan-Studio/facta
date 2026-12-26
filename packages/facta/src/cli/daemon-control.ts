@@ -9,7 +9,7 @@ import { stopByHand } from "./stop-by-hand.ts";
 
 const POLL_MS = 100;
 
-const isAlive = (pid: number): boolean => {
+export const isAlive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
     return true;

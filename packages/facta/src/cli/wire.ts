@@ -208,7 +208,7 @@ export function createRelaySetup(paths: FactaPaths, url: string): RelaySetup {
   };
 }
 
-function daemonAccess(paths: FactaPaths): InitContext["daemon"] {
+export function daemonAccess(paths: FactaPaths): InitContext["daemon"] {
   return {
     async version() {
       try {

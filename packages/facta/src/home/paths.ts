@@ -44,6 +44,12 @@ function pipeName(home: string, env: NodeJS.ProcessEnv): string {
   return `${PIPE_PREFIX}${sanitizePipeUser(currentUser(env))}-${hash}`;
 }
 
+/** The home used when `FACTA_HOME` is not set. */
+export function defaultFactaHome(userHome: string, platform: NodeJS.Platform = process.platform): string {
+  const p = platform === "win32" ? path.win32 : path.posix;
+  return p.resolve(p.join(userHome, ".facta"));
+}
+
 /**
  * The one place that resolves the home: FACTA_HOME if set, else ~/.facta. An installed copy sets
  * FACTA_HOME from its install.json first (cli/main.ts). `platform` picks the path flavour, so Windows
@@ -56,7 +62,7 @@ export function factaPaths(
   const p = platform === "win32" ? path.win32 : path.posix;
   const factaHome = env.FACTA_HOME;
   const userHome = (platform === "win32" ? env.USERPROFILE : env.HOME) ?? homedir();
-  const defaultHome = p.resolve(p.join(userHome, ".facta"));
+  const defaultHome = defaultFactaHome(userHome, platform);
   const home = factaHome === undefined || factaHome === "" ? defaultHome : p.resolve(factaHome);
   const keysDir = p.join(home, "keys");
   const logsDir = p.join(home, "logs");
