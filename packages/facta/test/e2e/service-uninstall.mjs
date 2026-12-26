@@ -1,34 +1,51 @@
+import assert from "node:assert/strict";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { installedPackage, shutdownDaemon } from "./daemon-control.mjs";
+import { USER_CODEX_CONFIG, USER_SETTINGS } from "./assert-install.mjs";
+import { installedPackage } from "./daemon-control.mjs";
+import { childEnv } from "./env.mjs";
 import { assertServiceAllowed } from "./preflight.mjs";
+import { run } from "./run.mjs";
+import { factaStatus } from "./service-checks.mjs";
 
 /*
- * Removes the service the E2E installed for `--home`, through the installed package's
- * ServiceManager.uninstall(), which leaves a service of another home alone. There is no CLI command
- * for this yet. Only e2e.yml runs it.
+ * Ends the E2E's service run: the installed `facta uninstall --yes` in `--home`, then a check that
+ * nothing still points at the programs and that what the user had is as it was. Only e2e.yml runs it.
  */
+
+const UNINSTALL_TIMEOUT_MS = 2 * 60_000;
 
 const { values } = parseArgs({ options: { home: { type: "string" } } });
 if (!values.home) throw new Error("Usage: service-uninstall.mjs --home <home>");
 assertServiceAllowed();
 const home = resolve(values.home);
-// The manager finds its files through the user's home, as the installed CLI did.
-Object.assign(process.env, { HOME: home, USERPROFILE: home });
-delete process.env.XDG_CONFIG_HOME;
-delete process.env.FACTA_HOME;
+// The same environment as the install had, with its fake `claude`.
+const env = childEnv(home, [join(home, "fake-bin")]);
+const current = join(home, ".facta", "current");
+const read = (...path) => readFileSync(join(home, ...path), "utf8");
 
-const load = (file) => import(pathToFileURL(join(installedPackage(home), "dist", file)).href);
-let modules;
-try {
-  modules = await Promise.all(["cli/service-access.js", "home/paths.js"].map(load));
-} catch (error) {
-  if (error.code !== "ERR_MODULE_NOT_FOUND") throw error;
+async function uninstall() {
+  const { service } = await factaStatus(home, env);
+  const launcher = join(current, "bin", process.platform === "win32" ? "facta.cmd" : "facta");
+  const { code } = await run(launcher, ["uninstall", "--yes"], { cwd: home, env, timeoutMs: UNINSTALL_TIMEOUT_MS });
+  assert.equal(code, 0, `facta uninstall exited ${code}`);
+  return service.definitionPath;
 }
-if (modules !== undefined) {
-  const [{ createServiceFor }, { factaPaths }] = modules;
-  await createServiceFor(factaPaths())?.uninstall();
-  await shutdownDaemon(home);
+
+function checkNothingPoints(definitionPath) {
+  if (definitionPath !== null) assert.ok(!existsSync(definitionPath), `the service definition ${definitionPath} is still there`);
+  // Both files end as the user had them, so they hold no hook or table of Facta's.
+  assert.equal(read(".claude", "settings.json"), USER_SETTINGS, "settings.json is not as the user had it");
+  assert.equal(read(".codex", "config.toml"), USER_CODEX_CONFIG, "config.toml is not as the user had it");
+  assert.equal(JSON.parse(read(".claude.json")).mcpServers?.facta, undefined, "Claude Code still has the MCP server");
+  // On Windows the version folder that was running may stay; the link to it may not.
+  assert.equal(lstatSync(current, { throwIfNoEntry: false }), undefined, "current is still there");
 }
-process.stdout.write(modules === undefined ? "Nothing installed; no service to remove.\n" : "Removed the service.\n");
+
+if (existsSync(join(installedPackage(home), "bin", "facta.js"))) {
+  checkNothingPoints(await uninstall());
+  process.stdout.write("Uninstalled Facta.\n");
+} else {
+  process.stdout.write("Nothing installed; nothing to remove.\n");
+}
