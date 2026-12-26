@@ -128,7 +128,7 @@ copied.
 ## Uninstall
 
 ```
-npx @qvan-studio/facta uninstall
+npx --ignore-scripts @qvan-studio/facta uninstall
 ```
 
 It lists what it will remove, asks once, and removes the service, Facta's MCP server and hooks in
