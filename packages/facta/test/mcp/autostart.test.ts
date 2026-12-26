@@ -307,7 +307,7 @@ describe("ensureDaemon", () => {
     const { state, options } = fake(0);
     const error = await ensureDaemon({ ...options, connect: () => connectToDaemon(paths) }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(SetupRequiredError);
-    expect((error as Error).message).toContain("npx @qvan-studio/facta init");
+    expect((error as Error).message).toContain("npx --ignore-scripts @qvan-studio/facta init");
     expect(state.spawns).toBe(0);
   });
 

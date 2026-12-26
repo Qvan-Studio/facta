@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -126,6 +127,83 @@ describe("the environment of the install E2E's processes", () => {
     const { nodeOptionsRequire } = await load<Env>("env.mjs");
     expect(nodeOptionsRequire("C:\\Users\\Alex Kim\\netguard.cjs")).toBe('--require "C:/Users/Alex Kim/netguard.cjs"');
     expect(() => nodeOptionsRequire('/a"b')).toThrow(/quote/);
+  });
+});
+
+interface NpmLog {
+  withNpmLog<T>(program: string, env: NodeJS.ProcessEnv, work: () => Promise<T>, write: (text: string) => void): Promise<T>;
+}
+
+describe("npm's own log after a failed npm or npx call of the install E2E", () => {
+  const failure = new Error("exited 1");
+  const fail = (): Promise<never> => Promise.reject(failure);
+
+  async function said(program: string, env: NodeJS.ProcessEnv): Promise<string> {
+    const { withNpmLog } = await load<NpmLog>("npm-log.mjs");
+    let output = "";
+    await expect(withNpmLog(program, env, fail, (text) => void (output += text))).rejects.toBe(failure);
+    return output;
+  }
+
+  async function writeLogs(): Promise<NodeJS.ProcessEnv> {
+    const logs = join(scratch, "npm-cache", "_logs");
+    await mkdir(logs, { recursive: true });
+    const lines = Array.from({ length: 100 }, (_, i) => `line ${i + 1}`).join("\n");
+    await writeFile(join(logs, "b-debug-0.log"), "the older log\n");
+    await utimes(join(logs, "b-debug-0.log"), new Date(1000), new Date(1000));
+    await writeFile(join(logs, "a-debug-0.log"), `${lines}\n`);
+    return { npm_config_cache: join(scratch, "npm-cache") };
+  }
+
+  it.each(["npm", "npx", "/made-up/bin/npx.cmd"])("prints the last 40 lines of the newest one for %s", async (program) => {
+    const output = await said(program, await writeLogs());
+    expect(output).toContain("line 61\n");
+    expect(output).toContain("line 100\n");
+    expect(output).not.toContain("line 60\n");
+    expect(output).not.toContain("the older log");
+  });
+
+  it("prints nothing for another program", async () => {
+    expect(await said("git", await writeLogs())).toBe("");
+  });
+
+  it("keeps the call's own error when there is no log", async () => {
+    expect(await said("npx", { npm_config_cache: join(scratch, "none") })).toMatch(/no npm log/);
+    expect(await said("npx", {})).toMatch(/no npm log/);
+  });
+
+  it("returns what a call that succeeds returns", async () => {
+    const { withNpmLog } = await load<NpmLog>("npm-log.mjs");
+    const write = (): never => assert.fail("printed for a call that succeeded");
+    expect(await withNpmLog("npx", {}, () => Promise.resolve(7), write)).toBe(7);
+  });
+});
+
+interface Assertions {
+  checkNoGpuLibraries(home: string): void;
+}
+
+describe("the GPU libraries the install E2E looks for", () => {
+  const CACHE = "npm-cache/_npx/1a2b/node_modules/onnxruntime-node/bin/napi-v6/linux/x64";
+  const NESTED = ".facta/versions/0.1.0/node_modules/@qvan-studio/facta/node_modules/onnxruntime-node/bin/napi-v6/linux/x64";
+  const cpu = [`${CACHE}/libonnxruntime.so.1`, `${NESTED}/libonnxruntime.so.1`];
+
+  it("passes with the CPU library only", async () => {
+    const { checkNoGpuLibraries } = await load<Assertions>("assert-install.mjs");
+    await make(...cpu);
+    expect(() => checkNoGpuLibraries(scratch)).not.toThrow();
+  });
+
+  it.each([CACHE, NESTED])("fails on one in %s", async (dir) => {
+    const { checkNoGpuLibraries } = await load<Assertions>("assert-install.mjs");
+    await make(...cpu, `${dir}/libonnxruntime_providers_cuda.so`);
+    expect(() => checkNoGpuLibraries(scratch)).toThrow(/libonnxruntime_providers_cuda/);
+  });
+
+  it("fails when it finds no onnxruntime-node to look in", async () => {
+    const { checkNoGpuLibraries } = await load<Assertions>("assert-install.mjs");
+    await make("npm-cache/_npx/1a2b/package.json", cpu[1] as string);
+    expect(() => checkNoGpuLibraries(scratch)).toThrow(/no onnxruntime-node/);
   });
 });
 

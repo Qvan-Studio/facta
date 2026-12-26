@@ -1,5 +1,6 @@
 import { availableParallelism } from "node:os";
 import type { Embedder } from "../../core/ports/embedder.ts";
+import { npxCommand } from "../../home/npx-command.ts";
 import { BGE_BASE_Q8, fingerprintOf, modelDir, type ModelManifest } from "./manifest.ts";
 import { checkModelFiles } from "./model-files.ts";
 import type { FeatureExtractor, LoadPipeline } from "./pipeline-types.ts";
@@ -31,7 +32,7 @@ export class ModelMissingError extends Error {
   readonly modelDir: string;
   constructor(dir: string) {
     super(
-      `The embedding model is not installed or is incomplete in ${dir}. Run \`npx @qvan-studio/facta init\` to download it (${MODEL_DOWNLOAD_SIZE}).`,
+      `The embedding model is not installed or is incomplete in ${dir}. Run \`${npxCommand("init")}\` to download it (${MODEL_DOWNLOAD_SIZE}).`,
     );
     this.name = "ModelMissingError";
     this.modelDir = dir;

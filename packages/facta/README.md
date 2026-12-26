@@ -9,12 +9,16 @@ in [docs/design.md](../../docs/design.md).
 The package is not published yet, so the commands below do not work from the npm registry today.
 
 ```
-npx @qvan-studio/facta init
+npx --ignore-scripts @qvan-studio/facta init
 ```
 
 It needs Node 24.12.0 or newer, and runs on macOS on Apple silicon, Linux x64 and arm64, and
 Windows x64. It lists what it will change and asks once. `--yes` skips the question, and is
 required when there is no terminal.
+
+`--ignore-scripts` keeps install scripts from running. The one in `onnxruntime-node`, the package
+that runs the embedding model, downloads about 260 MB of GPU libraries on Linux x64. Facta never
+uses them, and no install script does anything Facta needs.
 
 `init` also installs a service that runs the daemon when you log in, and starts it: a LaunchAgent
 on macOS, a `systemd --user` unit on Linux, a logon Scheduled Task on Windows. It needs no
@@ -57,7 +61,7 @@ copy. Running `init` again changes only what is out of date. There is no uninsta
 To see what is set up and whether the daemon runs:
 
 ```
-npx @qvan-studio/facta status
+npx --ignore-scripts @qvan-studio/facta status
 ```
 
 The installed copy answers the same, offline, and `init` ends by printing its full path. It also
@@ -70,6 +74,12 @@ works for a home set with `FACTA_HOME`, without setting the variable:
 On Windows it is `<home>\current\bin\facta.cmd`. The command is not on your `PATH`.
 
 `--json` prints the same as one JSON object. `status` never starts the daemon.
+
+### If npx ends without a message
+
+Run the command again with `--ignore-scripts` before the package name. Without it, a failed
+download by an install script (a proxy, a firewall, a short outage) can stop npm 11 with exit code
+1 and no output. npm's own log, under `~/.npm/_logs`, says what failed.
 
 ### Facta's own Node
 
@@ -99,7 +109,7 @@ expanded.
 ## Upgrade
 
 ```
-npx @qvan-studio/facta@latest upgrade
+npx --ignore-scripts @qvan-studio/facta@latest upgrade
 ```
 
 It installs the new version beside the old one, switches `current`, sets up the agents and the
@@ -117,7 +127,7 @@ copied.
 ## `facta relay`
 
 ```
-npx @qvan-studio/facta relay
+npx --ignore-scripts @qvan-studio/facta relay
 ```
 
 Starts a self-hosted relay on `127.0.0.1:8710`, with its data in `$FACTA_HOME/relay`. It takes the

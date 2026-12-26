@@ -88,8 +88,20 @@ function checkHookBundle(home) {
   assert.match(text(join(dist, "hook-bundle.LICENSE")), /MIT License/, "zod's license is not beside the bundle");
 }
 
+/** Neither npx's cache nor an installed version may hold the GPU libraries of onnxruntime-node (#118). */
+export function checkNoGpuLibraries(home) {
+  for (const root of [join(home, "npm-cache", "_npx"), join(home, ".facta", "versions")]) {
+    const paths = readdirSync(root, { recursive: true }).map((path) => path.replaceAll("\\", "/"));
+    const binaries = paths.filter((path) => /(^|\/)node_modules\/onnxruntime-node\/bin\//.test(path));
+    assert.ok(binaries.length > 0, `found no onnxruntime-node binaries in ${root}: nothing was checked`);
+    const gpu = binaries.filter((path) => /\/libonnxruntime_providers_[^/]*$/.test(path));
+    assert.deepEqual(gpu, [], `GPU libraries in ${root}: ${gpu.join(", ")}`);
+  }
+}
+
 export async function checkInstall(home) {
   const install = checkLayout(home);
+  checkNoGpuLibraries(home);
   checkHookBundle(home);
   checkClaudeCode(home, install);
   await checkCodex(home, install);

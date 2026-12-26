@@ -7,6 +7,7 @@ import { checkInstall, checkWorkspaceDepsFromTarballs, snapshot, USER_CODEX_CONF
 import { daemonPid, shutdownDaemon } from "./daemon-control.mjs";
 import { childEnv, findOnPath, nodeOptionsRequire } from "./env.mjs";
 import { checkViewer } from "./check-viewer.mjs";
+import { withNpmLog } from "./npm-log.mjs";
 import { assertFreshUserHome, assertServiceAllowed, assertUsableHome, findTarballs } from "./preflight.mjs";
 import { printedCommands, runPrinted } from "./printed-command.mjs";
 import { run } from "./run.mjs";
@@ -44,10 +45,12 @@ async function step(label, work) {
   return result;
 }
 
-async function succeed(program, args, options) {
-  const result = await run(program, args, options);
-  assert.equal(result.code, 0, `${program} ${args.join(" ")} exited ${result.code}`);
-  return result;
+function succeed(program, args, options) {
+  return withNpmLog(program, options.env, async () => {
+    const result = await run(program, args, options);
+    assert.equal(result.code, 0, `${program} ${args.join(" ")} exited ${result.code}`);
+    return result;
+  });
 }
 
 function program(name, env) {
@@ -81,7 +84,7 @@ async function prepare(home, env) {
 
 function init(home, env, tarballs, { service = false } = {}) {
   const packages = tarballs.map((tarball) => `--package=${tarball}`);
-  const args = ["--yes", ...packages, "facta", "init", "--yes", ...(service ? [] : ["--no-service"])];
+  const args = ["--yes", "--ignore-scripts", ...packages, "facta", "init", "--yes", ...(service ? [] : ["--no-service"])];
   return succeed(program("npx", env), args, { cwd: home, env, timeoutMs: INIT_TIMEOUT_MS });
 }
 

@@ -1,3 +1,4 @@
+import { npxCommand } from "../home/npx-command.ts";
 import { localTime } from "./printable.ts";
 import type { StatusReport } from "./status-schema.ts";
 import { syncRows, type TimeText } from "./status-sync-text.ts";
@@ -31,7 +32,7 @@ function installText({ install }: StatusReport): string {
 function nodeText({ install }: StatusReport): string {
   if (install.nodePath === null) return "n/a";
   if (install.nodePathExists === true) return install.nodePath;
-  return `${install.nodePath} (node path missing: run npx @qvan-studio/facta init again)`;
+  return `${install.nodePath} (node path missing: run ${npxCommand("init")} again)`;
 }
 
 function memoriesText({ memories }: StatusReport): string {
@@ -64,7 +65,7 @@ export function renderStatus(report: StatusReport, time: TimeText = localTime): 
   const { agents, daemon } = report;
   const backlog = daemon.embedBacklog === null ? "n/a" : `${daemon.embedBacklog} to embed`;
   return [
-    ...(report.setUp ? [] : ["not set up: run npx @qvan-studio/facta init"]),
+    ...(report.setUp ? [] : [`not set up: run ${npxCommand("init")}`]),
     row("facta", report.cliVersion),
     row("home", report.home),
     row("daemon", daemonText(report)),

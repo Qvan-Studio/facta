@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { npxCommand } from "../../home/npx-command.ts";
 import {
   BGE_BASE_Q8,
   fingerprintOf,
@@ -18,7 +19,7 @@ const DEFAULT_LOCK_TIMEOUT_MS = 10 * 60 * 1000;
 const LOCK_FILE = ".download.lock";
 const VERIFIED_FILE = "verified.json";
 const RETRY_HINT =
-  "Check your network connection and run `npx @qvan-studio/facta init` again. To use a mirror, set FACTA_MODEL_BASE_URL.";
+  `Check your network connection and run \`${npxCommand("init")}\` again. To use a mirror, set FACTA_MODEL_BASE_URL.`;
 
 export interface EnsureModelOptions {
   readonly manifest?: ModelManifest;
@@ -339,7 +340,7 @@ async function withDownloadLock<T>(modelsDir: string, o: Resolved, work: () => P
     }
     if (Date.now() >= deadline) {
       throw new Error(
-        `Another Facta process is still downloading the model (lock ${path}). Wait for it, or delete the lock if no download is running, then run \`npx @qvan-studio/facta init\` again.`,
+        `Another Facta process is still downloading the model (lock ${path}). Wait for it, or delete the lock if no download is running, then run \`${npxCommand("init")}\` again.`,
       );
     }
     await delay(o.lockPollMs, undefined, o.signal ? { signal: o.signal } : {});
