@@ -1,9 +1,10 @@
 import { lstat, readdir, readlink, rm, rmdir } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { dataNames, RELAY_DIR, type DataNames } from "../../home/data-files.ts";
 import { StepFailure, type InitContext, type InitStep, type StepPlan } from "../init-steps/contract.ts";
 import { installLayout } from "../install/layout.ts";
 import { answers, lingeringPid } from "./daemon-check.ts";
+import { realPathOf } from "./real-path.ts";
 
 /*
  * `--purge`: the memories, keys, settings, logs and model. Known names only, never the home as a
@@ -53,10 +54,34 @@ async function stays(home: string): Promise<string[]> {
   return [...relay, ...rest];
 }
 
-async function plan({ paths }: InitContext): Promise<StepPlan> {
+/** Whether `dir` is `inner` or a folder above it. */
+async function holds(dir: string, inner: string): Promise<boolean> {
+  const way = relative(await realPathOf(dir), await realPathOf(inner));
+  return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+
+/**
+ * Names such as `logs/` and `models/` are anyone's: `FACTA_HOME=~` must not cost the user theirs.
+ * The database or the device key say that the folder is Facta's.
+ */
+async function assertFactaHome({ paths, userHome }: InitContext): Promise<void> {
+  const { home, db, deviceKeys } = paths;
+  const manual = "Check FACTA_HOME, which names that folder. If Facta's files really are there, delete them by hand.";
+  if (await holds(home, userHome)) {
+    throw new StepFailure(`${home} is your home folder or holds it, so nothing in it is deleted.`, manual);
+  }
+  if ((await lookAt(db)) === null && (await lookAt(deviceKeys)) === null) {
+    const missing = `it holds no ${basename(db)} and no keys/${basename(deviceKeys)}`;
+    throw new StepFailure(`${home} does not look like a Facta home (${missing}), so nothing in it is deleted.`, manual);
+  }
+}
+
+async function plan(ctx: InitContext): Promise<StepPlan> {
+  const { paths } = ctx;
   if ((await present(dataNames(paths), paths.home)).length === 0) {
     return { state: "present", detail: "nothing to delete", notes: await stays(paths.home) };
   }
+  await assertFactaHome(ctx);
   return { state: "change", detail: `delete the memories, keys, settings, logs and model in ${paths.home}` };
 }
 
@@ -95,21 +120,36 @@ async function assertUnused(ctx: InitContext): Promise<void> {
   }
 }
 
-async function apply(ctx: InitContext): Promise<void> {
-  await assertUnused(ctx);
-  const names = dataNames(ctx.paths);
+/** Removes what it can, and returns what it could not. */
+async function removeEach(entries: readonly Entry[], print: InitContext["print"]): Promise<string[]> {
   const failed: string[] = [];
-  for (const entry of await present(names, ctx.paths.home)) {
-    await remove(entry, ctx.print).catch((error: unknown) => {
+  for (const entry of entries) {
+    await remove(entry, print).catch((error: unknown) => {
       failed.push(`${entry.path} (${errorCode(error)})`);
     });
   }
+  return failed;
+}
+
+async function apply(ctx: InitContext): Promise<void> {
+  await assertUnused(ctx);
+  const { paths, print } = ctx;
+  const names = dataNames(paths);
+  const found = await present(names, paths.home);
+  await assertFactaHome(ctx);
+  // What makes this a Facta home goes last, and only after the rest: a purge cut short can run again.
+  const last = [paths.db, paths.keysDir];
+  const failed = await removeEach(found.filter((entry) => !last.includes(entry.path)), print);
+  for (const path of last) {
+    const entry = found.find((candidate) => candidate.path === path);
+    if (failed.length === 0 && entry !== undefined) failed.push(...(await removeEach([entry], print)));
+  }
   for (const dir of names.sharedDirs) await removeIfEmpty(dir);
   if (failed.length > 0) {
-    throw new StepFailure(`Could not delete ${failed.join(", ")}.`, "Delete them by hand.");
+    throw new StepFailure(`Could not delete ${failed.join(", ")}.`, "Delete them by hand, or run facta uninstall --purge again.");
   }
-  await removeIfEmpty(ctx.paths.home);
-  for (const note of await stays(ctx.paths.home)) ctx.print(note);
+  await removeIfEmpty(paths.home);
+  for (const note of await stays(paths.home)) ctx.print(note);
 }
 
 export const data: InitStep = { name: "data", plan, apply };

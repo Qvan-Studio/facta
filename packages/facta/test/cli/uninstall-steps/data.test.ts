@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
-import { lstat, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { InitContext } from "../../../src/cli/init-steps/index.ts";
+import { factaPaths } from "../../../src/home/paths.ts";
 import { describe, expect, it } from "vitest";
 import { useWorlds, type FakeWorld } from "../init-steps/context.ts";
 import { setUp, uninstall } from "./world.ts";
@@ -82,5 +84,92 @@ describe("--purge", () => {
     expect(run.code).toBe(1);
     expect(run.out).toContain("facta.db");
     expect(existsSync(paths.token)).toBe(false);
+  });
+});
+
+/** `FACTA_HOME` set to something that is not Facta's alone. */
+const at = ({ ctx }: FakeWorld, home: string): InitContext => ({ ...ctx, paths: factaPaths({ FACTA_HOME: home }) });
+
+/** What a person may keep under these names, and what would make the folder pass for a Facta home. */
+async function keep(dir: string, files: readonly string[]): Promise<void> {
+  for (const file of files) {
+    await mkdir(join(dir, file, ".."), { recursive: true });
+    await writeFile(join(dir, file), "keep me");
+  }
+}
+
+const THEIRS = ["logs/app.log", "models/theirs.bin", "config.json", "token"];
+
+async function expectKept(dir: string, files: readonly string[]): Promise<void> {
+  for (const file of files) expect(await readFile(join(dir, file), "utf8"), file).toBe("keep me");
+}
+
+describe("--purge, with a FACTA_HOME that is not Facta's", () => {
+  it("deletes nothing in a folder without a database or a device key, and says why", async () => {
+    const world = await makeWorld();
+    const dir = join(world.root, "project");
+    await keep(dir, THEIRS);
+    const run = await uninstall(at(world, dir), world, true);
+    expect(run.code).toBe(1);
+    expect(run.out).toMatch(/✗ data .*facta\.db/);
+    await expectKept(dir, THEIRS);
+  });
+
+  it.each(["facta.db", "keys/device.json"])("takes a folder that holds %s for a Facta home", async (marker) => {
+    const world = await makeWorld();
+    const dir = join(world.root, "project");
+    await keep(dir, [...THEIRS, marker]);
+    expect((await uninstall(at(world, dir), world, true)).code).toBe(0);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  const MARKED = [...THEIRS, "facta.db", "keys/device.json"];
+
+  it.each([
+    ["the user's home folder", (world: FakeWorld) => world.userHome],
+    ["a folder above it", (world: FakeWorld) => world.root],
+  ])("deletes nothing when it is %s", async (_name, dirOf) => {
+    const world = await makeWorld();
+    const dir = dirOf(world);
+    await keep(dir, MARKED);
+    const run = await uninstall(at(world, dir), world, true);
+    expect(run.code).toBe(1);
+    expect(run.out).toMatch(/✗ data .*your home folder/);
+    await expectKept(dir, MARKED);
+  });
+
+  it.skipIf(process.platform === "win32")("sees the user's home folder through a link", async () => {
+    const world = await makeWorld();
+    const link = join(world.root, "also-home");
+    await symlink(world.userHome, link);
+    await keep(world.userHome, MARKED);
+    const run = await uninstall(at(world, link), world, true);
+    expect(run.code).toBe(1);
+    await expectKept(world.userHome, MARKED);
+  });
+
+  it("finds nothing to delete where no listed name is, the user's home included", async () => {
+    const world = await makeWorld();
+    const run = await uninstall(at(world, world.userHome), world, true);
+    expect(run.code).toBe(0);
+    expect(run.out).toContain("nothing to delete");
+  });
+});
+
+describe("a purge that is cut short", () => {
+  it("keeps the database and the device key, so that it can be run again", async () => {
+    const world = await ready();
+    const { paths } = world.ctx;
+    await writeFile(paths.db, "made up");
+    await mkdir(join(paths.daemonInfo, "a-folder-where-a-file-belongs"), { recursive: true });
+    const run = await uninstall(world.ctx, world, true);
+    expect(run.code).toBe(1);
+    expect(existsSync(paths.db)).toBe(true);
+    expect(existsSync(paths.deviceKeys)).toBe(true);
+    expect(existsSync(paths.token)).toBe(false);
+    await rm(paths.daemonInfo, { recursive: true });
+    expect((await uninstall(world.ctx, world, true)).code).toBe(0);
+    expect(existsSync(paths.db)).toBe(false);
+    expect(existsSync(paths.keysDir)).toBe(false);
   });
 });
