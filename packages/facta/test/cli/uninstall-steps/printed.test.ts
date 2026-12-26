@@ -185,7 +185,8 @@ describe("the claude command to run by hand", () => {
     const state = join(dir, ".claude.json");
     await writeFile(state, await readFile(join(world.userHome, ".claude.json"), "utf8"));
     const run = await uninstall(without(world, { CLAUDE_CONFIG_DIR: dir }), world);
-    expect(run.out).toContain(`CLAUDE_CONFIG_DIR=${dir} claude mcp remove facta --scope user`);
+    const set = process.platform === "win32" ? `$env:CLAUDE_CONFIG_DIR='${dir}';` : `CLAUDE_CONFIG_DIR=${dir}`;
+    expect(run.out).toContain(`${set} claude mcp remove facta --scope user`);
   });
 
   it("is plain without one", async () => {

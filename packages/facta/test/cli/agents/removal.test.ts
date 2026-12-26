@@ -120,7 +120,7 @@ describe("removing the Codex table", () => {
   });
 
   it("removes the subtables and keeps what comes after", async () => {
-    const before = `[mcp_servers.facta]\ncommand = "n"\nargs = ["${layout.entry}"]\n\n[mcp_servers.facta.env]\nA = "1"\n\n# about b\n[b]\nc = 1\n`;
+    const before = `[mcp_servers.facta]\ncommand = "n"\nargs = [${JSON.stringify(layout.entry)}]\n\n[mcp_servers.facta.env]\nA = "1"\n\n# about b\n[b]\nc = 1\n`;
     await writeFile(config, before);
     await removeCodex(config, owns);
     // The blank line before each removed header stays, as `init`'s rewrite leaves it too.
@@ -136,7 +136,7 @@ describe("removing the Codex table", () => {
   });
 
   it("leaves the table of another home", async () => {
-    const before = `[mcp_servers.facta]\ncommand = "n"\nargs = ["${other.entry}", "mcp"]\n`;
+    const before = `[mcp_servers.facta]\ncommand = "n"\nargs = [${JSON.stringify(other.entry)}, "mcp"]\n`;
     await writeFile(config, before);
     expect(await planCodexRemoval(config, owns)).toEqual({ state: "foreign", script: other.entry });
     await removeCodex(config, owns);
@@ -149,7 +149,7 @@ describe("removing the Codex table", () => {
   });
 
   it("asks the user when a header cannot express the removal", async () => {
-    const before = `mcp_servers = { facta = { command = "n", args = ["${layout.entry}"] } }\n`;
+    const before = `mcp_servers = { facta = { command = "n", args = [${JSON.stringify(layout.entry)}] } }\n`;
     await writeFile(config, before);
     expect(await planCodexRemoval(config, owns)).toMatchObject({ state: "manual" });
     await expect(removeCodex(config, owns)).rejects.toThrow(AgentFileError);
