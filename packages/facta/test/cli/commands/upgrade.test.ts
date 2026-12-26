@@ -190,7 +190,7 @@ describe("facta upgrade", () => {
   it("asks for init first", async () => {
     const run = await upgrade(await makeWorld());
     expect(run.code).toBe(1);
-    expect(run.err).toContain("run npx @qvan-studio/facta init");
+    expect(run.err).toContain("run npx --ignore-scripts @qvan-studio/facta init");
   });
 
   it("exits 2 on an unknown flag", async () => {
@@ -212,7 +212,7 @@ describe("facta upgrade run from the installed copy", () => {
     expect(run.code).toBe(7);
     expect(run.npm).toEqual([
       "npm view @qvan-studio/facta version",
-      "inherit npx --yes @qvan-studio/facta@latest upgrade",
+      "inherit npx --yes --ignore-scripts @qvan-studio/facta@latest upgrade",
     ]);
   });
 
@@ -239,7 +239,7 @@ describe("facta upgrade run from the installed copy", () => {
 
   it("passes its flags on to the latest package", async () => {
     const run = await upgrade(await installed(), { args: ["--system-node", "--force"] });
-    expect(run.npm.at(-1)).toBe("inherit npx --yes @qvan-studio/facta@latest upgrade --force --system-node");
+    expect(run.npm.at(-1)).toBe("inherit npx --yes --ignore-scripts @qvan-studio/facta@latest upgrade --force --system-node");
   });
 
   it("says when the registry has nothing newer", async () => {

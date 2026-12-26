@@ -16,7 +16,7 @@ is the one with two real machines ([success criteria](design.md#success-criteria
   command: never use the account that holds your own Facta. Install Node, `jq` and one supported
   agent (Claude Code or Codex) there. Use made-up memories only.
 - The relay of the same release, on A or a third host, not on B: B's clock is changed below. In its
-  own directory: `npx @qvan-studio/facta@<rc-version> relay --data-dir ./relay-check`, or the
+  own directory: `npx --ignore-scripts @qvan-studio/facta@<rc-version> relay --data-dir ./relay-check`, or the
   [Docker image](../packages/relay/README.md#docker) built from the release commit.
 - A URL for the relay. The client accepts `https://`, or `http://` on a loopback address only. So
   put the relay [behind TLS](../packages/relay/README.md#put-it-behind-tls), or forward its port on
@@ -27,9 +27,9 @@ Below, `facta` is `~/.facta/current/bin/facta` (Windows: `%USERPROFILE%\.facta\c
 
 ### Steps
 
-1. A, in a terminal: `npx @qvan-studio/facta@<rc-version> init --relay <url>`. Answer that this is
+1. A, in a terminal: `npx --ignore-scripts @qvan-studio/facta@<rc-version> init --relay <url>`. Answer that this is
    the first device, and note the recovery phrase until the check is over.
-2. B, in a terminal: `npx @qvan-studio/facta@<rc-version> init`. Answer `n` to "first device".
+2. B, in a terminal: `npx --ignore-scripts @qvan-studio/facta@<rc-version> init`. Answer `n` to "first device".
 3. A: `facta pair`. B: `facta join <code> --relay <url>`, with the code that A shows. Do not paste the
    `npx` line that A prints: it names no version, so it runs the latest published release instead of
    the candidate. Compare the six digits on both screens, then answer yes on both. **Check.**

@@ -1,3 +1,4 @@
+import { npxCommand } from "../../home/npx-command.ts";
 import { compareVersions } from "../install/compare-versions.ts";
 import { readCurrent } from "../install/current-link.ts";
 import { installLayout } from "../install/layout.ts";
@@ -40,7 +41,7 @@ async function check(ctx: InitContext): Promise<StepPlan> {
   const current = await readCurrent(installLayout(ctx.paths.home));
   if (current !== null && compareVersions(current, ctx.version) > 0) {
     throw new Error(
-      `Facta ${current} is installed, which is newer than this package (${ctx.version}). Run npx @qvan-studio/facta@latest init.`,
+      `Facta ${current} is installed, which is newer than this package (${ctx.version}). Run ${npxCommand("init", "latest")}.`,
     );
   }
   return { state: "present", detail: `Node ${ctx.nodeVersion} on ${ctx.platform}/${ctx.arch}` };

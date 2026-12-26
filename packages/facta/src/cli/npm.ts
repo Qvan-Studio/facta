@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { PACKAGE_NAME } from "../home/npx-command.ts";
 import { findExecutable } from "./agents/find-executable.ts";
 import { spawnPlan, type Exec } from "./exec.ts";
 import { isVersion } from "./install/compare-versions.ts";
@@ -8,7 +9,6 @@ import { isVersion } from "./install/compare-versions.ts";
  * home, never from the user's project: a project can hold its own npm.cmd, node.exe or .npmrc.
  */
 
-export const PACKAGE_NAME = "@qvan-studio/facta";
 const VIEW_TIMEOUT_MS = 60_000;
 
 export interface NpmEnvironment {

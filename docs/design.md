@@ -111,9 +111,12 @@ never holds keys.
   - In v1, transcript extraction reads Claude Code transcripts only, using an allowlist of
     interactive entrypoints. Other tools save memories through the MCP tools until each has a
     proven interactive-session signal.
-- Install command: `npx @qvan-studio/facta <command>`. The package's binary is named `facta`, so
-  after `npm i -g @qvan-studio/facta` the command is `facta`. The unscoped npm name `facta`
-  belongs to an unrelated package and must never appear in docs as `npx facta`.
+- Install command: `npx --ignore-scripts @qvan-studio/facta <command>`. The package's binary is
+  named `facta`, so after `npm i -g @qvan-studio/facta` the command is `facta`. The unscoped npm
+  name `facta` belongs to an unrelated package and must never appear in docs as `npx facta`.
+  - `--ignore-scripts` because `onnxruntime-node`'s install script downloads GPU libraries from
+    NuGet on Linux x64, and when that download fails npx ends without showing why. Facta needs no
+    install script.
 
 ## Principles
 
@@ -1364,7 +1367,7 @@ phrase is not kept.
 
 ### Approach A: local core first, sync built in (chosen)
 
-`npx @qvan-studio/facta` with SQLite hybrid recall, a local ONNX embedder, and op-log sync to a
+`npx --ignore-scripts @qvan-studio/facta` with SQLite hybrid recall, a local ONNX embedder, and op-log sync to a
 self-hostable relay with end-to-end encryption from the first sync release. Graph, time validity,
 reranker and the full eval suite layer on afterwards. Built as ports and
 adapters, in the [build order](#build-order) below. The order puts the hard problem first: keeping
@@ -1402,9 +1405,9 @@ None at the moment.
   driver seam, if `node:sqlite` loses extension loading or FTS5 on a supported platform (for
   example a Linux distribution's Node built with a shared SQLite). It passed the same runs.
 - **Shipped runtime.** A Node package run by `npx`. The Bun-compiled binary failed on Windows, and
-  on macOS it needs a separately installed SQLite. Same evidence. The install is about 490 MB, and
-  about 760 MB on Linux x64 with npm 11. Where Node can be copied, `init` puts a copy beside each
-  installed version (about 120 MB on macOS arm64).
+  on macOS it needs a separately installed SQLite. Same evidence. The install is about 500 MB, and
+  about 260 MB more on Linux x64 without `--ignore-scripts`. Where Node can be copied, `init` puts
+  a copy beside each installed version (about 120 MB on macOS arm64).
 - **Node security updates.** Facta's own Node changes only with Facta's version, so a Node security
   fix reaches an installed Facta with its next release. A version that uses the user's Node gets
   the fix when the user updates it in place.
@@ -1437,7 +1440,7 @@ None at the moment.
 
 ## Success criteria
 
-- After `npx @qvan-studio/facta init`, with the network off, Claude Code (hooks and MCP tools)
+- After `npx --ignore-scripts @qvan-studio/facta init`, with the network off, Claude Code (hooks and MCP tools)
   and Codex (MCP tools) on the same machine share memory through one daemon. A memory saved in
   one is recalled in the other.
 - **Convergence property test.** Three replicas with random interleavings of every first-release
@@ -1456,7 +1459,7 @@ None at the moment.
 - **Local recall at 10,000 memories.** Hybrid search plus ranking with the query vector given:
   p95 under 50 ms. Query embedding: p95 under 150 ms. Both measured on a GitHub-hosted
   ubuntu-latest runner by a CI bench job.
-- The exact documented command, `npx @qvan-studio/facta init`, installs and runs on macOS
+- The exact documented command, `npx --ignore-scripts @qvan-studio/facta init`, installs and runs on macOS
   (Apple silicon), Linux and Windows in CI.
 
 ## Failure modes
@@ -1532,7 +1535,7 @@ Each step lands as its own pull request.
    recalibration and the eval run.
 6. **Daemon, MCP shim, hooks and viewer.** `facta daemon` and `facta mcp`, hooks and the viewer
    pointed at localhost, service lifecycle on three operating systems, and
-   `npx @qvan-studio/facta init`.
+   `npx --ignore-scripts @qvan-studio/facta init`.
 7. **Relay and sync.** The self-hosted relay (signed requests, quotas, delete-driven retention,
    snapshots), HTTP transport, auto and manual modes, end-to-end encryption and signatures,
    pairing with the short authentication string, all epoch keys, and device reset.

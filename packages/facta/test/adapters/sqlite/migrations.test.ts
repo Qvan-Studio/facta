@@ -208,7 +208,7 @@ describe("migrations", () => {
     const error = failure as SchemaTooNewError;
     expect(error.fileVersion).toBe(MIGRATIONS.length + 1);
     expect(error.knownVersion).toBe(MIGRATIONS.length);
-    expect(error.message).toContain("npx @qvan-studio/facta upgrade");
+    expect(error.message).toContain("npx --ignore-scripts @qvan-studio/facta upgrade");
     expect(schemaDump(db)).toEqual(dump);
   });
 

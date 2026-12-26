@@ -63,7 +63,7 @@ describe("facta status", () => {
   it("works before init, creates nothing and says how to set up", async () => {
     const world = await makeWorld();
     const before = await snapshot(world.root);
-    expect(await text(world)).toContain("not set up: run npx @qvan-studio/facta init");
+    expect(await text(world)).toContain("not set up: run npx --ignore-scripts @qvan-studio/facta init");
     expect(await report(world)).toMatchObject({
       cliVersion: FACTA_VERSION,
       setUp: false,
@@ -123,7 +123,7 @@ describe("facta status", () => {
     const gone = { ...world, ctx: { ...world.ctx, nodePath: join(world.root, "gone", "node") } };
     await initialised(gone);
     expect((await report(gone)).install.nodePathExists).toBe(false);
-    expect(await text(gone)).toContain("node path missing: run npx @qvan-studio/facta init again");
+    expect(await text(gone)).toContain("node path missing: run npx --ignore-scripts @qvan-studio/facta init again");
   });
 
   it("shows the service's kind, state and definition", async () => {

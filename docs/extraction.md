@@ -11,7 +11,7 @@ registry today.
 
 ## Turn it on
 
-Edit `~/.facta/config.json` (or `$FACTA_HOME/config.json`), then run `npx @qvan-studio/facta init`
+Edit `~/.facta/config.json` (or `$FACTA_HOME/config.json`), then run `npx --ignore-scripts @qvan-studio/facta init`
 again. `init` adds the `Stop` hook to Claude Code, which it registers only while extraction is on.
 The daemon reads the file when it starts, so restart it too: end the `facta daemon` process, and
 the MCP server starts a new one when it next needs it.

@@ -96,6 +96,6 @@ describe("createSqliteStore", () => {
     raw.exec("INSERT INTO schema_migrations (version, name, applied_at) VALUES (99, 'future', 0)");
     raw.close();
 
-    await expect(createSqliteStore({ path })).rejects.toThrow(/npx @qvan-studio\/facta upgrade/);
+    await expect(createSqliteStore({ path })).rejects.toThrow(/npx --ignore-scripts @qvan-studio\/facta upgrade/);
   });
 });

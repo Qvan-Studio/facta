@@ -124,6 +124,18 @@ describe("installVersion", () => {
     expect(existsSync(join(versionDir, ORT, "index.js"))).toBe(true);
   });
 
+  it("leaves out the GPU libraries that onnxruntime-node's install script downloads", async () => {
+    const napi = `${ORT}/bin/napi-v6/linux/x64`;
+    const names = ["onnxruntime_binding.node", "libonnxruntime.so.1", "libonnxruntime_providers_cuda.so", "libonnxruntime_providers_shared.so"];
+    const { options, versionDir } = await fixture({
+      ...factaPkg({ dependencies: { "onnxruntime-node": "1" } }),
+      ...pkg(ORT),
+      ...Object.fromEntries(names.map((name) => [`${napi}/${name}`, name])),
+    });
+    await installVersion(options, { platform: "linux", arch: "x64" });
+    expect((await readdir(join(versionDir, napi))).sort()).toEqual(["libonnxruntime.so.1", "onnxruntime_binding.node"]);
+  });
+
   it("asks for a clone where the file system can make one", async () => {
     const { options } = await fixture();
     const modes: unknown[] = [];

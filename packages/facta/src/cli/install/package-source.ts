@@ -1,6 +1,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { z } from "zod";
+import { npxCommand, PACKAGE_NAME } from "../../home/npx-command.ts";
 import { isVersion } from "./compare-versions.ts";
 
 /*
@@ -27,9 +28,8 @@ export class InstallSourceError extends Error {
   }
 }
 
-const PACKAGE_NAME = "@qvan-studio/facta";
-const NOT_PUBLISHED = `facta init must run from the published package: npx ${PACKAGE_NAME} init`;
-const LINKED = `Facta was installed by a package manager that links packages. Run npx ${PACKAGE_NAME} init.`;
+const NOT_PUBLISHED = `facta init must run from the published package: ${npxCommand("init")}`;
+const LINKED = `Facta was installed by a package manager that links packages. Run ${npxCommand("init")}.`;
 
 /** transformers.js depends on it for browsers; its Node build never loads it, and it is 140 MB. */
 const NEVER_LOADED: ReadonlySet<string> = new Set(["onnxruntime-web"]);
@@ -62,7 +62,7 @@ async function readManifest(dir: string): Promise<Manifest | null> {
   try {
     return ManifestSchema.parse(JSON.parse(text));
   } catch {
-    throw new InstallSourceError(`Cannot read ${join(dir, "package.json")}. Run npx ${PACKAGE_NAME} init again.`);
+    throw new InstallSourceError(`Cannot read ${join(dir, "package.json")}. Run ${npxCommand("init")} again.`);
   }
 }
 
@@ -129,7 +129,7 @@ async function walkClosure(root: Found, baseDir: string): Promise<{ all: string[
         if (!required) continue;
         const owner = current.manifest.name ?? current.dir;
         throw new InstallSourceError(
-          `The dependency "${name}" of "${owner}" is missing. Run npx ${PACKAGE_NAME} init again.`,
+          `The dependency "${name}" of "${owner}" is missing. Run ${npxCommand("init")} again.`,
         );
       }
       if (current === root) direct.push(found.dir);

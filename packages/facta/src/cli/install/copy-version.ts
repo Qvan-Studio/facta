@@ -60,6 +60,11 @@ export async function isComplete(dir: string): Promise<boolean> {
 /** onnxruntime-node ships every platform's binary (about 200 MB) as `bin/napi-v6/<platform>/<arch>`. */
 const ORT_BINARY = /\/node_modules\/onnxruntime-node\/bin\/napi-v\d+\/([^/]+)(?:\/([^/]+))?$/;
 
+/** onnxruntime-node's install script downloads these on Linux x64 (#118). Facta runs on the CPU. */
+const ORT_GPU_LIBRARY = /\/node_modules\/onnxruntime-node\/bin\/napi-v\d+\/.*\/libonnxruntime_providers_[^/]*$/;
+
+const isGpuLibrary = (path: string): boolean => ORT_GPU_LIBRARY.test(path.replaceAll("\\", "/"));
+
 function isOtherPlatform(path: string, { platform, arch }: Pick<InstallDeps, "platform" | "arch">): boolean {
   const match = ORT_BINARY.exec(path.replaceAll("\\", "/"));
   return match !== null && (match[1] !== platform || (match[2] !== undefined && match[2] !== arch));
@@ -78,12 +83,12 @@ function isUnneededPackage(path: string, needed: ReadonlySet<string>): boolean {
 }
 
 /**
- * Skips `node_modules/.bin`, packages Facta does not need, other platforms' binaries, and any link
+ * Skips `node_modules/.bin`, packages Facta does not need, other platforms' binaries, GPU libraries, and any link
  * that would not resolve inside the copied package.
  */
 function packageFilter(root: string, needed: ReadonlySet<string>, deps: InstallDeps): (from: string) => Promise<boolean> {
   return async (from) => {
-    if (isOtherPlatform(from, deps) || isUnneededPackage(from, needed)) return false;
+    if (isOtherPlatform(from, deps) || isGpuLibrary(from) || isUnneededPackage(from, needed)) return false;
     if (basename(from) === ".bin" && basename(dirname(from)) === "node_modules") return false;
     if (!(await lstat(from)).isSymbolicLink()) return true;
     const target = await readlink(from);
