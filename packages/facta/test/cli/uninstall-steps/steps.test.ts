@@ -116,6 +116,17 @@ describe("a step that fails", () => {
   });
 });
 
+describe("what to do by hand", () => {
+  it("still names the MCP command when settings.json cannot be read and claude is not on PATH", async () => {
+    const world = await ready();
+    await writeFile(settingsOf(world), "{ not json");
+    const env = { ...world.ctx.env, PATH: join(world.root, "no-bin") };
+    const run = await uninstall({ ...world.ctx, env }, world);
+    expect(run.code).toBe(1);
+    expect(run.out).toContain("claude mcp remove facta --scope user");
+  });
+});
+
 describe("the programs stay while something still points at them", () => {
   it("is a hook in settings.json that cannot be read", async () => {
     const world = await ready();
@@ -205,6 +216,8 @@ describe("a daemon that stopped listening but has not exited", () => {
     expect(run.out).toMatch(/✗ daemon /);
     expect(run.out).toMatch(/✗ data /);
     expect(existsSync(world.ctx.paths.token)).toBe(true);
+    // The pid may be another program's by now: the file can go.
+    expect(run.out).toContain(`If no Facta daemon runs, delete ${world.ctx.paths.daemonInfo}`);
   });
 
   it("is not a crashed daemon's file", async () => {
