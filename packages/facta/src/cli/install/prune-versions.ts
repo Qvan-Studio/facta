@@ -16,7 +16,7 @@ export interface PruneResult {
   readonly skipped: string[];
 }
 
-const TEMP_MARK = ".tmp-";
+export const TEMP_MARK = ".tmp-";
 /** A younger temporary directory may belong to an init that is still running. */
 const TEMP_MAX_AGE_MS = 60 * 60 * 1000;
 

@@ -1,4 +1,5 @@
 import { win32 } from "node:path";
+import { SERVICE_DIR, TASK_FILE } from "../../home/data-files.ts";
 import { blockedError, mustRun, notInstalled, orUndo, putBack } from "./definition.ts";
 import { encodeUtf16Le } from "./escape.ts";
 import { renderTaskXml } from "./render-task-xml.ts";
@@ -23,7 +24,7 @@ import {
 const STOP_TIMEOUT_MS = 10_000;
 
 function context(deps: ServiceDeps) {
-  const path = win32.join(deps.home, "service", "facta-task.xml");
+  const path = win32.join(deps.home, SERVICE_DIR, TASK_FILE);
   const written = async (): Promise<boolean> => (await deps.fs.read(path)) !== null;
   const schtasks = (...args: string[]): Promise<void> => mustRun(deps, schtasksProgram(deps), args);
   const name = taskName(deps.user.username);
