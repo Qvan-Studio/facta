@@ -6,7 +6,7 @@ import { DaemonStartError, installAndStart, runningVersion, stopDaemon } from ".
 /* The user service that runs the daemon from `current`. It comes after `current`, which it starts. */
 
 const ON_DEMAND = "Nothing to do: the MCP server starts the daemon when an agent needs it.";
-const STILL_USED = "It keeps starting the daemon. There is no command to remove it yet.";
+const STILL_USED = "It keeps starting the daemon. To remove Facta: npx @qvan-studio/facta uninstall";
 
 const skipped = (detail: string): SkippedPlan => ({ state: "skipped", detail, manual: ON_DEMAND });
 const NOT_SET_UP = "not set up by this run";
