@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { renderClaudeCodeHooks, type ClaudeCodeHooks } from "../../hook/settings-template.ts";
-import type { Exec } from "../exec.ts";
+import type { Exec, ExecResult } from "../exec.ts";
 import { shellWord } from "../shell-word.ts";
 import { findExecutable } from "./find-executable.ts";
 import { AgentFileError, readJsonObject, readUserFile, renderJson, writeUserFile, type UserFile } from "./json-file.ts";
@@ -69,6 +69,11 @@ export async function readClaudeMcp(stateFile: string): Promise<ClaudeMcp> {
 const serverArgs = (entry: string): string[] => [entry, "mcp", "--agent", "claude-code"];
 const ADD_ARGS = ["mcp", "add", "--transport", "stdio", "--scope", "user", "facta", "--"];
 const REMOVE_ARGS = ["mcp", "remove", "facta", "--scope", "user"];
+export const CLAUDE_MCP_REMOVE_COMMAND = ["claude", ...REMOVE_ARGS].join(" ");
+
+export async function removeClaudeMcp(exec: Exec, claude: string): Promise<ExecResult> {
+  return exec(claude, REMOVE_ARGS);
+}
 
 export function matchesClaudeMcp(current: ClaudeMcp, { nodePath, entry }: ClaudeMcpServer): boolean {
   return current.state === "registered" && current.command === nodePath && isDeepStrictEqual(current.args, serverArgs(entry));
@@ -152,10 +157,12 @@ const handlersOf = (group: unknown): unknown[] => {
 const factaHandlers = (groups: unknown, server: ClaudeMcpServer): unknown[] =>
   Array.isArray(groups) ? groups.flatMap(handlersOf).filter((handler) => isFactaHandler(handler, server)) : [];
 
-/** The group without Facta's handlers: itself when it has none, nothing when that leaves it empty. */
-function withoutFacta(group: unknown, server: ClaudeMcpServer): unknown[] {
+type IsRemoved = (handler: unknown) => boolean;
+
+/** The group without the handlers to remove: itself when it has none, nothing when that leaves it empty. */
+function without(group: unknown, removed: IsRemoved): unknown[] {
   const handlers = handlersOf(group);
-  const kept = handlers.filter((handler) => !isFactaHandler(handler, server));
+  const kept = handlers.filter((handler) => !removed(handler));
   if (kept.length === handlers.length) return [group];
   return kept.length === 0 ? [] : [{ ...(group as object), hooks: kept }];
 }
@@ -169,7 +176,7 @@ function isRegistered(hooks: Hooks, wanted: ClaudeCodeHooks["hooks"], server: Cl
 function mergeHooks(hooks: Hooks, wanted: ClaudeCodeHooks["hooks"], server: ClaudeMcpServer): Hooks {
   const kept = Object.entries(hooks).flatMap(([event, groups]): [string, unknown][] => {
     if (factaHandlers(groups, server).length === 0) return [[event, groups]];
-    const rest = (groups as unknown[]).flatMap((group) => withoutFacta(group, server));
+    const rest = (groups as unknown[]).flatMap((group) => without(group, (handler) => isFactaHandler(handler, server)));
     return rest.length === 0 && wanted[event] === undefined ? [] : [[event, rest]];
   });
   const merged: Hooks = Object.fromEntries(kept);
@@ -215,4 +222,59 @@ export async function hasFactaHooks(options: HooksOptions): Promise<boolean> {
 export async function applyHooks(options: HooksOptions): Promise<void> {
   const pending = await pendingHooks(options);
   if (pending !== null) await writeUserFile(pending.file, pending.text);
+}
+
+/** Matches no path: with it, only the shape of a Facta install says that a handler is Facta's. */
+const ANY_INSTALL: ClaudeMcpServer = { nodePath: "", entry: "" };
+
+const scriptOf = (handler: unknown): string | null => Handler.safeParse(handler).data?.args[0] ?? null;
+
+export interface HooksRemoval {
+  /** A handler of this home is there. */
+  readonly own: boolean;
+  /** The scripts of other Facta installs, which stay. */
+  readonly foreign: readonly string[];
+}
+
+type Owns = (script: string) => boolean;
+
+const owned = (owns: Owns): IsRemoved => (handler) => {
+  const script = scriptOf(handler);
+  return script !== null && owns(script);
+};
+
+/** Null when the file holds no handler of this home, so that nothing gets rewritten. */
+function withoutOwn(settings: Record<string, unknown>, removed: IsRemoved): Record<string, unknown> | null {
+  const { hooks, ...rest } = settings;
+  if (typeof hooks !== "object" || hooks === null || Array.isArray(hooks)) return null;
+  let changed = false;
+  const kept = Object.entries(hooks).flatMap(([event, groups]): [string, unknown][] => {
+    if (!Array.isArray(groups) || !groups.flatMap(handlersOf).some(removed)) return [[event, groups]];
+    changed = true;
+    const left = groups.flatMap((group) => without(group, removed));
+    return left.length === 0 ? [] : [[event, left]];
+  });
+  if (!changed) return null;
+  // `...settings` keeps `hooks` at its place among the user's keys.
+  return kept.length === 0 ? rest : { ...settings, hooks: Object.fromEntries(kept) };
+}
+
+function foreignScripts(settings: Record<string, unknown>, owns: Owns): string[] {
+  const { hooks } = settings;
+  if (typeof hooks !== "object" || hooks === null) return [];
+  const handlers = Object.values(hooks).flatMap((groups) => factaHandlers(groups, ANY_INSTALL));
+  const scripts = handlers.map(scriptOf).filter((script): script is string => script !== null && !owns(script));
+  return [...new Set(scripts)];
+}
+
+/** Throws `AgentFileError` when the file cannot be read as settings. Writes nothing. */
+export async function planHooksRemoval(settingsFile: string, owns: Owns): Promise<HooksRemoval> {
+  const settings = readJsonObject(await readUserFile(settingsFile));
+  return { own: withoutOwn(settings, owned(owns)) !== null, foreign: foreignScripts(settings, owns) };
+}
+
+export async function removeHooks(settingsFile: string, owns: Owns): Promise<void> {
+  const file = await readUserFile(settingsFile);
+  const next = withoutOwn(readJsonObject(file), owned(owns));
+  if (next !== null) await writeUserFile(file, renderJson(next, file.eol));
 }
