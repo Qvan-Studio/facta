@@ -9,8 +9,11 @@ import { join } from "node:path";
 export const COMPLETE_FILE = ".complete";
 export const INSTALL_JSON_FILE = "install.json";
 
-/** The entry script of the Facta package inside a version directory (or `current`). */
-export const entryIn = (dir: string): string => join(dir, "node_modules", "@qvan-studio", "facta", "bin", "facta.js");
+/** The Facta package inside a version directory (or `current`). */
+export const packageIn = (dir: string): string => join(dir, "node_modules", "@qvan-studio", "facta");
+
+/** The entry script of that package. */
+export const entryIn = (dir: string): string => join(packageIn(dir), "bin", "facta.js");
 
 export const currentDir = (home: string): string => join(home, "current");
 

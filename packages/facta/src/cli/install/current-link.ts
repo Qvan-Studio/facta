@@ -41,11 +41,11 @@ async function isSameDirectory(a: string, b: string): Promise<boolean> {
   }
 }
 
-/** The version `current` leads to, or null when it is no link into `versions/`. */
-export async function readCurrent(layout: InstallLayout): Promise<string | null> {
+/** The version `link` leads to, or null when it is no link into `versions/`. */
+export async function readVersionLink(link: string, layout: InstallLayout): Promise<string | null> {
   let target: string;
   try {
-    target = resolve(dirname(layout.current), await readlink(layout.current));
+    target = resolve(dirname(link), await readlink(link));
   } catch (error) {
     if (["ENOENT", "EINVAL", "UNKNOWN"].includes(errorCode(error))) return null;
     throw error;
@@ -55,6 +55,9 @@ export async function readCurrent(layout: InstallLayout): Promise<string | null>
   // The same home by another path. The parents are compared: the version may have been deleted.
   return (await isSameDirectory(dirname(target), layout.versionsDir)) ? version : null;
 }
+
+/** The version `current` leads to, or null. */
+export const readCurrent = (layout: InstallLayout): Promise<string | null> => readVersionLink(layout.current, layout);
 
 /** A junction cannot be renamed over another, so the old one goes first: not atomic, for milliseconds. */
 async function replaceJunction(temp: string, current: string, deps: CurrentLinkDeps): Promise<void> {

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { isComplete, readInstallJson } from "../../../src/cli/install/copy-version.ts";
 import { readCurrent, switchCurrent } from "../../../src/cli/install/current-link.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
-import { nodeIn } from "../../../src/home/install-paths.ts";
+import { nodeIn, packageIn } from "../../../src/home/install-paths.ts";
 import { factaPaths } from "../../../src/home/paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { runStep, snapshot, step, useWorlds, type FakeWorld } from "./context.ts";
@@ -70,8 +70,9 @@ describe("the version, launchers and current steps", () => {
     for (const version of ["0.0.1", "0.0.2"]) {
       await mkdir(layout.versionDir(version), { recursive: true });
       await writeFile(join(layout.versionDir(version), ".complete"), "");
+      await mkdir(packageIn(layout.versionDir(version)), { recursive: true });
     }
-    const leftover = `${dir}.tmp-abc123`;
+    const leftover = `${dir}.tmp-0123456789ab`;
     await mkdir(leftover);
     await utimes(leftover, new Date(0), new Date(0));
     await switchCurrent(layout, "0.0.2");
@@ -86,6 +87,7 @@ describe("the version, launchers and current steps", () => {
     for (const version of ["0.0.1", "0.0.2"]) {
       await mkdir(layout.versionDir(version), { recursive: true });
       await writeFile(join(layout.versionDir(version), ".complete"), "");
+      await mkdir(packageIn(layout.versionDir(version)), { recursive: true });
     }
     await switchCurrent(layout, "0.0.2");
     const alias = join(world.root, "alias");

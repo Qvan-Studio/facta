@@ -347,10 +347,13 @@ however many agent tools are open.
     data. A hook, MCP server or table counts as this home's only when the script it runs is this
     home's `current` or lies under its `versions/`; a service, when its definition names this home.
     Everything else stays. Two rules protect the user. The programs are deleted only when no hook
-    of this home is left in `settings.json`, its service is not registered and its daemon does not
-    answer, since a hook without its program fails on every prompt and a service without it restarts
-    for ever. A leftover MCP entry does not hold them back. The data is deleted only when no daemon
-    holds the database and `current` is gone. A home named two ways (a link) is still this one: a
+    of this home is left in `settings.json`, its service is not registered, its daemon does not
+    answer and `daemon.json` names no live process, since a hook without its program fails on every
+    prompt and a service without it restarts for ever. A leftover MCP entry does not hold them back.
+    The data is deleted only when no daemon holds the database and no `current` of Facta's is left.
+    Only what Facta made is removed, by `init`'s pruning too: a version folder with its
+    `install.json` or package, a leftover named `<name>.tmp-<12 hex>`, and a `current` that leads
+    into `versions/` to such a version or to nothing. A home named two ways (a link) is still this one: a
     script also counts when its real path lies under the real `versions/`. Only the Claude Code
     profile that `CLAUDE_CONFIG_DIR` names is changed, but every `.claude*` folder in the user's
     home is read: while one holds a hook of this home, the programs stay. `--purge` deletes only in

@@ -153,6 +153,9 @@ Facta made, never the home as a whole: your own files there stay, and so does th
 (`relay/`). It deletes only where `facta.db` or `keys/device.json` is, and never in your home folder
 or one above it, so that a wrong `FACTA_HOME` does not cost you a `logs/` or `models/` of your own.
 
+In `versions/` and `current` it removes only what Facta made, so another program's version folders
+stay. A leftover of an install that is less than an hour old stays too, and is printed.
+
 The programs stay while a hook, a service or a running daemon of this home still uses them. A step
 that fails says what to do by hand, the others still run, and the exit code is 1; run it again
 after. On Windows the folder of a running `node.exe` cannot be deleted: the command prints it, and

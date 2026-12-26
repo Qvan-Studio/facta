@@ -3,6 +3,7 @@ import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { dataNames, RELAY_DIR, type DataNames } from "../../home/data-files.ts";
 import { StepFailure, type InitContext, type InitStep, type StepPlan } from "../init-steps/contract.ts";
 import { installLayout } from "../install/layout.ts";
+import { factaLinks } from "./current-links.ts";
 import { answers, lingeringPid } from "./daemon-check.ts";
 import { realPathOf } from "./real-path.ts";
 
@@ -115,7 +116,8 @@ async function assertUnused(ctx: InitContext): Promise<void> {
       `Stop the Facta daemon (delete ${info} if none runs), then run facta uninstall --purge again.`,
     );
   }
-  if ((await lookAt(installLayout(ctx.paths.home).current)) !== null) {
+  // A `current` that is not Facta's stays, and is no reason to keep the data.
+  if ((await factaLinks(ctx.paths.home)).includes(installLayout(ctx.paths.home).current)) {
     throw new StepFailure("The program files are still there, so the data stays.", "Run facta uninstall --purge again.");
   }
 }
@@ -145,6 +147,9 @@ async function apply(ctx: InitContext): Promise<void> {
     if (failed.length === 0 && entry !== undefined) failed.push(...(await removeEach([entry], print)));
   }
   for (const dir of names.sharedDirs) await removeIfEmpty(dir);
+  // A link is left: on Windows `rmdir` would remove a junction whatever it leads to.
+  const { versionsDir } = installLayout(paths.home);
+  if ((await lookAt(versionsDir))?.isDirectory()) await removeIfEmpty(versionsDir);
   if (failed.length > 0) {
     throw new StepFailure(`Could not delete ${failed.join(", ")}.`, "Delete them by hand, or run facta uninstall --purge again.");
   }
