@@ -5,9 +5,10 @@ import { StepFailure, type InitContext, type InitStep, type StepPlan } from "../
 import { isVersion } from "../install/compare-versions.ts";
 import { installLayout, type InstallLayout } from "../install/layout.ts";
 import { isFactaVersion, isLeftoverOf, listDirectories, pruneVersions, type PruneResult } from "../install/prune-versions.ts";
+import { npxForHome } from "../npx-for-home.ts";
 import { factaLinks } from "./current-links.ts";
 import { answers, lingeringPid } from "./daemon-check.ts";
-import { otherProfiles } from "./other-profiles.ts";
+import { cleanCommand, otherProfiles } from "./other-profiles.ts";
 import { ownsScript } from "./own.ts";
 
 /* The installed copies: `current`, then `versions/`. Only what Facta made: see prune-versions.ts. */
@@ -108,12 +109,21 @@ async function removeVersions(ctx: InitContext, layout: InstallLayout): Promise<
   return result;
 }
 
+/** The command for each other profile is here too: a failed `claude-code` step prints no notes. */
+async function byHand(ctx: InitContext): Promise<string> {
+  const { holding } = await otherProfiles(ctx);
+  return [
+    `Remove what is named there, then run this again: ${npxForHome(ctx, "uninstall")}`,
+    ...holding.map((profile) => `  To clean ${profile.settingsFile}: ${cleanCommand(ctx, profile)}`),
+  ].join("\n");
+}
+
 async function apply(ctx: InitContext): Promise<void> {
   const left = await stillPointing(ctx);
   if (left.length > 0) {
     throw new StepFailure(
       `Kept the program files, which are still used by ${left.join(" and ")}.`,
-      "Remove what is named there, then run facta uninstall again.",
+      await byHand(ctx),
     );
   }
   const layout = installLayout(ctx.paths.home);

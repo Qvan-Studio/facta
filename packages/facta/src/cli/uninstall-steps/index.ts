@@ -22,7 +22,7 @@ const STEPS: readonly InitStep[] = [
   guarded(codex, byHand("Delete [mcp_servers.facta] from Codex's config.toml")),
   guarded(serviceStep, byHand("Remove the Facta service")),
   guarded(daemon, byHand("Stop the Facta daemon")),
-  guarded(programs, byHand("Delete current and versions/")),
+  guarded(programs, byHand("Delete Facta's versions in versions/, and current,")),
 ];
 
 const PURGE: InitStep = guarded(data, byHand("Delete the data"));

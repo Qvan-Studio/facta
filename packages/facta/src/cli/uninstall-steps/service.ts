@@ -1,19 +1,25 @@
 import { StepFailure, type InitContext, type InitStep, type StepPlan } from "../init-steps/contract.ts";
+import { npxForHome } from "../npx-for-home.ts";
 import type { ServiceManager } from "../service/types.ts";
 
 /* The user service of this home. Another home's is left alone. */
 
-const unreachable = (service: ServiceManager): StepFailure =>
+/** A Windows task stays registered without its file, so there the task itself has to go. */
+const removal = ({ platform }: InitContext, service: ServiceManager): string =>
+  platform === "win32" ? "delete Facta's task in Task Scheduler" : `remove ${service.definitionPath()}`;
+
+const unreachable = (ctx: InitContext, service: ServiceManager): StepFailure =>
   new StepFailure(
     "The service manager cannot be reached from this session, so the service may still be loaded.",
-    `Run facta uninstall again from a normal login session of this user, or remove ${service.definitionPath()} by hand.`,
+    `From a normal login session of this user (or ${removal(ctx, service)} by hand first), run: ${npxForHome(ctx, "uninstall")}`,
   );
 
-async function plan({ service }: InitContext): Promise<StepPlan> {
+async function plan(ctx: InitContext): Promise<StepPlan> {
+  const { service } = ctx;
   const nothing: StepPlan = { state: "present", detail: "nothing registered" };
   if (service === null) return nothing;
   const registration = await service.registration();
-  if (registration === "unreachable") throw unreachable(service);
+  if (registration === "unreachable") throw unreachable(ctx, service);
   if (registration !== "none") {
     return { state: "change", detail: `remove the ${service.kind} service at ${service.definitionPath()}` };
   }
@@ -23,11 +29,12 @@ async function plan({ service }: InitContext): Promise<StepPlan> {
   return { ...nothing, notes: [note] };
 }
 
-async function apply({ service }: InitContext): Promise<void> {
+async function apply(ctx: InitContext): Promise<void> {
+  const { service } = ctx;
   if (service === null) return;
   await service.uninstall();
   if ((await service.registration()) !== "none") {
-    throw new StepFailure("The service is still registered.", `Remove ${service.definitionPath()} by hand.`);
+    throw new StepFailure("The service is still registered.", `To finish, ${removal(ctx, service)} by hand.`);
   }
 }
 

@@ -1,9 +1,8 @@
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { npxCommand } from "../../home/npx-command.ts";
 import { claudePaths, planHooksRemoval } from "../agents/claude-code.ts";
 import type { InitContext } from "../init-steps/contract.ts";
-import { withVariable } from "../shell-word.ts";
+import { npxForHome } from "../npx-for-home.ts";
 import { ownsScript } from "./own.ts";
 import { realPathOf } from "./real-path.ts";
 
@@ -68,8 +67,9 @@ export async function otherProfiles(ctx: InitContext): Promise<OtherProfiles> {
   return { holding, unread };
 }
 
-function cleanCommand({ dir, isDefault }: Profile, platform: NodeJS.Platform): string {
-  return withVariable("CLAUDE_CONFIG_DIR", isDefault ? null : dir, npxCommand("uninstall"), platform);
+/** The run that cleans `profile`. */
+export function cleanCommand(ctx: InitContext, { dir, isDefault }: Profile): string {
+  return npxForHome(ctx, "uninstall", { CLAUDE_CONFIG_DIR: isDefault ? null : dir });
 }
 
 export async function otherProfileNotes(ctx: InitContext): Promise<string[]> {
@@ -78,7 +78,7 @@ export async function otherProfileNotes(ctx: InitContext): Promise<string[]> {
     ...holding.map(
       (profile) =>
         `${profile.settingsFile}, another Claude Code profile, holds hooks of this home too. ` +
-        `To clean it: ${cleanCommand(profile, ctx.platform)}`,
+        `To clean it: ${cleanCommand(ctx, profile)}`,
     ),
     ...unread.map((file) => `Could not read ${file}, another profile; it is taken to hold no hook of this home.`),
   ];

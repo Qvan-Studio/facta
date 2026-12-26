@@ -137,6 +137,9 @@ installed programs (`current`, `versions/`). `--yes` skips the question, and is 
 is no terminal. Your memories, keys, settings, logs and the model stay in the Facta home, so
 `init` brings everything back with the same memories.
 
+The commands it prints for a later run start with `FACTA_HOME` when the home is not `~/.facta`: an
+`npx` copy does not know where Facta was installed. On Windows they are written for PowerShell.
+
 Only what runs this home is removed: the hooks, servers and service of another Facta home are left,
 as is everything else in your files. The `.facta-backup` copies beside your settings stay.
 

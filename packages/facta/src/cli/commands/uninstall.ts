@@ -2,7 +2,7 @@ import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { RELAY_DIR } from "../../home/data-files.ts";
-import { npxCommand } from "../../home/npx-command.ts";
+import { npxForHome } from "../npx-for-home.ts";
 import type { InitContext } from "../init-steps/index.ts";
 import { unsupportedNodeMessage, unsupportedPlatformMessage } from "../init-steps/preflight.ts";
 import { terminalPrompt } from "../prompts/terminal.ts";
@@ -92,18 +92,22 @@ async function confirmed(purging: boolean, io: UninstallIo): Promise<boolean> {
 const changesOf = (planned: readonly Planned[]): Planned[] =>
   planned.filter((item) => "plan" in item && item.plan.state === "change");
 
-async function ending(home: string, purge: boolean): Promise<string | null> {
-  const backups = "the .facta-backup copies beside your agent settings";
-  if (purge) return `\nLeft as they are: ${backups}, a relay's data in ${join(home, RELAY_DIR)}, and files that are not Facta's.`;
-  const exists = await lstat(home).then(
+const isThere = (path: string): Promise<boolean> =>
+  lstat(path).then(
     () => true,
     () => false,
   );
-  if (!exists) return null;
+
+async function ending(ctx: InitContext, purge: boolean): Promise<string | null> {
+  const { home, db, deviceKeys } = ctx.paths;
+  const backups = "the .facta-backup copies beside your agent settings";
+  if (purge) return `\nLeft as they are: ${backups}, a relay's data in ${join(home, RELAY_DIR)}, and files that are not Facta's.`;
+  // What says that a folder holds Facta's data, as `--purge` reads it.
+  if (!(await isThere(db)) && !(await isThere(deviceKeys))) return null;
   return [
     `\nKept in ${home}: the memories, keys, settings, logs and model. So are ${backups}.`,
-    `${npxCommand("init")} brings Facta back with them.`,
-    `To delete them too: ${npxCommand("uninstall --purge")}`,
+    `${npxForHome(ctx, "init")} brings Facta back with them.`,
+    `To delete them too: ${npxForHome(ctx, "uninstall --purge")}`,
   ].join("\n");
 }
 
@@ -122,7 +126,7 @@ async function runSteps({ yes, purge }: Flags, io: UninstallIo): Promise<number>
     }
   }
   const code = await applySteps(planned, ctx, io.out);
-  const last = code === 0 ? await ending(ctx.paths.home, purge) : null;
+  const last = code === 0 ? await ending(ctx, purge) : null;
   if (last !== null) io.out(last);
   return code;
 }

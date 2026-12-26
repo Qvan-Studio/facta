@@ -34,7 +34,9 @@ async function uninstall() {
 }
 
 function checkNothingPoints(definitionPath) {
-  if (definitionPath !== null) assert.ok(!existsSync(definitionPath), `the service definition ${definitionPath} is still there`);
+  // Only a run with --service gets here, so there was a definition to remove.
+  assert.ok(definitionPath !== null, "facta status named no service definition");
+  assert.ok(!existsSync(definitionPath), `the service definition ${definitionPath} is still there`);
   // Both files end as the user had them, so they hold no hook or table of Facta's.
   assert.equal(read(".claude", "settings.json"), USER_SETTINGS, "settings.json is not as the user had it");
   assert.equal(read(".codex", "config.toml"), USER_CODEX_CONFIG, "config.toml is not as the user had it");

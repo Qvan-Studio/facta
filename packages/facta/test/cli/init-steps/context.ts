@@ -108,6 +108,8 @@ export interface WorldOptions {
   /** Agent tools to have "installed". Default: both. */
   readonly claude?: "cli" | "no-cli" | "absent";
   readonly codex?: boolean;
+  /** `FACTA_HOME` as a folder of the user's home; "" leaves it unset, for the default `~/.facta`. */
+  readonly factaHome?: string;
 }
 
 const ok = (stdout = ""): ExecResult => ({ code: 0, stdout, stderr: "" });
@@ -167,7 +169,13 @@ async function makeWorld(options: WorldOptions = {}): Promise<FakeWorld> {
     ...pkg("node_modules/a"),
   });
   // Not the default ~/.facta: on Windows that home's pipe name has no suffix, so every test would share it.
-  const env = { HOME: userHome, USERPROFILE: userHome, FACTA_HOME: join(userHome, "fh"), PATH: join(root, "bin") };
+  const { factaHome = "fh" } = options;
+  const env = {
+    HOME: userHome,
+    USERPROFILE: userHome,
+    ...(factaHome === "" ? {} : { FACTA_HOME: join(userHome, factaHome) }),
+    PATH: join(root, "bin"),
+  };
   const paths = factaPaths(env);
   const claudeCalls: string[][] = [];
   const printed: string[] = [];
