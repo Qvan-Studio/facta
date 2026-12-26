@@ -25,7 +25,8 @@ async function profile(world: FakeWorld, name: string, content?: string): Promis
 
 const naming = ({ ctx }: FakeWorld, dir: string): InitContext => ({ ...ctx, env: { ...ctx.env, CLAUDE_CONFIG_DIR: dir } });
 
-const ready = async (): Promise<FakeWorld> => setUp(await makeWorld());
+// The default home, so the commands name no `FACTA_HOME`; printed.test.ts covers a custom one.
+const ready = async (): Promise<FakeWorld> => setUp(await makeWorld({ factaHome: "" }));
 
 describe("a hook of this home in another profile", () => {
   it("keeps the programs, names the file and says how to clean it", async () => {

@@ -1,4 +1,4 @@
-import { npxCommand } from "../../home/npx-command.ts";
+import { npxForHome } from "../npx-for-home.ts";
 import { serviceSpec } from "../service/spec.ts";
 import { ServiceRefusedError, type ServiceBlocker, type ServiceManager } from "../service/types.ts";
 import { StepFailure, type InitContext, type InitStep, type SkippedPlan, type StepPlan } from "./contract.ts";
@@ -7,7 +7,8 @@ import { DaemonStartError, installAndStart, runningVersion, stopDaemon } from ".
 /* The user service that runs the daemon from `current`. It comes after `current`, which it starts. */
 
 const ON_DEMAND = "Nothing to do: the MCP server starts the daemon when an agent needs it.";
-const STILL_USED = `It keeps starting the daemon. To remove Facta: ${npxCommand("uninstall")}`;
+const stillUsed = (ctx: InitContext): string =>
+  `It keeps starting the daemon. To remove Facta: ${npxForHome(ctx, "uninstall")}`;
 
 const skipped = (detail: string): SkippedPlan => ({ state: "skipped", detail, manual: ON_DEMAND });
 const NOT_SET_UP = "not set up by this run";
@@ -29,7 +30,8 @@ async function isUp(ctx: InitContext, service: ServiceManager): Promise<boolean>
 }
 
 /** `--no-service`, or an upgrade of a home whose service cannot be used: nothing is installed. */
-async function planWithout({ noService, service }: InitContext): Promise<StepPlan> {
+async function planWithout(ctx: InitContext): Promise<StepPlan> {
+  const { noService, service } = ctx;
   const registration = noService ? ((await service?.registration()) ?? "none") : "none";
   if (service === null || registration === "none") return skipped(NOT_SET_UP);
   if (registration === "unreachable") {
@@ -37,7 +39,7 @@ async function planWithout({ noService, service }: InitContext): Promise<StepPla
     return { state: "skipped", detail, manual: RUN_AGAIN };
   }
   if (registration === "loaded") {
-    return { state: "skipped", detail: `${NOT_SET_UP}; the installed service stays and is still used`, manual: STILL_USED };
+    return { state: "skipped", detail: `${NOT_SET_UP}; the installed service stays and is still used`, manual: stillUsed(ctx) };
   }
   const detail = `remove the ${service.kind} definition at ${service.definitionPath()}, which is not loaded`;
   return { state: "change", detail, notes: [ON_DEMAND] };

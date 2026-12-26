@@ -1,6 +1,6 @@
 import { StepFailure, type InitContext, type InitStep, type StepPlan } from "../init-steps/contract.ts";
 import { stopDaemon } from "../init-steps/service-control.ts";
-import { stopByHand } from "../stop-by-hand.ts";
+import { npxForHome } from "../npx-for-home.ts";
 import { answers, lingeringPid } from "./daemon-check.ts";
 
 /* The running daemon, which removing the service may have stopped already. It is never killed. */
@@ -8,9 +8,10 @@ import { answers, lingeringPid } from "./daemon-check.ts";
 const POLL_MS = 100;
 
 /** A daemon that does not answer is known only by a pid in a file, which another program may have by now. */
-function notStopped({ paths }: InitContext, pid: number | null, answering: boolean): StepFailure {
-  const stale = answering ? "" : ` If no Facta daemon runs, delete ${paths.daemonInfo}.`;
-  return new StepFailure("The Facta daemon has not stopped.", `${stopByHand(pid)}${stale}`);
+function notStopped(ctx: InitContext, pid: number | null, answering: boolean): StepFailure {
+  const stop = `Stop the running Facta daemon${pid === null ? "" : ` (pid ${pid})`}.`;
+  const stale = answering ? "" : ` If no Facta daemon runs, delete ${ctx.paths.daemonInfo}.`;
+  return new StepFailure("The Facta daemon has not stopped.", `${stop}${stale} Then run: ${npxForHome(ctx, "uninstall")}`);
 }
 
 async function plan(ctx: InitContext): Promise<StepPlan> {

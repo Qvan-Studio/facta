@@ -7,16 +7,23 @@ export function shellWord(word: string, platform: NodeJS.Platform): string {
   return /^[\w.:/@+=,-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
 }
 
+/** A value to set, or null to unset. */
+export type Variables = Readonly<Record<string, string | null>>;
+
 /**
- * `command` with a variable of its environment set, or unset for null, as a line to paste: for sh,
- * or for PowerShell on Windows, where the variable then stays for that window.
+ * `command` with variables of its environment set or unset, as a line to paste: for sh, or for
+ * PowerShell on Windows, where they then stay for that window.
  */
-export function withVariable(name: string, value: string | null, command: string, platform: NodeJS.Platform): string {
-  if (platform !== "win32") {
-    return value === null ? `env -u ${name} ${command}` : `${name}=${shellWord(value, platform)} ${command}`;
+export function withVariables(variables: Variables, command: string, platform: NodeJS.Platform): string {
+  const entries = Object.entries(variables);
+  if (platform === "win32") {
+    const quoted = (value: string | null): string =>
+      value === null ? "$null" : `'${value.replaceAll(POWERSHELL_QUOTE, "$&$&")}'`;
+    return [...entries.map(([name, value]) => `$env:${name}=${quoted(value)}`), command].join("; ");
   }
-  const quoted = value === null ? "$null" : `'${value.replaceAll(POWERSHELL_QUOTE, "$&$&")}'`;
-  return `$env:${name}=${quoted}; ${command}`;
+  const unset = entries.flatMap(([name, value]) => (value === null ? ["-u", name] : []));
+  const set = entries.flatMap(([name, value]) => (value === null ? [] : [`${name}=${shellWord(value, platform)}`]));
+  return [...(unset.length === 0 ? [] : ["env", ...unset]), ...set, command].join(" ");
 }
 
 /**

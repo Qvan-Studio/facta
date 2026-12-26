@@ -3,6 +3,7 @@ import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { dataNames, RELAY_DIR, type DataNames } from "../../home/data-files.ts";
 import { StepFailure, type InitContext, type InitStep, type StepPlan } from "../init-steps/contract.ts";
 import { installLayout } from "../install/layout.ts";
+import { npxForHome } from "../npx-for-home.ts";
 import { factaLinks } from "./current-links.ts";
 import { answers, lingeringPid } from "./daemon-check.ts";
 import { realPathOf } from "./real-path.ts";
@@ -107,18 +108,19 @@ const removeIfEmpty = (dir: string): Promise<void> =>
 
 /** The database of a daemon, or of a program that was kept, is never deleted under it. */
 async function assertUnused(ctx: InitContext): Promise<void> {
+  const again = npxForHome(ctx, "uninstall --purge");
   const pid = await lingeringPid(ctx);
   if (pid !== null || (await answers(ctx))) {
     const info = ctx.paths.daemonInfo;
     const who = pid === null ? "A daemon" : `Process ${pid}, named in ${info},`;
     throw new StepFailure(
       `${who} may still have the database open, so the data stays.`,
-      `Stop the Facta daemon (delete ${info} if none runs), then run facta uninstall --purge again.`,
+      `Stop the Facta daemon (delete ${info} if none runs), then run: ${again}`,
     );
   }
   // A `current` that is not Facta's stays, and is no reason to keep the data.
   if ((await factaLinks(ctx.paths.home)).includes(installLayout(ctx.paths.home).current)) {
-    throw new StepFailure("The program files are still there, so the data stays.", "Run facta uninstall --purge again.");
+    throw new StepFailure("The program files are still there, so the data stays.", `To try again, run: ${again}`);
   }
 }
 
@@ -151,7 +153,7 @@ async function apply(ctx: InitContext): Promise<void> {
   const { versionsDir } = installLayout(paths.home);
   if ((await lookAt(versionsDir))?.isDirectory()) await removeIfEmpty(versionsDir);
   if (failed.length > 0) {
-    throw new StepFailure(`Could not delete ${failed.join(", ")}.`, "Delete them by hand, or run facta uninstall --purge again.");
+    throw new StepFailure(`Could not delete ${failed.join(", ")}.`, `Delete them by hand, or run: ${npxForHome(ctx, "uninstall --purge")}`);
   }
   await removeIfEmpty(paths.home);
   for (const note of await stays(paths.home)) ctx.print(note);
