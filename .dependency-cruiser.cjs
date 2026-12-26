@@ -252,8 +252,8 @@ module.exports = {
       name: "cli-install-steps-and-agents-imports", // #26
       severity: "error",
       comment:
-        "cli/init-steps, cli/install and cli/agents import only Node built-ins, zod, smol-toml, home/**, the hook settings template and other cli helpers.",
-      from: { path: "^packages/facta/src/cli/(init-steps|install|agents)/" },
+        "cli/init-steps, cli/uninstall-steps, cli/install and cli/agents import only Node built-ins, zod, smol-toml, home/**, the hook settings template and other cli helpers.",
+      from: { path: "^packages/facta/src/cli/(init-steps|uninstall-steps|install|agents)/" },
       to: {
         pathNot: [
           "^packages/facta/src/cli/(?!commands/|(device-)?wire\\.ts$)",
