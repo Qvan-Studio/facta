@@ -11,6 +11,7 @@ import { createRelaySetup, joinRelaySettings } from "../../src/cli/wire.ts";
 import type { Logger } from "../../src/daemon/log.ts";
 import { loadOrCreateDeviceIdentity } from "../../src/home/identity.ts";
 import type { FactaPaths } from "../../src/home/paths.ts";
+import { FACTA_VERSION } from "../../src/ipc/version.ts";
 import { both, codeFrom, config, terminal, type Terminal } from "../support/pairing-terminal.ts";
 import { useRelays } from "../support/relay.ts";
 import { startGroupIn, useSyncHomes, type SyncDaemon } from "../support/sync-homes.ts";
@@ -142,7 +143,7 @@ describe("facta pair and facta join", { timeout: 60_000 }, () => {
 
     expect(await both(one, two, [])).toEqual({ a: 0, j: 0 });
 
-    expect(one.out.join("\n")).toContain(`npx --ignore-scripts @qvan-studio/facta join ${await codeFrom(one)} --relay ${url}`);
+    expect(one.out.join("\n")).toContain(`npx --ignore-scripts @qvan-studio/facta@${FACTA_VERSION} join ${await codeFrom(one)} --relay ${url}`);
     expect(await codeFrom(one)).toMatch(/^(?:[0-9A-Z]{5}-){4}[0-9A-Z]{6}$/);
     expect(one.questions[0]).toMatch(/^Does the other device show \d{3} \d{3}\? \[y\/N\] $/);
     expect(two.questions[0]).toContain("Discard it");
