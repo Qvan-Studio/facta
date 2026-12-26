@@ -5,8 +5,8 @@ import { findPackageSource, InstallSourceError } from "../../../src/cli/install/
 import { useTempDirs } from "../../support/temp-dir.ts";
 import { ENTRY, factaPkg, pkg, writeTree } from "./fake-tree.ts";
 
-const NOT_PUBLISHED = "facta init must run from the published package: npx @qvan-studio/facta init";
-const LINKED = "Facta was installed by a package manager that links packages. Run npx @qvan-studio/facta init.";
+const NOT_PUBLISHED = "facta init must run from the published package: npx --ignore-scripts @qvan-studio/facta init";
+const LINKED = "Facta was installed by a package manager that links packages. Run npx --ignore-scripts @qvan-studio/facta init.";
 
 describe("findPackageSource", () => {
   const makeDir = useTempDirs();
@@ -114,7 +114,7 @@ describe("findPackageSource", () => {
     const root = await tree({ ...factaPkg({ dependencies: { a: "1" } }), ...pkg("node_modules/a", { dependencies: { gone: "1" } }) });
     const failed = source(root);
     await expect(failed).rejects.toBeInstanceOf(InstallSourceError);
-    await expect(failed).rejects.toThrow('The dependency "gone" of "a" is missing. Run npx @qvan-studio/facta init again.');
+    await expect(failed).rejects.toThrow('The dependency "gone" of "a" is missing. Run npx --ignore-scripts @qvan-studio/facta init again.');
   });
 
   it("does not look above the directory that holds node_modules", async () => {

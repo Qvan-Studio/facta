@@ -142,7 +142,7 @@ describe("createOnnxEmbedder", () => {
 
     expect(error).toBeInstanceOf(ModelMissingError);
     expect(error.modelDir).toBe(modelDir(dir, MANIFEST));
-    expect(error.message).toContain("npx @qvan-studio/facta init");
+    expect(error.message).toContain("npx --ignore-scripts @qvan-studio/facta init");
     expect(error.message).toContain("110 MB");
     expect(calls.loads).toBe(0);
   });

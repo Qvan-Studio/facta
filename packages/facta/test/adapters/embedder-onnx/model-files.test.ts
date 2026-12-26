@@ -240,7 +240,7 @@ describe("ensureModel", () => {
     expect(error.url).toBe(`${baseUrl}/${MANIFEST.repo}/resolve/${MANIFEST.revision}/${requests[0]}`);
     expect(error.message).toContain(error.url);
     expect(error.message).toContain(
-      "Check your network connection and run `npx @qvan-studio/facta init` again. To use a mirror, set FACTA_MODEL_BASE_URL.",
+      "Check your network connection and run `npx --ignore-scripts @qvan-studio/facta init` again. To use a mirror, set FACTA_MODEL_BASE_URL.",
     );
   });
 

@@ -1,3 +1,4 @@
+import { npxCommand } from "../../home/npx-command.ts";
 import type { SqliteDriver } from "./driver.ts";
 
 export interface Migration {
@@ -21,7 +22,7 @@ export class SchemaTooNewError extends Error {
   constructor(fileVersion: number, knownVersion: number) {
     super(
       `This database was written by a newer version of Facta (schema ${fileVersion}; this version knows ${knownVersion}). ` +
-        "Run `npx @qvan-studio/facta upgrade`.",
+        `Run \`${npxCommand("upgrade")}\`.`,
     );
     this.name = "SchemaTooNewError";
     this.fileVersion = fileVersion;

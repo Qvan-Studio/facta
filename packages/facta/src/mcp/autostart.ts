@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { installedEntry, installedNode } from "../home/install-paths.ts";
+import { npxCommand } from "../home/npx-command.ts";
 import type { FactaPaths } from "../home/paths.ts";
 import { readToken } from "../home/token.ts";
 import { connectDaemon, DaemonCallError, DaemonConnectionClosedError, type DaemonClient } from "../ipc/client.ts";
@@ -39,7 +40,7 @@ export class DaemonUnavailableError extends Error {
 /** There is no token file: `init` has not run on this machine. */
 export class SetupRequiredError extends Error {
   constructor() {
-    super("Facta is not set up on this machine. Run `npx @qvan-studio/facta init`.");
+    super(`Facta is not set up on this machine. Run \`${npxCommand("init")}\`.`);
     this.name = "SetupRequiredError";
   }
 }

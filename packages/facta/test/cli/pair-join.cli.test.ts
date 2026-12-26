@@ -142,7 +142,7 @@ describe("facta pair and facta join", { timeout: 60_000 }, () => {
 
     expect(await both(one, two, [])).toEqual({ a: 0, j: 0 });
 
-    expect(one.out.join("\n")).toContain(`npx @qvan-studio/facta join ${await codeFrom(one)} --relay ${url}`);
+    expect(one.out.join("\n")).toContain(`npx --ignore-scripts @qvan-studio/facta join ${await codeFrom(one)} --relay ${url}`);
     expect(await codeFrom(one)).toMatch(/^(?:[0-9A-Z]{5}-){4}[0-9A-Z]{6}$/);
     expect(one.questions[0]).toMatch(/^Does the other device show \d{3} \d{3}\? \[y\/N\] $/);
     expect(two.questions[0]).toContain("Discard it");
