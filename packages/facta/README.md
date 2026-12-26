@@ -20,12 +20,6 @@ required when there is no terminal.
 that runs the embedding model, downloads about 260 MB of GPU libraries on Linux x64. Facta never
 uses them, and no install script does anything Facta needs.
 
-### If npx ends without a message
-
-Run the command again with `--ignore-scripts` before the package name. Without it, a failed
-download by an install script (a proxy, a firewall, a short outage) can stop npm 11 with exit code
-1 and no output. npm's own log, under `~/.npm/_logs`, says what failed.
-
 `init` also installs a service that runs the daemon when you log in, and starts it: a LaunchAgent
 on macOS, a `systemd --user` unit on Linux, a logon Scheduled Task on Windows. It needs no
 administrator rights. `--no-service` leaves it out, and then the MCP server starts the daemon when
@@ -80,6 +74,12 @@ works for a home set with `FACTA_HOME`, without setting the variable:
 On Windows it is `<home>\current\bin\facta.cmd`. The command is not on your `PATH`.
 
 `--json` prints the same as one JSON object. `status` never starts the daemon.
+
+### If npx ends without a message
+
+Run the command again with `--ignore-scripts` before the package name. Without it, a failed
+download by an install script (a proxy, a firewall, a short outage) can stop npm 11 with exit code
+1 and no output. npm's own log, under `~/.npm/_logs`, says what failed.
 
 ### Facta's own Node
 
