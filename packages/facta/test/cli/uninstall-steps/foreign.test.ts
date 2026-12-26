@@ -128,6 +128,19 @@ describe("versions/ itself", () => {
     expect(await readlink(versionsDir)).toBe(elsewhere);
   });
 
+  it.skipIf(process.platform === "win32")("stays a link when only a current left over it goes", async () => {
+    const world = await makeWorld();
+    const layout = installLayout(world.ctx.paths.home);
+    const elsewhere = join(world.root, "elsewhere");
+    await mkdir(join(elsewhere, "3.12.1"), { recursive: true });
+    await mkdir(world.ctx.paths.home, { recursive: true });
+    await symlink(elsewhere, layout.versionsDir);
+    await symlink(layout.versionDir("0.0.1"), layout.current); // dangling, so it goes
+    expect((await uninstall(world.ctx, world)).code).toBe(0);
+    await expect(readlink(layout.current)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readlink(layout.versionsDir)).toBe(elsewhere);
+  });
+
   it("stays when it is empty and nothing else is removed", async () => {
     const world = await makeWorld();
     const { versionsDir } = installLayout(world.ctx.paths.home);

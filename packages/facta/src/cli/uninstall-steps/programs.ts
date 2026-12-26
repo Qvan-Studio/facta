@@ -93,8 +93,8 @@ async function removeVersionsLink(ctx: InitContext, layout: InstallLayout): Prom
   ctx.print(`${layout.versionsDir} was a link. The programs in ${target} were not deleted.`);
 }
 
-/** An empty `versions/` goes only in a run that removed something: alone it may be anyone's. */
-async function removeVersions(ctx: InitContext, layout: InstallLayout, removedLinks: boolean): Promise<PruneResult> {
+/** `plan` does not count an empty `versions/`: it goes only with something else, as alone it may be anyone's. */
+async function removeVersions(ctx: InitContext, layout: InstallLayout): Promise<PruneResult> {
   const info = await lookAt(layout.versionsDir);
   if (info === null) return NOTHING;
   if (info.isSymbolicLink()) {
@@ -102,7 +102,6 @@ async function removeVersions(ctx: InitContext, layout: InstallLayout, removedLi
     return NOTHING;
   }
   const result = await pruneVersions(layout, []);
-  if (!removedLinks && result.removed.length === 0) return result;
   await rmdir(layout.versionsDir).catch((error: unknown) => {
     if (!["ENOTEMPTY", "EEXIST", "ENOENT"].includes(errorCode(error))) throw error;
   });
@@ -118,9 +117,8 @@ async function apply(ctx: InitContext): Promise<void> {
     );
   }
   const layout = installLayout(ctx.paths.home);
-  const links = await factaLinks(ctx.paths.home);
-  for (const link of links) await removeLink(ctx, link);
-  const { skipped, recent } = await removeVersions(ctx, layout, links.length > 0);
+  for (const link of await factaLinks(ctx.paths.home)) await removeLink(ctx, link);
+  const { skipped, recent } = await removeVersions(ctx, layout);
   const paths = (names: string[]): string => names.map((name) => join(layout.versionsDir, name)).join(", ");
   if (recent.length > 0) {
     ctx.print(`Kept ${paths(recent)}: an install may still be running. If none is, delete them by hand.`);
