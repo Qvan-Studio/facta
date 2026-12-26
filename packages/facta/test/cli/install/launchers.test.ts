@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
+import { exec } from "../../../src/cli/exec.ts";
 import { launcherName, renderLauncher } from "../../../src/cli/install/launchers.ts";
 import { useTempDirs } from "../../support/temp-dir.ts";
 
@@ -12,7 +13,7 @@ const posix = process.platform !== "win32";
 const posixLauncher = (nodePath: string, factaHome: string) => renderLauncher({ platform: "darwin", nodePath, factaHome, ownNode: false });
 const cmdLauncher = (nodePath: string, userProfile?: string) =>
   renderLauncher({ platform: "win32", nodePath, factaHome: "C:\\h", userProfile, ownNode: false });
-const ENTRY_LINE = '"%~dp0..\\node_modules\\@qvan-studio\\facta\\bin\\facta.js" %*\r\n';
+const ENTRY_LINE = '"%~dp0..\\node_modules\\@qvan-studio\\facta\\bin\\facta.js" %* & exit /b\r\n';
 
 describe("launcherName", () => {
   it.each([
@@ -122,5 +123,27 @@ describe.runIf(posix)("the POSIX launcher, run by sh", () => {
     const { launcher, home } = await installed();
     const { stdout } = await run(launcher, [], { env: { PATH: process.env.PATH, FACTA_HOME: "/elsewhere" } });
     expect(stdout).toBe(`/elsewhere\n${entry(home)}\n`);
+  });
+});
+
+// `uninstall` removes `current` while cmd.exe is in the middle of the launcher it reached through it.
+describe.runIf(!posix)("the Windows launcher, run by cmd", () => {
+  const makeDir = useTempDirs();
+  /** Stands in for facta: removes the junction it was started through, then fails with 3. */
+  const ENTRY = 'require("node:fs").rmdirSync(process.argv[2]);\nprocess.exit(3);\n';
+
+  it("passes the exit code on and says nothing when its own path is gone", async () => {
+    const root = await makeDir();
+    const version = join(root, "versions", "v");
+    const current = join(root, "current");
+    const entryDir = join(version, "node_modules", "@qvan-studio", "facta", "bin");
+    await mkdir(entryDir, { recursive: true });
+    await mkdir(join(version, "bin"));
+    await writeFile(join(entryDir, "facta.js"), ENTRY);
+    const launcher = renderLauncher({ platform: "win32", nodePath: process.execPath, factaHome: root, ownNode: false });
+    await writeFile(join(version, "bin", launcher.name), launcher.content);
+    await symlink(version, current, "junction");
+    const result = await exec(join(current, "bin", launcher.name), [current]);
+    expect(result).toMatchObject({ code: 3, stderr: "" });
   });
 });
