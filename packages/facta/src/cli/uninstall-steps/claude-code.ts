@@ -74,7 +74,9 @@ async function plan(ctx: InitContext): Promise<StepPlan> {
   if (removed !== "") {
     return { state: "change", detail: `remove ${removed}`, notes: byHand ? [...notes, BY_HAND] : notes };
   }
-  if (failures.length > 0) throw combined(failures);
+  // A failed step prints no notes, so the command goes with the failures.
+  const unregistered = byHand ? [new StepFailure("The claude command is not on PATH.", BY_HAND)] : [];
+  if (failures.length > 0) throw combined([...failures, ...unregistered]);
   if (byHand) return { ...noProgram(), notes };
   return { state: "present", detail: `nothing registered in ${files.settingsFile}`, notes };
 }
