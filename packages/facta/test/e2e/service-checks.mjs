@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { factaNode } from "./assert-install.mjs";
 import { daemonPid, installedPackage } from "./daemon-control.mjs";
 import { nodeOptionsRequire } from "./env.mjs";
+import { withNpmLog } from "./npm-log.mjs";
 import { run } from "./run.mjs";
 
 /* What the install E2E checks about the real user service. Only e2e.yml reaches any of this. */
@@ -13,10 +14,12 @@ const RUNNING_WITHIN_MS = 60_000;
 const UPGRADE_TIMEOUT_MS = 20 * 60_000;
 const UNIT = "facta.service";
 
-async function succeed(program, args, options) {
-  const result = await run(program, args, options);
-  assert.equal(result.code, 0, `${program} ${args.join(" ")} exited ${result.code}`);
-  return result;
+function succeed(program, args, options) {
+  return withNpmLog(program, options.env, async () => {
+    const result = await run(program, args, options);
+    assert.equal(result.code, 0, `${program} ${args.join(" ")} exited ${result.code}`);
+    return result;
+  });
 }
 
 /** `facta status --json` of the installed copy. */
@@ -55,7 +58,7 @@ export function findNewer(dir) {
 export async function checkUpgrade(home, env, npx, { newer, dependencies }) {
   const { tarball, version } = findNewer(newer);
   const packages = [tarball, ...dependencies].map((path) => `--package=${path}`);
-  const args = ["--yes", ...packages, "facta", "upgrade"];
+  const args = ["--yes", "--ignore-scripts", ...packages, "facta", "upgrade"];
   await succeed(npx, args, { cwd: home, env, timeoutMs: UPGRADE_TIMEOUT_MS });
   await checkRunning(home, env, version);
   const facta = join(home, ".facta");
