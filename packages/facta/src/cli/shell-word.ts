@@ -8,6 +8,18 @@ export function shellWord(word: string, platform: NodeJS.Platform): string {
 }
 
 /**
+ * `command` with a variable of its environment set, or unset for null, as a line to paste: for sh,
+ * or for PowerShell on Windows, where the variable then stays for that window.
+ */
+export function withVariable(name: string, value: string | null, command: string, platform: NodeJS.Platform): string {
+  if (platform !== "win32") {
+    return value === null ? `env -u ${name} ${command}` : `${name}=${shellWord(value, platform)} ${command}`;
+  }
+  const quoted = value === null ? "$null" : `'${value.replaceAll(POWERSHELL_QUOTE, "$&$&")}'`;
+  return `$env:${name}=${quoted}; ${command}`;
+}
+
+/**
  * cmd.exe and PowerShell run these unquoted: letters and digits of any script, and no character that
  * splits or starts something in either. `~` is in Windows' short names.
  */

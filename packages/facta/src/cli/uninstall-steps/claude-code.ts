@@ -11,6 +11,7 @@ import {
 import { findExecutable } from "../agents/find-executable.ts";
 import { combined, forAgent } from "../init-steps/agent-failure.ts";
 import { StepFailure, type InitContext, type InitStep, type SkippedPlan, type StepPlan } from "../init-steps/contract.ts";
+import { otherProfileNotes } from "./other-profiles.ts";
 import { ownsScript } from "./own.ts";
 
 /* Claude Code: the MCP server through its CLI, the hooks in settings.json. */
@@ -56,7 +57,7 @@ async function inspect(ctx: InitContext): Promise<State> {
   const hooks = await inspectHooks(ctx, files);
   const unread = server.state === "unknown" ? [new StepFailure(`Cannot read ${files.stateFile}.`, BY_HAND)] : [];
   const foreign = server.state === "registered" && !ownServer ? [`The MCP server facta ${ANOTHER}.`] : [];
-  return { files, ownServer, claude, ownHooks: hooks.own, failures: [...unread, ...hooks.failures], notes: [...foreign, ...hooks.notes] };
+  return { files, ownServer, claude, ownHooks: hooks.own, failures: [...unread, ...hooks.failures], notes: [...foreign, ...hooks.notes, ...(await otherProfileNotes(ctx))] };
 }
 
 const noProgram = (): SkippedPlan => ({

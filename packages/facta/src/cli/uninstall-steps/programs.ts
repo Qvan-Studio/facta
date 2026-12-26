@@ -6,6 +6,7 @@ import { isVersion } from "../install/compare-versions.ts";
 import { installLayout, type InstallLayout } from "../install/layout.ts";
 import { pruneVersions, TEMP_MARK } from "../install/prune-versions.ts";
 import { answers } from "./daemon-check.ts";
+import { otherProfiles } from "./other-profiles.ts";
 import { ownsScript } from "./own.ts";
 
 /* The installed copies: `current`, then `versions/`. */
@@ -53,6 +54,11 @@ async function plan(ctx: InitContext): Promise<StepPlan> {
   return { state: "change", detail: `remove the installed programs in ${layout.versionsDir}` };
 }
 
+async function hooksElsewhere(ctx: InitContext): Promise<string | null> {
+  const { holding } = await otherProfiles(ctx);
+  return holding.length === 0 ? null : `the hooks in ${holding.map((profile) => profile.settingsFile).join(", ")}`;
+}
+
 async function hookLeft(ctx: InitContext): Promise<string | null> {
   const { settingsFile } = claudePaths(ctx.env, ctx.userHome);
   try {
@@ -73,6 +79,7 @@ async function stillPointing(ctx: InitContext): Promise<string[]> {
     registered ? `the service at ${service.definitionPath()}` : null,
     (await answers(ctx)) ? "a running daemon" : null,
     await hookLeft(ctx),
+    await hooksElsewhere(ctx),
   ].filter((left) => left !== null);
 }
 

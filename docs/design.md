@@ -350,9 +350,13 @@ however many agent tools are open.
     of this home is left in `settings.json`, its service is not registered and its daemon does not
     answer, since a hook without its program fails on every prompt and a service without it restarts
     for ever. A leftover MCP entry does not hold them back. The data is deleted only when no daemon
-    holds the database and `current` is gone. `--purge` deletes the names Facta creates
-    (`home/data-files.ts`), never the home as a whole, removes a link as a link, and leaves a
-    relay's data in `relay/`.
+    holds the database and `current` is gone. A home named two ways (a link) is still this one: a
+    script also counts when its real path lies under the real `versions/`. Only the Claude Code
+    profile that `CLAUDE_CONFIG_DIR` names is changed, but every `.claude*` folder in the user's
+    home is read: while one holds a hook of this home, the programs stay. `--purge` deletes only in
+    a folder that holds `facta.db` or `keys/device.json` and is not the user's home or above it,
+    takes those two last. It deletes the names Facta creates (`home/data-files.ts`), never the
+    home as a whole, removes a link as a link, and leaves a relay's data in `relay/`.
   - `FACTA_HOME` (default `~/.facta`) must be on a local disk: the single-instance lock and the
     database use SQLite locks, which are unreliable on network file systems.
 
