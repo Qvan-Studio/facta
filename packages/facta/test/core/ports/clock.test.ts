@@ -1,9 +1,58 @@
 import { describe, expect, it } from "vitest";
 import { MAX_DRIFT_MS, compareHlc, decodeHlc, encodeHlc } from "../../../src/core/hlc.ts";
-import { ClockAheadError, type Clock } from "../../../src/core/ports/clock.ts";
+import { ClockAheadError, clockAdvice, type Clock } from "../../../src/core/ports/clock.ts";
 import { FakeClock } from "../../support/fake-clock.ts";
 
 const START = 1_800_000_000_000;
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+/** The advice for a clock that may write again after `waitMs`. */
+const afterWait = (waitMs: number): string => clockAdvice(MAX_DRIFT_MS + waitMs);
+
+describe("clockAdvice", () => {
+  it("says what is wrong, how long to wait, and names the reset last", () => {
+    expect(clockAdvice(600_000)).toBe(
+      "This computer's clock is 10 min behind the newest time Facta has stored, so Facta stopped writing. " +
+        "If the clock is wrong, set it right and try again. If it is right, it was ahead before: " +
+        "writing works again by itself in about 5 min. If that is too long, " +
+        'run "facta device reset", which gives this device a new id.',
+    );
+  });
+
+  it("says less than a minute, without 'about', for a shorter wait", () => {
+    expect(clockAdvice(300_001)).toContain("clock is 6 min behind");
+    expect(clockAdvice(300_001)).toContain("by itself in less than a minute.");
+    expect(afterWait(MIN - 1)).toContain("by itself in less than a minute.");
+  });
+
+  it.each([
+    ["1 min", MIN],
+    ["2 min", MIN + 1],
+    ["59 min", 59 * MIN],
+    ["1 hour", 59 * MIN + 1],
+    ["1 hour", HOUR],
+    ["2 hours", HOUR + 1],
+    ["7 hours", 7 * HOUR],
+    ["47 hours", 47 * HOUR],
+    ["2 days", 47 * HOUR + 1],
+    ["2 days", 2 * DAY],
+    ["3 days", 2 * DAY + 1],
+    ["30 days", 30 * DAY],
+  ])("rounds the wait up to %s for %i ms", (text, waitMs) => {
+    expect(afterWait(waitMs)).toContain(`by itself in about ${text}.`);
+  });
+
+  it("gives the difference in the same units", () => {
+    expect(clockAdvice(7 * HOUR)).toContain("clock is 7 hours behind");
+    expect(clockAdvice(30 * DAY)).toContain("clock is 30 days behind");
+  });
+
+  it("never counts in milliseconds", () => {
+    for (const aheadMs of [300_001, 600_000, 7 * HOUR + 1, 30 * DAY]) expect(clockAdvice(aheadMs)).not.toMatch(/ms\b/);
+  });
+});
 
 describe("ClockAheadError", () => {
   it("is an Error carrying aheadMs and telling the user how to recover", () => {
@@ -11,7 +60,7 @@ describe("ClockAheadError", () => {
     expect(err).toBeInstanceOf(Error);
     expect(err.aheadMs).toBe(300_001);
     expect(err.name).toBe("ClockAheadError");
-    expect(err.message).toContain("facta device reset");
+    expect(err.message).toBe(clockAdvice(300_001));
   });
 });
 
