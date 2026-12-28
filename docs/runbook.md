@@ -86,7 +86,7 @@ If `uninstall` cannot remove the service, remove it by hand:
 **CI proves:** two independent replicas (own home, keys, database and daemon process) converge
 through the real relay program, over HTTP with signed requests and end-to-end encryption. They
 recover from an outage of a daemon and of the relay. Forget beats Pin, and both resolve a fork the
-same way. The relay stores no memory text, no scope and no secret key.
+same way. The relay stores no memory text, no scope, and none of the devices' secret keys or epoch keys.
 
 **Only this check proves:** clocks that really differ (CI has one clock; the property test covers
 skew in memory only), pairs of different operating systems, real networks (TLS, NAT, proxies,
