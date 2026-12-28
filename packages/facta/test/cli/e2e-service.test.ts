@@ -89,3 +89,28 @@ describe("what guards the E2E's real service", () => {
     expect(() => assertFreshUserHome(scratch, homedir())).toThrow(/not the home of this user/);
   });
 });
+
+describe("what the E2E looks for when no package is installed", () => {
+  interface Checks {
+    assertNoServiceDefinition(home: string): void;
+  }
+  const checks = () => load<Checks>("service-checks.mjs");
+
+  // Also how the run starts, and what a failed install leaves: nothing, or only the model.
+  it("passes a home without a service definition", async () => {
+    const { assertNoServiceDefinition } = await checks();
+    expect(() => assertNoServiceDefinition(scratch)).not.toThrow();
+    await put(".facta/models/rev/model.onnx", "");
+    expect(() => assertNoServiceDefinition(scratch)).not.toThrow();
+  });
+
+  it.each([
+    "Library/LaunchAgents/io.github.qvan-studio.facta.plist",
+    ".config/systemd/user/facta.service",
+    ".facta/service/facta-task.xml",
+  ])("fails, naming the path, when %s is left", async (definition) => {
+    const { assertNoServiceDefinition } = await checks();
+    await put(definition, "made up");
+    expect(() => assertNoServiceDefinition(scratch)).toThrow(join(scratch, definition));
+  });
+});
