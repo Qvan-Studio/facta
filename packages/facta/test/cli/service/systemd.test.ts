@@ -106,7 +106,7 @@ describe("the systemd user unit", () => {
 
   it("names the command that removes the unit, without running it", () => {
     const { system, manager } = setup();
-    expect(manager.removeCommand()).toBe("systemctl --user disable --now facta.service");
+    expect(manager.removeCommand()).toBe("systemctl --user stop facta.service; systemctl --user disable facta.service");
     expect(system.calls).toEqual([]);
   });
 

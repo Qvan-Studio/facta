@@ -10,6 +10,7 @@ import { factaLinks } from "./current-links.ts";
 import { answers, lingeringPid } from "./daemon-check.ts";
 import { cleanCommand, otherProfiles } from "./other-profiles.ts";
 import { ownsScript } from "./own.ts";
+import { serviceName } from "./service.ts";
 
 /* The installed copies: `current`, then `versions/`. Only what Facta made: see prune-versions.ts. */
 
@@ -73,7 +74,7 @@ async function stillPointing(ctx: InitContext): Promise<string[]> {
   const { service } = ctx;
   const registered = service !== null && (await service.registration()) !== "none";
   return [
-    registered ? `the service at ${service.definitionPath()}` : null,
+    registered ? serviceName(service) : null,
     await runningDaemon(ctx),
     await hookLeft(ctx),
     await hooksElsewhere(ctx),

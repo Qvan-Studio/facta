@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { InitContext } from "../../../src/cli/init-steps/index.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
 import { npxForHome } from "../../../src/cli/npx-for-home.ts";
+import { ServiceError } from "../../../src/cli/service/index.ts";
 import { runUninstall } from "../../../src/cli/commands/uninstall.ts";
 import { factaPaths } from "../../../src/home/paths.ts";
 import { runStep, useWorlds, type FakeWorld } from "../init-steps/context.ts";
@@ -121,6 +122,16 @@ describe.skipIf(process.platform === "win32")("a pasted command reaches the same
     expect(next.ctx.env.CLAUDE_CONFIG_DIR).toBeUndefined();
     expect((await uninstall(next.ctx, world)).code).toBe(0);
     expect(programsThere(world)).toBe(false);
+  });
+
+  it("to run again after the service could not be removed", async () => {
+    const world = await ready("my facta's home");
+    world.fake.service.uninstallError = new ServiceError("made-up refusal");
+    const run = await uninstall(world.ctx, world);
+    const next = await pasted(world, after(run.out, "Then run: "));
+    expect(next.ctx.paths.home).toBe(world.ctx.paths.home);
+    world.fake.service.uninstallError = null;
+    expect((await uninstall(next.ctx, world)).code).toBe(0);
   });
 
   it("to run again after the daemon or a service did not stop", async () => {

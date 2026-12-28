@@ -226,7 +226,8 @@ describe("the service step", () => {
       const failure = await step("service").apply(ctx).catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(StepFailure);
       expect(failure).toMatchObject({ message: expect.stringContaining("made-up refusal") as string });
-      expect((failure as StepFailure).manual).toContain("made-up.plist");
+      const file = world.ctx.service!.definitionPath();
+      expect((failure as StepFailure).manual).toBe(`To finish, run: made-up remove command\n  Then delete ${file}.`);
     });
 
     it("leaves a loaded service and says that it is still used", async () => {

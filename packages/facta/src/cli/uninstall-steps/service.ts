@@ -8,6 +8,10 @@ import { ServiceError, type ServiceManager } from "../service/types.ts";
 const removal = ({ platform }: InitContext, service: ServiceManager): string =>
   platform === "win32" ? "delete Facta's task in Task Scheduler" : `remove ${service.definitionPath()}`;
 
+/** Not by its file on Windows: the task can be there without one. */
+export const serviceName = (service: ServiceManager): string =>
+  service.kind === "schtasks" ? "Facta's task in Task Scheduler" : `the ${service.kind} service at ${service.definitionPath()}`;
+
 const unreachable = (ctx: InitContext, service: ServiceManager): StepFailure =>
   new StepFailure(
     "The service manager cannot be reached from this session, so the service may still be loaded.",
@@ -30,7 +34,7 @@ async function plan(ctx: InitContext): Promise<StepPlan> {
   const registration = await service.registration();
   if (registration === "unreachable") throw unreachable(ctx, service);
   if (registration !== "none") {
-    return { state: "change", detail: `remove the ${service.kind} service at ${service.definitionPath()}` };
+    return { state: "change", detail: `remove ${serviceName(service)}` };
   }
   const blocker = await service.blocker();
   if (blocker?.kind !== "foreign") return nothing;
@@ -40,7 +44,8 @@ async function plan(ctx: InitContext): Promise<StepPlan> {
 async function apply(ctx: InitContext): Promise<void> {
   const { service } = ctx;
   if (service === null) return;
-  const byHand = `To finish, ${removal(ctx, service)} by hand.`;
+  // Deleting only the file would leave a service running.
+  const byHand = `To finish, run: ${service.removeCommand()}\n  Then run: ${npxForHome(ctx, "uninstall")}`;
   try {
     await service.uninstall();
   } catch (error) {

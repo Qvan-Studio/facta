@@ -110,7 +110,7 @@ async function removeDefinition(service: ServiceManager): Promise<void> {
     await service.uninstall();
   } catch (error) {
     if (!(error instanceof ServiceError)) throw error;
-    const manual = `To finish, remove ${service.definitionPath()} by hand.`;
+    const manual = `To finish, run: ${service.removeCommand()}\n  Then delete ${service.definitionPath()}.`;
     throw new StepFailure(`Could not remove the service: ${error.message}`, manual);
   }
 }
