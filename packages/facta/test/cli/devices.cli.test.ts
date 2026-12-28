@@ -128,7 +128,8 @@ describe("facta device remove", { timeout: 60_000 }, () => {
     it("takes the start of an id, and --yes skips the question", async () => {
       const { a, deviceId } = await setup();
 
-      const done = await run(a, ["remove", deviceId.slice(0, 8), "--yes"]);
+      // "--": an id is random base64url and may start with "-", which would read as an option.
+      const done = await run(a, ["remove", "--yes", "--", deviceId.slice(0, 8)]);
 
       expect(done).toMatchObject({ exit: 0, questions: [] });
       expect(await statusOf(a, deviceId)).toBe("removed");
