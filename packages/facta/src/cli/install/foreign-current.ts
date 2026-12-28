@@ -43,7 +43,7 @@ export async function foreignCurrentMessage(layout: InstallLayout): Promise<stri
   if (await isFactaLink(current, layout)) return null;
   const target = resolve(home, await readlink(current));
   return (
-    `${current} leads to ${target}, which is not a Facta version, so ${home} may belong to another program. ${advice} ` +
+    `${current} leads to ${target}, which is not a Facta version of this home, so ${home} may belong to another program. ${advice} ` +
     "If the link is not needed, delete it and run this again."
   );
 }

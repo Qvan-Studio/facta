@@ -11,8 +11,8 @@ const ADVICE = "Choose another folder with FACTA_HOME.";
 
 export function linkMessage(home: string, target: string): string {
   return (
-    `${installLayout(home).current} leads to ${target}, which is not a Facta version, so ${home} may belong to ` +
-    `another program. ${ADVICE} If the link is not needed, delete it and run this again.`
+    `${installLayout(home).current} leads to ${target}, which is not a Facta version of this home, so ${home} ` +
+    `may belong to another program. ${ADVICE} If the link is not needed, delete it and run this again.`
   );
 }
 
