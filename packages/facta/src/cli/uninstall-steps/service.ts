@@ -14,6 +14,15 @@ const unreachable = (ctx: InitContext, service: ServiceManager): StepFailure =>
     `From a normal login session of this user (or ${removal(ctx, service)} by hand first), run: ${npxForHome(ctx, "uninstall")}`,
   );
 
+/** A blocker without a home may be this one's: a service whose definition file is gone says nothing. */
+function leftNote(service: ServiceManager, home: string | null): string {
+  if (home !== null) return `The ${service.kind} service runs Facta from ${home}, and is left as it is.`;
+  return (
+    `A ${service.kind} service of Facta's name is registered, but it cannot be told which home it runs. ` +
+    `It is left as it is. If it is this home's, remove it: ${service.removeCommand()}`
+  );
+}
+
 async function plan(ctx: InitContext): Promise<StepPlan> {
   const { service } = ctx;
   const nothing: StepPlan = { state: "present", detail: "nothing registered" };
@@ -25,8 +34,7 @@ async function plan(ctx: InitContext): Promise<StepPlan> {
   }
   const blocker = await service.blocker();
   if (blocker?.kind !== "foreign") return nothing;
-  const note = `The ${service.kind} service runs Facta from ${blocker.home ?? "another home"}, and is left as it is.`;
-  return { ...nothing, notes: [note] };
+  return { ...nothing, notes: [leftNote(service, blocker.home)] };
 }
 
 async function apply(ctx: InitContext): Promise<void> {

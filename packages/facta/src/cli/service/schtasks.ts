@@ -117,6 +117,7 @@ export function schtasksManager(deps: ServiceDeps): ServiceManager {
   return {
     kind: "schtasks",
     definitionPath: () => scheduled.path,
+    removeCommand: () => `schtasks /Delete /TN "${scheduled.name}"`,
     blocker: async () => blockerOf(await scheduled.query()),
     isCurrent: async (spec) => (await deps.fs.read(scheduled.path)) === scheduled.render(spec),
     install: (spec) => install(scheduled, deps, spec),

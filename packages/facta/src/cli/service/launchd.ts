@@ -103,6 +103,7 @@ export function launchdManager(deps: ServiceDeps): ServiceManager {
   return {
     kind: "launchd",
     definitionPath: () => job.path,
+    removeCommand: () => `launchctl bootout ${job.target}`,
     blocker: () => blockerOf(job),
     isCurrent: async (spec) => (await deps.fs.read(job.path)) === renderLaunchd(spec),
     install: (spec) => install(job, deps, spec),

@@ -75,6 +75,7 @@ function fakeManager(home: string, fake: FakeWorld["fake"]): ServiceManager {
   return {
     kind: "launchd",
     definitionPath: () => join(home, "made-up.plist"),
+    removeCommand: () => "made-up remove command",
     blocker: () => Promise.resolve(service.blocker),
     isCurrent: (spec) => Promise.resolve(service.installed && same(spec)),
     install: (spec) => {

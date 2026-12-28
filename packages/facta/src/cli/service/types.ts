@@ -31,6 +31,8 @@ export type Registration = "none" | "idle" | "loaded" | "unreachable";
 export interface ServiceManager {
   readonly kind: ServiceKind;
   definitionPath(): string;
+  /** What a user types to remove the service, whoever it belongs to. */
+  removeCommand(): string;
   /** Null when `install` may go on. Changes nothing. */
   blocker(): Promise<ServiceBlocker | null>;
   /** The definition on disk is the one `install` would write. Runs no command. */

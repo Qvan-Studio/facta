@@ -87,6 +87,7 @@ export function systemdManager(deps: ServiceDeps): ServiceManager {
   return {
     kind: "systemd",
     definitionPath: () => unit.path,
+    removeCommand: () => `systemctl --user disable --now ${SYSTEMD_UNIT}`,
     blocker: () => blockerOf(unit),
     isCurrent: async (spec) => (await deps.fs.read(unit.path)) === renderSystemd(spec),
     install: (spec) => install(unit, deps, spec),

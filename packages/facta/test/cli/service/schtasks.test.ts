@@ -147,6 +147,13 @@ describe("the Scheduled Task", () => {
     expect(system.calls.filter((call) => call !== QUERY && call !== LIST)).toEqual([]);
   });
 
+  // For the user's shell: cmd and PowerShell both take the name, with its backslash, in double quotes.
+  it("names the command that removes the task, without running it", () => {
+    const { system, manager } = setup();
+    expect(manager.removeCommand()).toBe('schtasks /Delete /TN "\\Facta-alex-4135aa9d"');
+    expect(system.calls).toEqual([]);
+  });
+
   it("deletes its own task and definition on uninstall", async () => {
     const { system, manager } = setup();
     system.put(FILE, xml);

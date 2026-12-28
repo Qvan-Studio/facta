@@ -81,6 +81,21 @@ describe("what belongs to another Facta home", () => {
     expect(run.out).toContain("/made-up/other");
     expect(programsThere(world)).toBe(false);
   });
+
+  it("includes a service of which nobody can tell the home, with the command that removes it", async () => {
+    const world = await ready();
+    world.fake.service.installed = false;
+    world.fake.service.blocker = { kind: "foreign", home: null };
+    const run = await uninstall(world.ctx, world);
+    expect(run.code).toBe(0);
+    expect(world.fake.service.calls).toEqual([]);
+    expect(run.out).toContain(
+      "A launchd service of Facta's name is registered, but it cannot be told which home it runs. " +
+        "It is left as it is. If it is this home's, remove it: made-up remove command",
+    );
+    expect(run.out).not.toContain("another home");
+    expect(programsThere(world)).toBe(false);
+  });
 });
 
 describe("a step that fails", () => {

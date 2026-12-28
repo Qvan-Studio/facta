@@ -104,6 +104,12 @@ describe("the systemd user unit", () => {
     expect(changes(system.calls)).toEqual([]);
   });
 
+  it("names the command that removes the unit, without running it", () => {
+    const { system, manager } = setup();
+    expect(manager.removeCommand()).toBe("systemctl --user disable --now facta.service");
+    expect(system.calls).toEqual([]);
+  });
+
   it("disables, removes and reloads on uninstall", async () => {
     const { system, manager } = setup();
     system.put(FILE, renderSystemd(spec));
