@@ -23,7 +23,7 @@ export interface TrustOpDeps {
 }
 
 /** A key epoch wraps to at most 64 keys, and one is the recovery key's. */
-const MAX_EPOCH_DEVICES = 63;
+export const MAX_EPOCH_DEVICES = 63;
 
 export interface EpochOpDeps extends TrustOpDeps {
   readonly crypto: Crypto;

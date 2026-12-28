@@ -8,6 +8,7 @@ import { clockBeforeUnsent } from "./trust-stamp.ts";
 import {
   buildTrustOp,
   keyEpochStructure,
+  MAX_EPOCH_DEVICES,
   missingWraps,
   pendingChanges,
   withNewEpoch,
@@ -105,6 +106,13 @@ export async function rekeyIfNeeded(deps: RekeyDeps): Promise<readonly string[]>
   // Asked before an epoch key is made: skipped every cycle, they would pile up in the key file.
   if (newEpochWouldNotCount(ops, genesisKey, deps.localDeviceId, deps.clock.wallMs())) {
     deps.log({ event: "rekey-skipped", why: "clock-ahead" });
+    return [];
+  }
+  // No new epoch could be wrapped to everyone, and a throw here would fail every pull. Wraps of an
+  // orphaned epoch wait too: without the new epoch behind them they would leave it current.
+  const introduces = dirty !== null || orphaned.length > 0;
+  if (introduces && replayed.trust.trusted.length > MAX_EPOCH_DEVICES) {
+    deps.log({ event: "rekey-skipped", why: "too-many-devices" });
     return [];
   }
   const clock = await unlessBlocked(deps, () => writingClock(deps));

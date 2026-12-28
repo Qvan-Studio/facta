@@ -1168,6 +1168,10 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   logged too when this device's own clock would not allow a write, which is asked before a key is
   made. A new epoch key whose ops do not reach a store transaction is taken out of the key file
   again.
+- **At most 63 devices.** One `KeyEpoch` wraps to 64 keys, and one is the recovery key's. `facta
+  pair` refuses in a group of 63 trusted devices, before it shows a code and again before the
+  `DeviceAdd`. A group that is larger all the same (two pairings at once) makes no new epoch: the
+  re-key is skipped, with the wraps of orphaned epochs, and logged, and the pull completes.
 - **Trusted-device list.** Built by replaying `DeviceAdd` and `DeviceRemove` ops, each signed by
   the recovery signing key or an already-trusted device. The list is replayed by the signer named
   in `signerKey`, which may differ from the author `deviceId` on device-trust ops. Their plaintext

@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { pairJoiner } from "../../src/app/join.ts";
+import { pairInitiator } from "../../src/app/pair.ts";
 import type { PairSync } from "../../src/app/pairing-channel.ts";
 import { TransportError, type Crypto, type PairingMailbox, type Transport } from "../../src/core/ports/index.ts";
+import { reduceGroup } from "../../src/core/reduce/reduce-group.ts";
+import type { Structure } from "../../src/core/op/types.ts";
+import { testDeviceId } from "../support/ops.ts";
 import { startGroup } from "./sync/replica.ts";
+import { applyOpsInTx } from "../../src/app/apply-ops.ts";
+import { buildTrustOp } from "../../src/app/trust-ops.ts";
 import { relaySettings, RELAY_URL, rotate, runPairing, screen, until, usePairingWorld, type Side } from "./pairing-world.ts";
 
 /* Pairing that is interrupted, times out, or meets a relay that fails: who ends up trusted. */
@@ -246,5 +252,70 @@ describe("the joiner's first pull", () => {
     expect(run.screenJ.lines.join()).toContain('first sync failed');
     expect(run.screenJ.lines.join()).toContain('facta sync');
     expect(run.screenJ.lines.join()).not.toContain("does not show");
+  });
+});
+
+/* A key epoch wraps to at most 63 devices and the recovery key. */
+
+describe("a group that one key epoch cannot hold any more", () => {
+  const world = usePairingWorld();
+
+  async function commit({ replica }: Side, structure: Structure): Promise<void> {
+    const { store, clock, deviceId } = replica;
+    const deps = { store, clock, deviceId, syncGroupId: replica.syncGroupId() };
+    const op = await buildTrustOp(deps, structure);
+    await store.transact((tx) => applyOpsInTx(tx, [op]));
+  }
+
+  /** `count` more trusted devices, with made-up keys. */
+  async function add(host: Side, count: number, prefix = "made-up"): Promise<void> {
+    const { kemPublicKey } = host.replica.crypto.device();
+    for (let i = 0; i < count; i++) {
+      const key = testDeviceId(`${prefix} ${i}`);
+      await commit(host, { type: "device-add/v1", key, kemPublicKey, name: `device ${i}` });
+    }
+  }
+
+  const trusted = async ({ replica }: Side) =>
+    reduceGroup(await replica.store.ops.groupOps(), replica.crypto.group()!.recovery.signPublicKey).trust.trusted;
+
+  it("shows no code at 63 trusted devices, and says why", async () => {
+    const a = await world.host();
+    await add(a, 62);
+    const shown = screen();
+
+    await expect(pairInitiator(a.deps(), shown.ui)).rejects.toThrow("already has 63 devices");
+
+    expect(shown.codes).toEqual([]);
+  });
+
+  it("adds nobody when the last place was taken during the pairing", async () => {
+    const a = await world.host();
+    const j = await world.side();
+    await add(a, 61);
+    const taken = screen(async () => {
+      await add(a, 1, "quicker");
+      return true;
+    });
+
+    await expect(runPairing(a, j, { screenA: taken })).rejects.toThrow("already has 63 devices");
+
+    expect(await trusted(a)).not.toContain(j.replica.deviceId);
+  });
+
+  it("still completes a pull when it is larger already, and logs the key change it skips", async () => {
+    const a = await world.host();
+    await add(a, 64);
+    await a.replica.sync.syncOnce();
+    a.replica.clock.advance(1_000);
+    await commit(a, { type: "device-remove/v1", key: testDeviceId("made-up 0") });
+    const held = a.replica.crypto.epochIds();
+
+    await a.replica.sync.syncOnce();
+    await a.replica.sync.pull();
+
+    expect(await trusted(a)).toHaveLength(64);
+    expect(a.replica.logs).toContainEqual({ event: "rekey-skipped", why: "too-many-devices" });
+    expect(a.replica.crypto.epochIds()).toEqual(held);
   });
 });
