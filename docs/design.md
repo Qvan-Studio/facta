@@ -544,8 +544,9 @@ and ops written before sync was turned on are pushed when it is.
 - **Clock skew.**
   - HLC absorbs normal skew: each device advances its clock on receiving a later HLC.
   - A device never emits an HLC more than 5 minutes ahead of its own wall clock. If its stored HLC
-    is already beyond that (its clock was once wrong), it stops writing, and `facta status` tells
-    the user to run `facta device reset`, which gives the device a new id (see
+    is already beyond that (its clock was once wrong), it stops writing, and the refused write tells
+    the user to set the clock right if it is wrong, how long to wait until writing works again, and
+    last, if that is too long, to run `facta device reset`, which gives the device a new id (see
     [Devices and keys](#devices-and-keys)). The new id's clock starts from the wall time: a clock
     is seeded from the frontier without the far-future ops of other ids (`localSeed`), so only the
     device's own stored ops can block its writes.

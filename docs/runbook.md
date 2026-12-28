@@ -54,8 +54,8 @@ Below, `facta` is `~/.facta/current/bin/facta` (Windows: `%USERPROFILE%\.facta\c
     `facta status` on B says that its clock is off from the relay's.
     Set the clock right, turn automatic time on, and run `facta sync` on B at once. Within
     4 minutes, `facta status` on A shows a held op from B with
-    `clock-ahead, its clock is <n> min ahead`. Wait 10 minutes; do not run `facta device reset`,
-    which B's status may suggest until then. **Check:** also, A recalls it and holds nothing.
+    `clock-ahead, its clock is <n> min ahead`. Wait 10 minutes. **Check:** also, A recalls it and
+    holds nothing.
 
 **Check** means: wait a minute, then run this on both machines. The output must be identical.
 
