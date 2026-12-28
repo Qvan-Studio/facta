@@ -6,7 +6,7 @@ import { createKeyRing, type KeyRing } from "./key-ring.ts";
 import { createPairingCrypto } from "./pairing.ts";
 import { sha256Bytes } from "./primitives.ts";
 import { createRecoverySession, deriveRecoveryKeys, generatePhrase, isValidPhrase } from "./recovery.ts";
-import { openPart, sealClearPart, sealPart } from "./seal.ts";
+import { openPart, sealClearPart, sealPart, sealedEpoch } from "./seal.ts";
 import { signHeader, signWithDevice } from "./sign.ts";
 import { createStagedIdentity } from "./staged-identity.ts";
 
@@ -21,7 +21,7 @@ export interface NobleCryptoOptions {
   readonly now?: () => number;
 }
 
-type Bodies = Pick<Crypto, "seal" | "sealClear" | "open" | "signHeader" | "verifyHeader" | "sign" | "verify" | "hash">;
+type Bodies = Pick<Crypto, "seal" | "sealClear" | "open" | "sealedEpoch" | "signHeader" | "verifyHeader" | "sign" | "verify" | "hash">;
 
 /** The epoch `wanted`, else the current one. */
 function sealingKey(ring: KeyRing, wanted?: string): { epochId: string; key: Uint8Array } {
@@ -42,6 +42,7 @@ function bodyOps(ring: KeyRing): Bodies {
     },
     sealClear: (input) => sealClearPart(input.plaintext),
     open: (input) => openPart(input, (epochId) => ring.state().epochs.get(epochId)),
+    sealedEpoch,
     signHeader: (unsigned, signer) => signHeader(unsigned, ring.state(), signer),
     verifyHeader: verifyHeaderSignature,
     sign: (message) => signWithDevice(ring.state(), message),

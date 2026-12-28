@@ -125,6 +125,8 @@ export interface Crypto {
   /** Padded but not encrypted: for the parts of a KeyEpoch op only. */
   sealClear(input: SealInput): Uint8Array;
   open(input: OpenInput): Uint8Array;
+  /** The epoch a part is sealed with, as its blob says; null for a clear part or anything else. */
+  sealedEpoch(blob: Uint8Array): string | null;
 
   /** With the device key, or the recovery key when `signer` is given. */
   signHeader(unsigned: UnsignedOpHeader, signer?: RecoverySession): OpHeader;

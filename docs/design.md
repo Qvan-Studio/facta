@@ -856,7 +856,9 @@ commit as pulled ones, which `app/sync` passes in: `app/snapshot` never imports 
   refused: the removal of such a rotation is dropped. When a
   `KeyEpoch` leaves the log (here, below, or in a rotation taken back) and no other op names its
   epoch, the current epoch goes back to the newest one the log still names, and what is sealed and
-  not sent is sealed again.
+  not sent is sealed again. Its key then leaves the key file, unless something here was sealed with
+  it (sent or not, because the answer to a push can be lost), or this device has added a device
+  since, which pairing hands every key to. The current epoch always stays.
 - **Re-wraps and re-keys in a full group.** The relay keeps no reserve for a `KeyEpoch` that no
   `DeviceRemove` precedes in its request. When a request is refused as `over-quota`, such re-wraps
   ahead of any `DeviceRemove` in it are removed from the log and made again later, so they hold
