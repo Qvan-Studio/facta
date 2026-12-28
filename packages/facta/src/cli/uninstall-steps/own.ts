@@ -1,15 +1,19 @@
 import { realpathSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import type { InitContext } from "../init-steps/contract.ts";
 import { isOwnEntry } from "../agents/own-entry.ts";
 import { installLayout } from "../install/layout.ts";
 
-/** Where `path` leads through every link; itself when it cannot be resolved. */
+/**
+ * Where `path` leads through every link. What is not there cannot be resolved, so then the folders
+ * above it are, up to one that is there or the root.
+ */
 function leadsTo(path: string): string {
   try {
     return realpathSync.native(path);
   } catch {
-    return path;
+    const parent = dirname(path);
+    return parent === path ? path : join(leadsTo(parent), basename(path));
   }
 }
 

@@ -26,6 +26,12 @@ function setup() {
 const notLoaded = (system: ReturnType<typeof setup>["system"]) => system.answers.push([PRINT, fail(113)]);
 
 describe("the LaunchAgent", () => {
+  it("names the command that removes the job, without running it", () => {
+    const { system, manager } = setup();
+    expect(manager.removeCommand()).toBe("launchctl bootout gui/501/io.github.qvan-studio.facta");
+    expect(system.calls).toEqual([]);
+  });
+
   it("writes the plist and bootstraps it the first time", async () => {
     const { system, manager } = setup();
     notLoaded(system);

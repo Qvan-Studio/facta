@@ -1,7 +1,8 @@
-import { readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { InitContext } from "../../../src/cli/init-steps/index.ts";
+import { installLayout } from "../../../src/cli/install/layout.ts";
 import { factaPaths } from "../../../src/home/paths.ts";
 import { useWorlds, type FakeWorld } from "../init-steps/context.ts";
 import { codexOf, programsThere, settingsOf, setUp, stateOf, uninstall } from "./world.ts";
@@ -49,6 +50,27 @@ describe.skipIf(process.platform === "win32")("a home registered under another s
     await expectAllRemoved(world, { ...world.ctx, paths: factaPaths({ FACTA_HOME: link }) });
   });
 
+  // What the hook names cannot be resolved then, only its folders above.
+  it("is this home's through a link when the version it leads to is deleted", async () => {
+    const { world, home, link } = await linked();
+    await respell(world, home, link);
+    await rm(installLayout(home).versionDir(world.ctx.version), { recursive: true });
+    await expectAllRemoved(world, world.ctx);
+  });
+
+  it("is not another home's script, also when its version is deleted", async () => {
+    const { world } = await linked();
+    const other = installLayout(join(world.root, "other-home"));
+    await mkdir(other.versionsDir, { recursive: true });
+    await symlink(other.versionDir("0.0.1"), other.current); // leads to nothing
+    await symlink(join(world.root, "other-home"), join(world.root, "other-by-another-name"));
+    const script = installLayout(join(world.root, "other-by-another-name")).entry;
+    const toml = `[mcp_servers.facta]\ncommand = "n"\nargs = ["${script}", "mcp"]\n`;
+    await writeFile(codexOf(world), toml);
+    await uninstall(world.ctx, world);
+    expect(await readFile(codexOf(world), "utf8")).toBe(toml);
+  });
+
   it("is not a relative script, whatever the current folder holds", async () => {
     const { world, home } = await linked();
     const script = "current/node_modules/@qvan-studio/facta/bin/facta.js";
@@ -61,6 +83,19 @@ describe.skipIf(process.platform === "win32")("a home registered under another s
     } finally {
       process.chdir(before);
     }
+    expect(await readFile(codexOf(world), "utf8")).toBe(toml);
+  });
+});
+
+// Looking upwards for a folder that exists has to end at a root that does not.
+describe("a script on a drive or folder that is not there", () => {
+  it("is not this home's", async () => {
+    const world = await setUp(await makeWorld());
+    const root = process.platform === "win32" ? "Q:/made-up" : "/made-up";
+    const script = `${root}/current/node_modules/@qvan-studio/facta/bin/facta.js`;
+    const toml = `[mcp_servers.facta]\ncommand = "n"\nargs = ["${script}", "mcp"]\n`;
+    await writeFile(codexOf(world), toml);
+    await uninstall(world.ctx, world);
     expect(await readFile(codexOf(world), "utf8")).toBe(toml);
   });
 });

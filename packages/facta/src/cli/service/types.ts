@@ -22,12 +22,17 @@ export type ServiceKind = "launchd" | "systemd" | "schtasks";
 /** Why this home cannot have the service. `home` is null when the other one cannot be named. */
 export type ServiceBlocker = { readonly kind: "unavailable" } | { readonly kind: "foreign"; readonly home: string | null };
 
-/** This home's definition: there is none, the manager does not have its job, it does, or it cannot be asked. */
+/**
+ * This home's definition: there is none, the manager does not have its job, it does, or it cannot be
+ * asked. A Windows task of this home counts as loaded without its file.
+ */
 export type Registration = "none" | "idle" | "loaded" | "unreachable";
 
 export interface ServiceManager {
   readonly kind: ServiceKind;
   definitionPath(): string;
+  /** What a user types to remove the service, whoever it belongs to. */
+  removeCommand(): string;
   /** Null when `install` may go on. Changes nothing. */
   blocker(): Promise<ServiceBlocker | null>;
   /** The definition on disk is the one `install` would write. Runs no command. */
@@ -42,7 +47,7 @@ export interface ServiceManager {
   stop(): Promise<void>;
   /** Removes this home's definition, for `uninstall` and `init --no-service`. */
   uninstall(): Promise<void>;
-  /** Runs no command when this home has no definition. */
+  /** Runs no command when this home has no definition, except on Windows, where the task can outlive it. */
   registration(): Promise<Registration>;
   /** Runs no command when this home has no definition. "running" also needs the daemon to answer. */
   state(): Promise<ServiceState>;

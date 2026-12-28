@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DaemonRefusedError, type InitContext } from "../../../src/cli/init-steps/index.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
+import { ServiceError } from "../../../src/cli/service/index.ts";
 import { uninstallSteps } from "../../../src/cli/uninstall-steps/index.ts";
 import { useWorlds, type FakeWorld } from "../init-steps/context.ts";
 import { codexOf, programsThere, settingsOf, setUp, stateOf, uninstall } from "./world.ts";
@@ -79,6 +80,21 @@ describe("what belongs to another Facta home", () => {
     expect(run.code).toBe(0);
     expect(world.fake.service.calls).toEqual([]);
     expect(run.out).toContain("/made-up/other");
+    expect(programsThere(world)).toBe(false);
+  });
+
+  it("includes a service of which nobody can tell the home, with the command that removes it", async () => {
+    const world = await ready();
+    world.fake.service.installed = false;
+    world.fake.service.blocker = { kind: "foreign", home: null };
+    const run = await uninstall(world.ctx, world);
+    expect(run.code).toBe(0);
+    expect(world.fake.service.calls).toEqual([]);
+    expect(run.out).toContain(
+      "A launchd service of Facta's name is registered, but it cannot be told which home it runs. " +
+        "It is left as it is. If it is this home's, remove it: made-up remove command",
+    );
+    expect(run.out).not.toContain("another home");
     expect(programsThere(world)).toBe(false);
   });
 });
@@ -162,6 +178,43 @@ describe("the programs stay while something still points at them", () => {
     expect(run.out).toMatch(/✗ service /);
     expect(run.out).toMatch(/✗ programs .*service/);
     expect(programsThere(world)).toBe(true);
+  });
+
+  it("is a service that the service manager could not remove, until a second run does", async () => {
+    const world = await ready();
+    world.fake.service.uninstallError = new ServiceError("systemctl --user disable --now facta.service failed: made-up refusal");
+    const run = await uninstall(world.ctx, world);
+    expect(run.code).toBe(1);
+    expect(run.out).toMatch(/✗ service .*failed: made-up refusal/);
+    expect(run.out).toContain("\n  To finish, run: made-up remove command\n  Then run: ");
+    expect(run.out).toMatch(/✗ programs .*service/);
+    expect(programsThere(world)).toBe(true);
+    world.fake.service.uninstallError = null;
+    expect((await uninstall(world.ctx, world)).code).toBe(0);
+    expect(programsThere(world)).toBe(false);
+  });
+
+  it("is a service that is still there after its removal, with the command to run", async () => {
+    const world = await ready();
+    const service = { ...world.ctx.service!, uninstall: () => Promise.resolve() };
+    const run = await uninstall({ ...world.ctx, service }, world);
+    expect(run.code).toBe(1);
+    expect(run.out).toMatch(/✗ service .*still registered/);
+    expect(run.out).toContain("\n  To finish, run: made-up remove command\n  Then run: ");
+  });
+
+  // A Windows task can be registered without its definition file, so no line may point at that file.
+  it("names a Windows task by what it is, not by its definition file", async () => {
+    const world = await ready();
+    const service = { ...world.ctx.service!, kind: "schtasks" as const };
+    const removed = await uninstall({ ...world.ctx, service }, world);
+    expect(removed.out).toMatch(/→ service +remove Facta's task in Task Scheduler\n/);
+    expect(removed.out).not.toContain("made-up.plist");
+    const other = await ready();
+    const stuck = { ...other.ctx.service!, kind: "schtasks" as const, uninstall: () => Promise.resolve() };
+    const run = await uninstall({ ...other.ctx, service: stuck }, other);
+    expect(run.out).toMatch(/✗ programs .*still used by Facta's task in Task Scheduler/);
+    expect(run.out).not.toContain("made-up.plist");
   });
 
   it("is a daemon that still answers after it was asked to stop", async () => {

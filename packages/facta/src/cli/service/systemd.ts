@@ -87,6 +87,8 @@ export function systemdManager(deps: ServiceDeps): ServiceManager {
   return {
     kind: "systemd",
     definitionPath: () => unit.path,
+    // Not `disable --now`: with the unit file gone it gives up before it stops anything. `;`, so both run.
+    removeCommand: () => `systemctl --user stop ${SYSTEMD_UNIT}; systemctl --user disable ${SYSTEMD_UNIT}`,
     blocker: () => blockerOf(unit),
     isCurrent: async (spec) => (await deps.fs.read(unit.path)) === renderSystemd(spec),
     install: (spec) => install(unit, deps, spec),
@@ -105,7 +107,8 @@ export function systemdManager(deps: ServiceDeps): ServiceManager {
     },
     async uninstall() {
       if ((await unit.definition()).owner !== "this") return;
-      await unit.succeeds("disable", "--now", SYSTEMD_UNIT);
+      // Without its file a unit that still runs cannot be told as this home's, so a failure keeps it.
+      await unit.systemctl("disable", "--now", SYSTEMD_UNIT);
       await deps.fs.remove(unit.path);
       await unit.succeeds("daemon-reload");
     },

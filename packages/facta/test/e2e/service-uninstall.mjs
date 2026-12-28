@@ -7,7 +7,7 @@ import { installedPackage } from "./daemon-control.mjs";
 import { childEnv } from "./env.mjs";
 import { assertServiceAllowed } from "./preflight.mjs";
 import { run } from "./run.mjs";
-import { factaStatus } from "./service-checks.mjs";
+import { assertNoServiceDefinition, factaStatus } from "./service-checks.mjs";
 
 /*
  * Ends the E2E's service run: the installed `facta uninstall --yes` in `--home`, then a check that
@@ -49,5 +49,6 @@ if (existsSync(join(installedPackage(home), "bin", "facta.js"))) {
   checkNothingPoints(await uninstall());
   process.stdout.write("Uninstalled Facta.\n");
 } else {
+  assertNoServiceDefinition(home);
   process.stdout.write("Nothing installed; nothing to remove.\n");
 }

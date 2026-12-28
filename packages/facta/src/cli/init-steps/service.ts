@@ -1,6 +1,6 @@
 import { npxForHome } from "../npx-for-home.ts";
 import { serviceSpec } from "../service/spec.ts";
-import { ServiceRefusedError, type ServiceBlocker, type ServiceManager } from "../service/types.ts";
+import { ServiceError, ServiceRefusedError, type ServiceBlocker, type ServiceManager } from "../service/types.ts";
 import { StepFailure, type InitContext, type InitStep, type SkippedPlan, type StepPlan } from "./contract.ts";
 import { DaemonStartError, installAndStart, runningVersion, stopDaemon } from "./service-control.ts";
 
@@ -104,10 +104,21 @@ async function replaceOwn(ctx: InitContext, service: ServiceManager): Promise<vo
   }
 }
 
+/** For `--no-service`. A failure fails this step only: the agents must still be set up. */
+async function removeDefinition(service: ServiceManager): Promise<void> {
+  try {
+    await service.uninstall();
+  } catch (error) {
+    if (!(error instanceof ServiceError)) throw error;
+    const manual = `To finish, run: ${service.removeCommand()}\n  Then delete ${service.definitionPath()}.`;
+    throw new StepFailure(`Could not remove the service: ${error.message}`, manual);
+  }
+}
+
 async function apply(ctx: InitContext): Promise<void | SkippedPlan> {
   const { service } = ctx;
   if (service === null) return;
-  if (!ctx.installService) return service.uninstall();
+  if (!ctx.installService) return removeDefinition(service);
   try {
     if ((await service.state()) === "running") return await replaceOwn(ctx, service);
     await stopThenStart(ctx, service);

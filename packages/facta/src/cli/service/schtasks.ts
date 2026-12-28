@@ -87,11 +87,13 @@ async function install(scheduled: Scheduled, deps: ServiceDeps, spec: ServiceSpe
   return { changed, started: false };
 }
 
-async function registration(scheduled: Scheduled, deps: ServiceDeps): Promise<Registration> {
-  if (!(await scheduled.written())) return "none";
+/** The task outlives a deleted definition file, so it is asked for first. */
+async function registration(scheduled: Scheduled): Promise<Registration> {
   const { owner } = await scheduled.query();
-  if (owner === "unknown" || owner === "unanswered") return "unreachable";
-  return owner === "this" ? "loaded" : "idle";
+  if (owner === "this") return "loaded";
+  // Without a file, a manager that does not answer must not hold up a home that never had a service.
+  if (!(await scheduled.written())) return "none";
+  return owner === "unknown" || owner === "unanswered" ? "unreachable" : "idle";
 }
 
 async function state(scheduled: Scheduled, deps: ServiceDeps): Promise<ServiceState> {
@@ -103,7 +105,6 @@ async function state(scheduled: Scheduled, deps: ServiceDeps): Promise<ServiceSt
 }
 
 async function uninstall(scheduled: Scheduled, deps: ServiceDeps): Promise<void> {
-  if (!(await scheduled.written())) return;
   if ((await scheduled.query()).owner === "this") {
     await deps.daemon.shutdownAndWait(STOP_TIMEOUT_MS);
     await scheduled.schtasks("/Delete", "/TN", scheduled.name, "/F");
@@ -116,6 +117,7 @@ export function schtasksManager(deps: ServiceDeps): ServiceManager {
   return {
     kind: "schtasks",
     definitionPath: () => scheduled.path,
+    removeCommand: () => `schtasks /Delete /TN "${scheduled.name}"`,
     blocker: async () => blockerOf(await scheduled.query()),
     isCurrent: async (spec) => (await deps.fs.read(scheduled.path)) === scheduled.render(spec),
     install: (spec) => install(scheduled, deps, spec),
@@ -133,7 +135,7 @@ export function schtasksManager(deps: ServiceDeps): ServiceManager {
       if (await scheduled.written()) await deps.daemon.shutdownAndWait(STOP_TIMEOUT_MS);
     },
     uninstall: () => uninstall(scheduled, deps),
-    registration: () => registration(scheduled, deps),
+    registration: () => registration(scheduled),
     state: () => state(scheduled, deps),
   };
 }

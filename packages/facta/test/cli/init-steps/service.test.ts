@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DaemonRefusedError } from "../../../src/cli/init-steps/index.ts";
-import { ServiceRefusedError } from "../../../src/cli/service/index.ts";
+import { DaemonRefusedError, StepFailure } from "../../../src/cli/init-steps/index.ts";
+import { ServiceError, ServiceRefusedError } from "../../../src/cli/service/index.ts";
 import { writeDaemonInfo } from "../../../src/home/daemon-info.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { runStep, step, useWorlds, type FakeWorld } from "./context.ts";
@@ -217,6 +217,17 @@ describe("the service step", () => {
       const { world, ctx } = await withDefinition(false);
       expect(await runStep("service", ctx)).toMatchObject({ state: "change", detail: expect.stringContaining("remove") as string });
       expect(world.fake.service.calls).toEqual(["uninstall"]);
+    });
+
+    // An error that is not a `StepFailure` would end the run, with the agents not set up.
+    it("fails only this step when the definition cannot be removed", async () => {
+      const { world, ctx } = await withDefinition(false);
+      world.fake.service.uninstallError = new ServiceError("made-up refusal");
+      const failure = await step("service").apply(ctx).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(StepFailure);
+      expect(failure).toMatchObject({ message: expect.stringContaining("made-up refusal") as string });
+      const file = world.ctx.service!.definitionPath();
+      expect((failure as StepFailure).manual).toBe(`To finish, run: made-up remove command\n  Then delete ${file}.`);
     });
 
     it("leaves a loaded service and says that it is still used", async () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { factaNode } from "./assert-install.mjs";
 import { daemonPid, installedPackage } from "./daemon-control.mjs";
@@ -40,6 +40,21 @@ export async function checkRunning(home, env, version) {
   assert.equal(status.daemon.daemonVersion, version);
   assert.equal(status.install.current, version);
   return status.service;
+}
+
+/** Where each platform's definition lies in a home that sets neither XDG_CONFIG_HOME nor FACTA_HOME. */
+const DEFINITIONS = [
+  ["Library", "LaunchAgents", "io.github.qvan-studio.facta.plist"],
+  [".config", "systemd", "user", UNIT],
+  [".facta", "service", "facta-task.xml"],
+];
+
+/** For a home without an installed package: no program can be asked, so the files are looked for. */
+export function assertNoServiceDefinition(home) {
+  for (const parts of DEFINITIONS) {
+    const path = join(home, ...parts);
+    assert.ok(!existsSync(path), `the service definition ${path} is left, without an installed package`);
+  }
 }
 
 /** Content and modification time: a rewrite shows even when nothing changed. */
