@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createServiceManager } from "../../../src/cli/service/index.ts";
+import { createServiceManager, type ServiceManager } from "../../../src/cli/service/index.ts";
 import { renderSystemd } from "../../../src/cli/service/render-systemd.ts";
 import { serviceSpec } from "../../../src/cli/service/spec.ts";
 import { fail, fakeSystem } from "./fakes.ts";
@@ -108,6 +108,31 @@ describe("the systemd user unit", () => {
     const { system, manager } = setup();
     expect(manager.removeCommand()).toBe("systemctl --user disable --now facta.service");
     expect(system.calls).toEqual([]);
+  });
+
+  it("keeps the unit file when disable fails, and says what systemctl said", async () => {
+    const { system, manager } = setup();
+    system.put(FILE, renderSystemd(spec));
+    system.answers.push([`${SYSTEMCTL} disable`, fail(1, "Failed to connect to bus\nmore")]);
+    await expect(manager.uninstall()).rejects.toThrow("disable --now facta.service failed: Failed to connect to bus");
+    expect(system.read(FILE)).toBe(renderSystemd(spec));
+    expect(system.calls).toEqual([`${SYSTEMCTL} disable --now facta.service`]);
+  });
+
+  // The unit is disabled and stopped by then: the second run must still find it and remove the file.
+  it("can finish after the file could not be removed", async () => {
+    const { system } = setup();
+    system.put(FILE, renderSystemd(spec));
+    let locked = true;
+    const { fs } = system.deps;
+    const remove = (path: string) => (locked ? Promise.reject(new Error("EACCES")) : fs.remove(path));
+    const manager = createServiceManager("linux", { ...system.deps, fs: { ...fs, remove } }) as ServiceManager;
+    await expect(manager.uninstall()).rejects.toThrow("EACCES");
+    system.answers.push([`${SYSTEMCTL} is-`, fail(1)]);
+    expect(await manager.registration()).toBe("idle");
+    locked = false;
+    await manager.uninstall();
+    expect(system.files.size).toBe(0);
   });
 
   it("disables, removes and reloads on uninstall", async () => {

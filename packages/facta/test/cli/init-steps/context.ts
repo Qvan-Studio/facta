@@ -47,6 +47,8 @@ export interface FakeService {
   installed: boolean;
   blocker: ServiceBlocker | null;
   installError: Error | null;
+  /** Makes `uninstall` fail; the definition stays. */
+  uninstallError: Error | null;
   /** Makes `start` and `restart` fail. */
   restartError: Error | null;
   /** Whether the manager has the job of an installed definition. */
@@ -90,6 +92,7 @@ function fakeManager(home: string, fake: FakeWorld["fake"]): ServiceManager {
     stop: () => bringUp("stop"),
     uninstall: () => {
       service.calls.push("uninstall");
+      if (service.uninstallError !== null) return Promise.reject(service.uninstallError);
       service.installed = false;
       return Promise.resolve();
     },
@@ -190,7 +193,7 @@ async function makeWorld(options: WorldOptions = {}): Promise<FakeWorld> {
     shutdowns: 0,
     shutdownError: null,
     nodeCheck: ok(`${process.versions.node}\n`),
-    service: { calls: [], installed: false, blocker: null, installError: null, broken: [], spec: null, restartError: null, loaded: true, holder: false, unreachable: false },
+    service: { calls: [], installed: false, blocker: null, installError: null, uninstallError: null, broken: [], spec: null, restartError: null, loaded: true, holder: false, unreachable: false },
   };
   const ctx: InitContext = {
     paths,

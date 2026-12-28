@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DaemonRefusedError, type InitContext } from "../../../src/cli/init-steps/index.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
+import { ServiceError } from "../../../src/cli/service/index.ts";
 import { uninstallSteps } from "../../../src/cli/uninstall-steps/index.ts";
 import { useWorlds, type FakeWorld } from "../init-steps/context.ts";
 import { codexOf, programsThere, settingsOf, setUp, stateOf, uninstall } from "./world.ts";
@@ -177,6 +178,20 @@ describe("the programs stay while something still points at them", () => {
     expect(run.out).toMatch(/✗ service /);
     expect(run.out).toMatch(/✗ programs .*service/);
     expect(programsThere(world)).toBe(true);
+  });
+
+  it("is a service that the service manager could not remove, until a second run does", async () => {
+    const world = await ready();
+    world.fake.service.uninstallError = new ServiceError("systemctl --user disable --now facta.service failed: made-up refusal");
+    const run = await uninstall(world.ctx, world);
+    expect(run.code).toBe(1);
+    expect(run.out).toMatch(/✗ service .*failed: made-up refusal/);
+    expect(run.out).toContain("To finish, remove ");
+    expect(run.out).toMatch(/✗ programs .*service/);
+    expect(programsThere(world)).toBe(true);
+    world.fake.service.uninstallError = null;
+    expect((await uninstall(world.ctx, world)).code).toBe(0);
+    expect(programsThere(world)).toBe(false);
   });
 
   it("is a daemon that still answers after it was asked to stop", async () => {

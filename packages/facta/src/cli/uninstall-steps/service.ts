@@ -1,6 +1,6 @@
 import { StepFailure, type InitContext, type InitStep, type StepPlan } from "../init-steps/contract.ts";
 import { npxForHome } from "../npx-for-home.ts";
-import type { ServiceManager } from "../service/types.ts";
+import { ServiceError, type ServiceManager } from "../service/types.ts";
 
 /* The user service of this home. Another home's is left alone. */
 
@@ -40,10 +40,15 @@ async function plan(ctx: InitContext): Promise<StepPlan> {
 async function apply(ctx: InitContext): Promise<void> {
   const { service } = ctx;
   if (service === null) return;
-  await service.uninstall();
-  if ((await service.registration()) !== "none") {
-    throw new StepFailure("The service is still registered.", `To finish, ${removal(ctx, service)} by hand.`);
+  const byHand = `To finish, ${removal(ctx, service)} by hand.`;
+  try {
+    await service.uninstall();
+  } catch (error) {
+    // Any other error would end the whole run, see `step-runner.ts`.
+    if (!(error instanceof ServiceError)) throw error;
+    throw new StepFailure(`Could not remove the service: ${error.message}`, byHand);
   }
+  if ((await service.registration()) !== "none") throw new StepFailure("The service is still registered.", byHand);
 }
 
 export const serviceStep: InitStep = { name: "service", plan, apply };
