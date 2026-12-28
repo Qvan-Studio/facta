@@ -15,6 +15,10 @@ export default defineConfig({
         // They start real daemons: `bun run test:e2e:sync` (vitest.e2e.config.ts).
         exclude: [...configDefaults.exclude, "**/*.e2e.test.ts"],
         environment: "node",
+        // Slow Windows runners need more than vitest's 5 s for tests that start daemons or copy an
+        // installation. A test that checks speed sets its own, shorter limit.
+        testTimeout: 20_000,
+        hookTimeout: 20_000,
       },
     })),
   },
