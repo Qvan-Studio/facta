@@ -81,7 +81,8 @@ describe("what a service manager asks of the daemon", () => {
     expect(await daemonControl(paths).stop(5_000)).toBe(true);
   });
 
-  it("returns at once when no daemon runs", async () => {
+  // The limit is the check: waiting out the 5 s it is given must fail here.
+  it("returns at once when no daemon runs", { timeout: 5_000 }, async () => {
     const { paths } = await world(() => undefined);
     await expect(serviceDaemon(paths).shutdownAndWait(5_000)).resolves.toBeUndefined();
   });

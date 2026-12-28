@@ -85,7 +85,8 @@ describe("the device commands and secrets", { timeout: 60_000 }, () => {
     const retired = (await keysOf(a)).device.signSeed;
 
     const screen = terminal(a, true);
-    expect(await runDevice(["remove", bId.slice(0, 12), "--yes"], { ...screen.io, control: testControl(a) })).toBe(0);
+    // "--": an id is random base64url and may start with "-", which would read as an option.
+    expect(await runDevice(["remove", "--yes", "--", bId.slice(0, 12)], { ...screen.io, control: testControl(a) })).toBe(0);
     expect(await runDevice(["reset", "--force"], { ...screen.io, control: testControl(a) })).toBe(0);
 
     const words: string[] = [];
