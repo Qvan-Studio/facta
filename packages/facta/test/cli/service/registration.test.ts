@@ -160,8 +160,11 @@ describe("undoing what was partly registered", () => {
 describe("the registration of this home's definition", () => {
   it.each(CASES)("is idle or loaded on $platform", async (made) => {
     const { system, manager, spec, file } = setup(made);
+    if (made.platform === "win32") made.fresh(system);
     expect(await manager.registration()).toBe("none");
-    expect(system.calls).toEqual([]);
+    // On Windows the task is asked for: it can be there without its file.
+    if (made.platform !== "win32") expect(system.calls).toEqual([]);
+    system.answers.length = 0;
     system.put(file, made.platform === "linux" ? renderSystemd(spec) : "made up");
     if (made.platform === "darwin") system.put(file, "<key>FACTA_HOME</key><string>/Users/alex/.facta</string>");
     if (made.platform === "win32") system.answers.push([QUERY, ok(WINDOWS_TASK)]);
