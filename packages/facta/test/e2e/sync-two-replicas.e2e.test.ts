@@ -7,7 +7,7 @@ import { waitForConvergence, waitForIndexing, waitForStatus } from "./helpers/co
 import type { Recalled } from "./helpers/mcp-client.ts";
 import { installPackage } from "./helpers/package.ts";
 import { pair } from "./helpers/pairing.ts";
-import { createWorld, type World } from "./helpers/processes.ts";
+import { checkDecoys, createWorld, type World } from "./helpers/processes.ts";
 import { freePort, startRelay, type RelayProcess } from "./helpers/relay-process.ts";
 import { createReplica, type Replica } from "./helpers/replica.ts";
 import { byteVariants, findNeedles, listFiles, needleVariants, scanDir } from "./helpers/scan-plaintext.ts";
@@ -34,6 +34,7 @@ describe("two replicas through a self-hosted relay", () => {
 
   beforeAll(async () => {
     world = await createWorld();
+    await checkDecoys(world);
     const entry = await installPackage(world.root);
     const repo = join(world.root, "repo");
     await mkdir(join(repo, ".git"), { recursive: true });
