@@ -66,8 +66,11 @@ describe("pruneVersions", () => {
   it("reports a version it moved aside but could not delete, under no version name", async () => {
     const layout = await withDirs("0.1.0");
     const rm = (): Promise<void> => Promise.reject(new Error("EBUSY"));
-    expect(await pruneVersions(layout, [], { rm })).toEqual({ removed: [], skipped: ["0.1.0"], recent: [] });
-    expect((await left(layout.versionsDir))[0]).toMatch(/^0\.1\.0\.tmp-/);
+    const result = await pruneVersions(layout, [], { rm });
+    const [there] = await left(layout.versionsDir);
+    expect(there).toMatch(/^0\.1\.0\.tmp-[0-9a-f]{12}$/);
+    // The name of the folder that is really there: the user is told to delete it.
+    expect(result).toEqual({ removed: [], skipped: [there], recent: [] });
   });
 
   it("does nothing before anything is installed", async () => {

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { readdir, rename, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { packageIn } from "../../home/install-paths.ts";
 import { readInstallJson } from "../../home/installed-home.ts";
 import { isVersion } from "./compare-versions.ts";
@@ -49,18 +49,28 @@ export async function isFactaVersion(dir: string): Promise<boolean> {
 
 type Outcome = "removed" | "skipped" | "recent" | "kept";
 
+/** What happened, and under which name the folder is now. */
+interface Pruned {
+  readonly outcome: Outcome;
+  readonly name: string;
+}
+
 /**
  * A version is renamed first, so one that is in use (Windows) stays whole and one that is only
  * partly deleted no longer carries a version name.
  */
-async function pruneVersion(path: string, deps: PruneDeps): Promise<Outcome> {
+async function pruneVersion(path: string, deps: PruneDeps): Promise<Pruned> {
   const temp = `${path}${TEMP_MARK}${randomBytes(6).toString("hex")}`;
   try {
     await deps.rename(path, temp);
-    await deps.rm(temp, { recursive: true, force: true });
-    return "removed";
   } catch {
-    return "skipped";
+    return { outcome: "skipped", name: basename(path) };
+  }
+  try {
+    await deps.rm(temp, { recursive: true, force: true });
+    return { outcome: "removed", name: basename(path) };
+  } catch {
+    return { outcome: "skipped", name: basename(temp) };
   }
 }
 
@@ -94,10 +104,10 @@ export async function pruneVersions(
   const result: PruneResult = { removed: [], skipped: [], recent: [] };
   for (const name of await listDirectories(layout.versionsDir)) {
     const path = join(layout.versionsDir, name);
-    let outcome: Outcome = "kept";
-    if (isLeftoverOf(name, isVersion)) outcome = await pruneTemp(path, deps);
-    else if (isVersion(name) && !keep.includes(name) && (await isFactaVersion(path))) outcome = await pruneVersion(path, deps);
-    if (outcome !== "kept") result[outcome].push(name);
+    let pruned: Pruned = { outcome: "kept", name };
+    if (isLeftoverOf(name, isVersion)) pruned = { outcome: await pruneTemp(path, deps), name };
+    else if (isVersion(name) && !keep.includes(name) && (await isFactaVersion(path))) pruned = await pruneVersion(path, deps);
+    if (pruned.outcome !== "kept") result[pruned.outcome].push(pruned.name);
   }
   return result;
 }
