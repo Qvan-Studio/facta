@@ -8,6 +8,7 @@ import { unsupportedNodeMessage, unsupportedPlatformMessage } from "../init-step
 import { ownService } from "../init-steps/service-control.ts";
 import { compareVersions } from "../install/compare-versions.ts";
 import { readCurrent } from "../install/current-link.ts";
+import { foreignCurrentMessage } from "../install/foreign-current.ts";
 import { installLayout, type InstallLayout } from "../install/layout.ts";
 import { inherit, latestVersion, npmCommand, type NpmCommand } from "../npm.ts";
 import { applySteps, messageOf, planSteps } from "../step-runner.ts";
@@ -80,6 +81,12 @@ async function upgrade(flags: Flags, io: UpgradeIo): Promise<number> {
   const { force, systemNode } = flags;
   const ctx = await io.createContext({ print: (text) => io.out(`  ${text}`), progress: null }, { systemNode });
   const layout = installLayout(ctx.paths.home);
+  // `upgrade` has no preflight step, and another program's link must not be read as a version.
+  const foreign = await foreignCurrentMessage(layout);
+  if (foreign !== null) {
+    io.err(`facta upgrade: ${foreign}`);
+    return 1;
+  }
   const current = await readCurrent(layout);
   if (current === null) {
     io.err(`facta upgrade: Facta is not set up in ${ctx.paths.home}; run ${npxCommand("init")}`);

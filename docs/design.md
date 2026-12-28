@@ -257,7 +257,9 @@ however many agent tools are open.
   - `init` copies the running package and its dependencies, not the whole `node_modules` around
     it. It leaves out `onnxruntime-web` and the other platforms' ONNX binaries, which never load.
     A linked install (pnpm, bun) is refused. An `init` older than `current` refuses before it
-    changes anything.
+    changes anything. So do `init` and `upgrade` unless `current` is absent or Facta's (a link into
+    this home's `versions/`, to a Facta version or to a deleted one): anything else there suggests
+    that the home is another program's.
   - Each version holds its own copy of the Node that ran its `init`, in `bin/node` (`node.exe` on
     Windows). Agents, hooks and the MCP shim's daemon run it as `~/.facta/current/bin/node`, a path
     that never changes, so removing or upgrading the user's Node leaves an installed Facta working.

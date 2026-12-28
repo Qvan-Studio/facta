@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readdir, readFile, readlink, realpath, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, readlink, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "smol-toml";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +12,9 @@ import { nodeIn } from "../../../src/home/install-paths.ts";
 import { nextSteps } from "../../../src/cli/next-steps.ts";
 import { factaPaths } from "../../../src/home/paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
+import { folderContents } from "../../support/folder-contents.ts";
 import { snapshot, useWorlds, type FakeWorld } from "../init-steps/context.ts";
+import { FOREIGN } from "../install/foreign-homes.ts";
 
 const DAEMON_INFO = {
   httpPort: 4000,
@@ -238,6 +240,24 @@ describe("facta init", () => {
     expect(run.code).toBe(1);
     expect(run.err).toContain(`Facta ${FACTA_VERSION} is installed, which is newer than this package (0.0.9)`);
     expect(await snapshot(world.root)).toEqual(before);
+  });
+
+  it.each(FOREIGN)("refuses a home where current is %s, and changes nothing", async (_name, arrange) => {
+    const world = await makeWorld();
+    const message = await arrange(world.ctx.paths.home);
+    const before = await folderContents(world.root);
+    const run = await init(world);
+    expect(run).toEqual({ code: 1, out: "", err: `facta init: ${message}` });
+    expect(await folderContents(world.root)).toEqual(before);
+  });
+
+  it("sets current again when the version it led to was deleted", async () => {
+    const world = await makeWorld();
+    await init(world);
+    const layout = installLayout(world.ctx.paths.home);
+    await rm(layout.versionDir(FACTA_VERSION), { recursive: true });
+    expect(await init(world)).toMatchObject({ code: 0, err: "" });
+    expectInstalled(world);
   });
 
   it("switches current to a newer package and stops the running daemon", async () => {

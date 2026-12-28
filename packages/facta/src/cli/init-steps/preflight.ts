@@ -1,6 +1,7 @@
 import { npxCommand } from "../../home/npx-command.ts";
 import { compareVersions } from "../install/compare-versions.ts";
 import { readCurrent } from "../install/current-link.ts";
+import { foreignCurrentMessage } from "../install/foreign-current.ts";
 import { installLayout } from "../install/layout.ts";
 import { findPackageSource } from "../install/package-source.ts";
 import type { InitContext, InitStep, StepPlan } from "./contract.ts";
@@ -38,7 +39,11 @@ async function check(ctx: InitContext): Promise<StepPlan> {
   const tooOld = unsupportedNodeMessage(ctx.nodeVersion);
   if (tooOld !== null) throw new Error(tooOld);
   await findPackageSource(ctx.entryPath); // throws for a source checkout or a linked install
-  const current = await readCurrent(installLayout(ctx.paths.home));
+  const layout = installLayout(ctx.paths.home);
+  // Before the versions: another program's link must not be read as the Facta version in use.
+  const foreign = await foreignCurrentMessage(layout);
+  if (foreign !== null) throw new Error(foreign);
+  const current = await readCurrent(layout);
   if (current !== null && compareVersions(current, ctx.version) > 0) {
     throw new Error(
       `Facta ${current} is installed, which is newer than this package (${ctx.version}). Run ${npxCommand("init", "latest")}.`,

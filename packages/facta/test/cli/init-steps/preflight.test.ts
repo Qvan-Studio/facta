@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { unsupportedPlatformMessage } from "../../../src/cli/init-steps/preflight.ts";
 import { step, useWorlds } from "./context.ts";
 import { factaPkg, writeTree } from "../install/fake-tree.ts";
+import { FOREIGN } from "../install/foreign-homes.ts";
 
 describe("unsupportedPlatformMessage", () => {
   it.each([
@@ -58,5 +59,13 @@ describe("the preflight step", () => {
     await writeTree(join(root, "checkout"), factaPkg({}, "packages/facta"));
     const entryPath = join(root, "checkout", "packages", "facta", "bin", "facta.js");
     await expect(step("preflight").plan({ ...ctx, entryPath })).rejects.toThrow(/must run from the published package/);
+  });
+
+  it.each(FOREIGN)("refuses a home where current is %s", async (_name, arrange) => {
+    const { ctx } = await makeWorld();
+    const message = await arrange(ctx.paths.home);
+    // Exact, so another program's 3.12.1 is not called a newer Facta.
+    await expect(step("preflight").plan(ctx)).rejects.toThrow(new Error(message));
+    expect(message).not.toContain("newer than this package");
   });
 });
