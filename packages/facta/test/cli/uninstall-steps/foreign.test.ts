@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, readlink, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readlink, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { switchCurrent } from "../../../src/cli/install/current-link.ts";
 import { installLayout } from "../../../src/cli/install/layout.ts";
+import { folderContents } from "../../support/folder-contents.ts";
 import { useWorlds, runStep, type FakeWorld } from "../init-steps/context.ts";
 import { programsThere, setUp, uninstall } from "./world.ts";
 
@@ -11,20 +12,6 @@ import { programsThere, setUp, uninstall } from "./world.ts";
 
 const makeWorld = useWorlds();
 const ready = async (): Promise<FakeWorld> => setUp(await makeWorld());
-
-/** Every file and link under `dir`, with what it holds or leads to. */
-async function snapshot(dir: string): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true });
-  const lines = await Promise.all(
-    entries.map(async (entry) => {
-      const path = join(dir, entry.name);
-      if (entry.isSymbolicLink()) return [`${path} -> ${await readlink(path)}`];
-      if (entry.isDirectory()) return [`${path}/`, ...(await snapshot(path))];
-      return [`${path}: ${await readFile(path, "utf8")}`];
-    }),
-  );
-  return lines.flat().sort();
-}
 
 async function put(path: string, text = "mine"): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
@@ -53,20 +40,20 @@ describe("a FACTA_HOME that is another program's folder", () => {
     const world = await makeWorld();
     const { home } = world.ctx.paths;
     await pyenvLike(home);
-    const before = await snapshot(home);
+    const before = await folderContents(home);
     const run = await uninstall(world.ctx, world, purge);
     expect(run.code).toBe(0);
-    expect(await snapshot(home)).toEqual(before);
+    expect(await folderContents(home)).toEqual(before);
   });
 
   it("loses no version to the current step of init", async () => {
     const world = await makeWorld();
     const { home } = world.ctx.paths;
     await pyenvLike(home);
-    await rm(join(home, "current")); // init takes over `current`; the versions are what is at stake
-    const before = await snapshot(join(home, "versions"));
+    await rm(join(home, "current")); // init refuses another program's `current`; the versions are what is at stake
+    const before = await folderContents(join(home, "versions"));
     for (const name of ["home", "version", "current"]) await runStep(name, world.ctx);
-    const after = await snapshot(join(home, "versions"));
+    const after = await folderContents(join(home, "versions"));
     expect(after).toEqual(expect.arrayContaining(before));
   });
 

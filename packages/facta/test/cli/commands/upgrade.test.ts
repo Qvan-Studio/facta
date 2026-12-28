@@ -8,7 +8,9 @@ import { installLayout } from "../../../src/cli/install/layout.ts";
 import { writeDaemonInfo } from "../../../src/home/daemon-info.ts";
 import { entryIn } from "../../../src/home/install-paths.ts";
 import { FACTA_VERSION } from "../../../src/ipc/version.ts";
+import { folderContents } from "../../support/folder-contents.ts";
 import { runStep, useWorlds, type FakeWorld } from "../init-steps/context.ts";
+import { FOREIGN } from "../install/foreign-homes.ts";
 
 /* `facta upgrade` over a fake world. The npm registry is a fake runner: nothing contacts it. */
 
@@ -185,6 +187,18 @@ describe("facta upgrade", () => {
     expect(await current(world)).toContain(FACTA_VERSION);
     expect((await upgrade(older, { args: ["--force"] })).code).toBe(0);
     expect(await current(world)).toContain("0.0.9");
+  });
+
+  describe.each([[[]], [["--force"]]])("with %j", (args) => {
+    it.each(FOREIGN)("refuses a home where current is %s, and changes nothing", async (_name, arrange) => {
+      const world = await setUp();
+      const message = await arrange(world.ctx.paths.home);
+      const before = await folderContents(world.root);
+      const run = await upgrade(world, { args });
+      expect(run).toEqual({ code: 1, out: "", err: `facta upgrade: ${message}`, npm: [] });
+      expect(await folderContents(world.root)).toEqual(before);
+      expect(world.fake.service.calls).toEqual([]);
+    });
   });
 
   it("asks for init first", async () => {
