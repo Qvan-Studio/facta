@@ -1,6 +1,7 @@
 import { TransportError } from "../../core/ports/index.ts";
 import { opSigner, type Op } from "../../core/op/types.ts";
 import { reduceGroup } from "../../core/reduce/reduce-group.ts";
+import { pendingChanges } from "../trust-ops.ts";
 import type { SyncDeps } from "./types.ts";
 
 /*
@@ -32,7 +33,7 @@ type Deps = Pick<SyncDeps, "store" | "crypto" | "localDeviceId">;
 interface Standing {
   /** The log has an accepted DeviceAdd of this device. */
   readonly added: boolean;
-  /** It has one after the removal too, that the log cannot judge yet. */
+  /** The log cannot judge yet: a held header, or an add by a signer it does not know, may undo the removal. */
   readonly returning: boolean;
   readonly trusted: boolean;
 }
@@ -52,7 +53,10 @@ async function standing({ store, crypto, localDeviceId }: Deps): Promise<Standin
   );
   // Added again, by a key whose RecoveryRotate has not arrived: only a pull can tell (`ops` is in order).
   const known = new Set(trust.knownSigners);
-  const returning = removedAt !== -1 && ops.slice(removedAt + 1).some((op) => isAdd(op) && !known.has(opSigner(op)));
+  const addedAgain = removedAt !== -1 && ops.slice(removedAt + 1).some((op) => isAdd(op) && !known.has(opSigner(op)));
+  // A held header may say it is trusted again (a removal of its remover, say): a pull gets the body.
+  const { coming } = await pendingChanges(store, ops, group.recovery.signPublicKey);
+  const returning = addedAgain || coming.has(localDeviceId);
   return { added, returning, trusted: trust.trusted.includes(localDeviceId) };
 }
 

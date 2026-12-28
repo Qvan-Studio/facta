@@ -1217,7 +1217,10 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   joins meanwhile can open it. The removed device keeps whatever it already decrypted and, from an
   honest relay, gets nothing written with a later epoch (see the limit under Trusted-device list). A device that has not pulled since still seals with the old
   epoch until it pulls, because a push goes before the pull. The relay does not serve the removed
-  device, so only a dishonest relay could pass those ops on to it. It never held the phrase.
+  device, so only a dishonest relay could pass those ops on to it. It never held the phrase. A
+  device whose own log shows its removal stops there, before any request, unless what it holds back
+  says it is trusted again: a held removal of its remover, say. Then it syncs on, to fetch the
+  body, and the relay decides.
 - **Rotating the recovery phrase (`facta recovery rotate`).** For a phrase that may have been seen.
   It shows a new phrase and asks for three of its words. The relay must not be turning this
   device's waiting changes away for lack of room, and then the pull has to succeed. Then, in
