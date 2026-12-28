@@ -347,8 +347,10 @@ however many agent tools are open.
   - `facta uninstall` takes back what `init` set up, in this order: the agents' entries (so that no
     agent starts the daemon again), the service, the daemon, the programs, and with `--purge` the
     data. A hook, MCP server or table counts as this home's only when the script it runs is this
-    home's `current` or lies under its `versions/`; a service, when its definition names this home.
-    Everything else stays. Two rules protect the user. The programs are deleted only when no hook of
+    home's `current` or lies under its `versions/`; a service, when its definition names this home,
+    and on Windows when the registered task does, with or without its file. Everything else stays;
+    of a service whose home cannot be told, the command that removes it is printed. A service that
+    the manager cannot remove stays, and so do the programs. Two rules protect the user. The programs are deleted only when no hook of
     this home is left in `settings.json`, its service is not registered, its daemon does not answer
     and `daemon.json` names no live process, since a hook without its program fails on every prompt
     and a service without it restarts for ever. A leftover MCP entry does not hold them back. The
@@ -356,7 +358,7 @@ however many agent tools are open.
     what Facta made is removed, by `init`'s pruning too: a version folder with its `install.json` or
     package, a leftover named `<name>.tmp-<12 hex>`, and a `current` that leads into `versions/` to
     such a version or to nothing. A home named two ways (a link) is still this one: a script also
-    counts when its real path lies under the real `versions/`. Only the Claude Code profile that
+    counts when its real path lies under the real `versions/`, also when the file is gone. Only the Claude Code profile that
     `CLAUDE_CONFIG_DIR` names is changed, but every `.claude*` folder in the user's home is read:
     while one holds a hook of this home, the programs stay. `--purge` deletes only in a folder that
     holds `facta.db` or `keys/device.json` and is not the user's home or above it, and takes those
