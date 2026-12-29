@@ -1,5 +1,5 @@
 import { sortByOrderKey } from "../op/order.ts";
-import type { Op } from "../op/types.ts";
+import { opSigner, type Op } from "../op/types.ts";
 import type { RecoveryPublicKeys } from "../ports/crypto.ts";
 import type { TrustState } from "../trust.ts";
 
@@ -32,13 +32,20 @@ export function recipientsByEpoch(ops: readonly Op[], trust: TrustState): Readon
 }
 
 /**
- * Epochs a stored KeyEpoch names and no accepted one does, in introduction order: a removal that
- * arrived late made the replay ignore them, after other devices may have sealed with them.
+ * Epochs a stored KeyEpoch names and no accepted one by a signer that stays does, in introduction
+ * order: a removal that arrived late made the replay ignore them, after other devices may have
+ * sealed with them. `leaving`: signers whose removal is known from a header only. A device that
+ * restores goes by the headers, so it would ignore what they alone announced.
  */
-export function orphanedEpochs(ops: readonly Op[], trust: TrustState): readonly string[] {
-  const accepted = recipientsByEpoch(ops, trust);
+export function orphanedEpochs(
+  ops: readonly Op[],
+  trust: TrustState,
+  leaving: ReadonlySet<string> = new Set(),
+): readonly string[] {
+  const staying = acceptedInOrder(ops, trust).filter((op) => !leaving.has(opSigner(op)));
+  const kept = new Set(staying.flatMap((op) => (op.structure.type === "key-epoch/v1" ? [op.structure.epochId] : [])));
   const named = sortByOrderKey(ops).flatMap((op) =>
-    op.structure.type === "key-epoch/v1" && !accepted.has(op.structure.epochId) ? [op.structure.epochId] : [],
+    op.structure.type === "key-epoch/v1" && !kept.has(op.structure.epochId) ? [op.structure.epochId] : [],
   );
   return [...new Set(named)];
 }

@@ -156,7 +156,8 @@ export interface MissingWraps {
  * One KeyEpoch per epoch this device holds that another trusted device or the current recovery key
  * has no wrap of. Only a wrap counts: a DeviceAdd does not show what its signer handed over, and an
  * epoch made while a device was joining, restoring or resetting was never wrapped to it. An orphaned
- * epoch has no accepted wrap at all, so this device gets one of it too. None of `leaving` gets one.
+ * epoch has no accepted wrap that will last, so this device gets one of it too. None of `leaving`
+ * gets one.
  */
 export function missingWraps(
   deps: Pick<EpochOpDeps, "crypto" | "log">,
@@ -180,8 +181,12 @@ export function missingWraps(
     return wrappedKeys.length === 0 ? [] : [{ type: "key-epoch/v1" as const, epochId, wrappedKeys }];
   };
   const others = devices.filter((device) => device.deviceId !== self);
+  const orphans = new Set(orphanedEpochs(ops, trust, leaving));
   return {
-    orphaned: orphanedEpochs(ops, trust).flatMap((epochId) => wrapsOf(epochId, NONE, devices)),
-    others: [...recipientsByEpoch(ops, trust)].flatMap(([epochId, to]) => wrapsOf(epochId, to, others)),
+    orphaned: [...orphans].flatMap((epochId) => wrapsOf(epochId, NONE, devices)),
+    // One wrap per epoch: an orphan's already goes to everyone.
+    others: [...recipientsByEpoch(ops, trust)].flatMap(([epochId, to]) =>
+      orphans.has(epochId) ? [] : wrapsOf(epochId, to, others),
+    ),
   };
 }

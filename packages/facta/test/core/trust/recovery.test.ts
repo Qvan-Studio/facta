@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentRecovery, epochsDropped, epochsWithoutWrap } from "../../../src/core/trust/recovery.ts";
+import { currentRecovery, epochsDropped, epochsWithoutWrap, orphanedEpochs } from "../../../src/core/trust/recovery.ts";
 import { buildTrustedDevices } from "../../../src/core/trust.ts";
 import type { Op } from "../../../src/core/op/types.ts";
 import { addOp, DEVICE_A, DEVICE_B, epochOp, RECOVERY, removeOp, rotateOp } from "./ops.ts";
@@ -60,5 +60,23 @@ describe("epochsDropped", () => {
     const after = [...ops, removeOp(10, DEVICE_B, DEVICE_A)];
     expect(epochsDropped(after, replay(ops), replay(after))).toEqual([E2]);
     expect(epochsDropped(ops, replay(ops), replay(ops))).toEqual([]);
+  });
+});
+
+describe("orphanedEpochs", () => {
+  const ops = [
+    ...base,
+    epochOp(3, DEVICE_A, E1, [DEVICE_A, DEVICE_B, RECOVERY]),
+    epochOp(4, DEVICE_B, E2, [DEVICE_A, DEVICE_B, RECOVERY]),
+  ];
+
+  it("names an epoch that only a device on its way out announced", () => {
+    expect(orphanedEpochs(ops, replay(ops))).toEqual([]);
+    expect(orphanedEpochs(ops, replay(ops), new Set([DEVICE_B]))).toEqual([E2]);
+  });
+
+  it("leaves it once a device that stays wrapped it again", () => {
+    const wrapped = [...ops, epochOp(5, DEVICE_A, E2, [DEVICE_A, RECOVERY])];
+    expect(orphanedEpochs(wrapped, replay(wrapped), new Set([DEVICE_B]))).toEqual([]);
   });
 });
