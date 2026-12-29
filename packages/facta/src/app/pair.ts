@@ -7,6 +7,7 @@ import {
   type PairingSession,
   type PairingTranscript,
 } from "../core/ports/pairing.ts";
+import { reduceGroup } from "../core/reduce/reduce-group.ts";
 import { absorbKeyEpochs } from "./key-epochs.ts";
 import {
   createChannel,
@@ -20,6 +21,7 @@ import {
   type PairResult,
   type PairUi,
 } from "./pairing-channel.ts";
+import { MAX_EPOCH_DEVICES } from "./trust-ops.ts";
 
 /*
  * The existing device's half of pairing (docs/design.md, "Pairing"): steps 2, 4, 6 and 8.
@@ -40,6 +42,10 @@ export const ADD_UNCONFIRMED =
 const TOO_MANY_EPOCHS =
   "This group has too many key epochs for their keys to fit in one pairing message, so no device was added.";
 
+const GROUP_FULL =
+  `This group already has ${MAX_EPOCH_DEVICES} devices, the most one key epoch can hold, so no device was added. ` +
+  'Remove one first with "facta device remove".';
+
 /** The key file is read again at most once a second: how a daemon's registration shows here. */
 const KEY_REREAD_MS = 1_100;
 /** What must be left of the mailbox's life to add the device: the push comes before the grant. */
@@ -47,13 +53,23 @@ const GRANT_MARGIN_MS = 30_000;
 /** Stands in for the DeviceAdd's id while the grant's size is checked: every op id is this long. */
 const UNBUILT_OP_ID = "00000000-0000-7000-8000-000000000000";
 
-/** The group is on the relay and up to date before a code is shown. */
+/** Refuses when the log, as it is now, has no place for one more device. */
+async function requirePlace({ crypto, store }: PairingDeps): Promise<void> {
+  const group = crypto.group();
+  if (group === null) throw new PairingRefusedError(NO_GROUP);
+  const { trust } = reduceGroup(await store.ops.groupOps(), group.recovery.signPublicKey);
+  if (trust.trusted.length >= MAX_EPOCH_DEVICES) throw new PairingRefusedError(GROUP_FULL);
+}
+
+/** The group is on the relay, up to date and not full before a code is shown. */
 async function requireGroup(deps: PairingDeps): Promise<void> {
   if (deps.crypto.group() === null) throw new PairingRefusedError(NO_GROUP);
   await deps.sync.run();
-  if (deps.crypto.pendingBootstrap() === null) return;
-  await deps.sleep(KEY_REREAD_MS);
-  if (deps.crypto.pendingBootstrap() !== null) throw new PairingRefusedError(NOT_REGISTERED);
+  if (deps.crypto.pendingBootstrap() !== null) {
+    await deps.sleep(KEY_REREAD_MS);
+    if (deps.crypto.pendingBootstrap() !== null) throw new PairingRefusedError(NOT_REGISTERED);
+  }
+  await requirePlace(deps);
 }
 
 /**
@@ -155,6 +171,7 @@ async function grant(deps: PairingDeps, channel: Channel, session: PairingSessio
   const structure = deviceAddFor(identity);
   const grantFor = draftGrant(deps, channel, session, identity.kemPublicKey);
   if (JSON.stringify(grantFor(UNBUILT_OP_ID)).length > MAX_SLOT_BYTES) throw new PairingRefusedError(TOO_MANY_EPOCHS);
+  await requirePlace(deps); // another device may have been paired meanwhile
   await channel.stillOpen(GRANT_MARGIN_MS);
   const opId = await deps.sync.addDevice(structure);
   await afterAdd(ADDED_WITHOUT_KEYS, channel.persist(() => publish(deps, opId)));

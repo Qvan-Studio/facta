@@ -3,8 +3,10 @@ import { applyOpsInTx } from "../../../src/app/apply-ops.ts";
 import { DeviceRefusedError } from "../../../src/app/sync/refused.ts";
 import { buildTrustOp } from "../../../src/app/trust-ops.ts";
 import { TransportError, type Transport } from "../../../src/core/ports/index.ts";
-import { CTX, SCOPE, START, type Replica } from "./replica.ts";
-import { useWorld, write } from "./world.ts";
+import { reduceGroup } from "../../../src/core/reduce/reduce-group.ts";
+import { commitDeviceRemove } from "../lone-removal.ts";
+import { CTX, enroll, SCOPE, START, type Replica } from "./replica.ts";
+import { held, offline, useWorld, write } from "./world.ts";
 
 /* What a device sees once it has been removed: one clear answer, and nothing more sent. */
 
@@ -54,6 +56,32 @@ describe("a removed device", () => {
       expect((error as Error).message).toBe(BY_LOG);
     }
     expect(requests).toBe(0);
+  });
+
+  it("keeps syncing while a held header says that it is trusted again", async () => {
+    const { a, b } = await world.pair();
+    const c = await world.replica();
+    await enroll(a, c);
+    for (const on of [a, c]) await on.sync.syncOnce();
+    a.clock.setWallMs(START + 1_000);
+    c.clock.setWallMs(START + 2_000);
+    // A removed C first, so C's removal of B does not count. But the body of A's removal is missing.
+    await commitDeviceRemove(a, c);
+    world.relay().failNext("putBody", offline());
+    await expect(a.sync.push()).rejects.toThrow("made up outage");
+    await commitDeviceRemove(c, b);
+    await c.sync.push();
+
+    await b.sync.pull();
+    expect((await held(b)).map(([, why]) => why)).toEqual(["awaiting-body"]);
+    await b.sync.syncOnce();
+    await a.sync.push();
+    b.clock.setWallMs(START + 3_600_000);
+    await b.sync.pull();
+
+    expect(await held(b)).toEqual([]);
+    const { trust } = reduceGroup(await b.store.ops.groupOps(), b.crypto.group()!.recovery.signPublicKey);
+    expect(trust.trusted).toContain(b.deviceId);
   });
 
   it("reads a 401 as a removal when the log shows it was added", async () => {

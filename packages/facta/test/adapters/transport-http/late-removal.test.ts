@@ -20,9 +20,9 @@ describe("a removal that arrives late, over the real relay", { timeout: 120_000 
   const relays = useRelays(["--requests-per-minute", "1000000"]);
   const tempDir = useTempDirs();
 
-  async function group() {
+  async function group(size = 4) {
     const { url } = await relays();
-    const made = await realGroup(url, tempDir, 4);
+    const made = await realGroup(url, tempDir, size);
     const [a, b, c, d] = made.devices as [Replica, Replica, Replica, Replica];
     const all: Replica[] = [...made.devices];
     let now = Date.now() + 10_000;
@@ -51,7 +51,7 @@ describe("a removal that arrives late, over the real relay", { timeout: 120_000 
       tick();
       return on;
     };
-    return { url, a, b, c, d, split, write, tick, newDevice, phrase: made.phrase, now: () => now };
+    return { url, a, b, c, d, devices: made.devices, split, write, tick, newDevice, phrase: made.phrase, now: () => now };
   }
   type Group = Awaited<ReturnType<typeof group>>;
 
@@ -104,6 +104,33 @@ describe("a removal that arrives late, over the real relay", { timeout: 120_000 
     await restore(fresh, g.phrase, { url: g.url });
     expect(await textsOn(fresh)).toEqual(all);
   }
+
+  /* A's removal of C reaches the relay without its bodies, and A never comes back. */
+  it("lets the phrase open what was sealed with an epoch only the removed device announced", async () => {
+    const g = await group(5);
+    const { a, b, c, d, url } = g;
+    const e = g.devices[4]!;
+    await remove(a, c.deviceId, null);
+    g.tick();
+    await remove(c, e.deviceId, { url }); // C's epoch, which no other device announces
+    g.tick();
+    await serviceOver(b, { url }).syncOnce();
+    g.tick();
+    await g.write(b, "from B, sealed with C's epoch");
+    const cut = (real: Transport): Transport => ({
+      ...real,
+      putBody: () => Promise.reject(new TransportError("offline", "made up: cut off")),
+    });
+    await expect(serviceOver(a, { url, spy: cut }).push()).rejects.toThrow("cut off");
+    g.tick();
+
+    const counts = await cycle(g, [b, d], 12);
+    expect(new Set(counts.slice(-8)).size).toBe(1);
+    const fresh = await g.newDevice();
+    await restore(fresh, g.phrase, { url });
+
+    expect(await textsOn(fresh)).toEqual(["from B, sealed with C's epoch"]);
+  });
 
   it("leaves what a trusted device sealed with the ignored epoch readable everywhere", async () => {
     const g = await group();

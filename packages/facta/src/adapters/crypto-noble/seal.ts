@@ -50,6 +50,9 @@ export function sealClearPart(plaintext: Uint8Array): Uint8Array {
   return blob;
 }
 
+export const sealedEpoch = (blob: Uint8Array): string | null =>
+  blob[0] === SEALED && blob.length >= HEADER_BYTES ? uuidFromBytes(blob.subarray(1, 1 + EPOCH_ID_BYTES)) : null;
+
 /** `blob` is untrusted: every failure is a CryptoError. */
 export function openPart(input: OpenInput, keyFor: (epochId: string) => Uint8Array | undefined): Uint8Array {
   const { blob } = input;

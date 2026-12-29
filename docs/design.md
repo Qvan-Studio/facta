@@ -856,7 +856,9 @@ commit as pulled ones, which `app/sync` passes in: `app/snapshot` never imports 
   refused: the removal of such a rotation is dropped. When a
   `KeyEpoch` leaves the log (here, below, or in a rotation taken back) and no other op names its
   epoch, the current epoch goes back to the newest one the log still names, and what is sealed and
-  not sent is sealed again.
+  not sent is sealed again. Its key then leaves the key file, unless something here was sealed with
+  it (sent or not, because the answer to a push can be lost), or this device has added a device
+  since, which pairing hands every key to. The current epoch always stays.
 - **Re-wraps and re-keys in a full group.** The relay keeps no reserve for a `KeyEpoch` that no
   `DeviceRemove` precedes in its request. When a request is refused as `over-quota`, such re-wraps
   ahead of any `DeviceRemove` in it are removed from the log and made again later, so they hold
@@ -1156,7 +1158,10 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   The removed device holds it, so a new epoch follows in the same transaction. A device never
   unwraps from an ignored op: a bad key under a real epoch id would block the right one. In a full
   group the relay may refuse this pair; it then waits to be sent, ahead of later ops, until there
-  is room.
+  is room. An epoch is treated the same while no `KeyEpoch` of it is accepted both by the replay
+  now and by the replay that counts the held headers too: the held removal may never get its body,
+  and a restore goes by the headers, so the phrase would not open what was sealed with it. A
+  `KeyEpoch` dated before that removal stays, and needs nothing.
 - **Epochs dated ahead.** While an accepted `KeyEpoch` is dated beyond the drift cap, this device's
   clock would stamp a new epoch before it, and the old one would stay current. So it makes none:
   the re-key and the repair are skipped and logged, and `remove`, `reset` and `rotate` refuse.
@@ -1166,6 +1171,11 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   logged too when this device's own clock would not allow a write, which is asked before a key is
   made. A new epoch key whose ops do not reach a store transaction is taken out of the key file
   again.
+- **At most 63 devices.** One `KeyEpoch` wraps to 64 keys, and one is the recovery key's. `facta
+  pair` refuses in a group of 63 trusted devices, before it shows a code and again before the
+  `DeviceAdd`. A group that is larger all the same (two pairings at once) makes no new epoch: the
+  re-key is skipped, with the wraps of orphaned epochs, and logged, and the pull completes. So is
+  the repair wrap of an epoch that lacks more wraps than one `KeyEpoch` holds.
 - **Trusted-device list.** Built by replaying `DeviceAdd` and `DeviceRemove` ops, each signed by
   the recovery signing key or an already-trusted device. The list is replayed by the signer named
   in `signerKey`, which may differ from the author `deviceId` on device-trust ops. Their plaintext
@@ -1211,7 +1221,10 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   joins meanwhile can open it. The removed device keeps whatever it already decrypted and, from an
   honest relay, gets nothing written with a later epoch (see the limit under Trusted-device list). A device that has not pulled since still seals with the old
   epoch until it pulls, because a push goes before the pull. The relay does not serve the removed
-  device, so only a dishonest relay could pass those ops on to it. It never held the phrase.
+  device, so only a dishonest relay could pass those ops on to it. It never held the phrase. A
+  device whose own log shows its removal stops there, before any request, unless what it holds back
+  says it is trusted again: a held removal of its remover, say. Then it syncs on, to fetch the
+  body, and the relay decides.
 - **Rotating the recovery phrase (`facta recovery rotate`).** For a phrase that may have been seen.
   It shows a new phrase and asks for three of its words. The relay must not be turning this
   device's waiting changes away for lack of room, and then the pull has to succeed. Then, in

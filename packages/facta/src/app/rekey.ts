@@ -8,6 +8,7 @@ import { clockBeforeUnsent } from "./trust-stamp.ts";
 import {
   buildTrustOp,
   keyEpochStructure,
+  MAX_EPOCH_DEVICES,
   missingWraps,
   pendingChanges,
   withNewEpoch,
@@ -92,7 +93,8 @@ export async function rekeyIfNeeded(deps: RekeyDeps): Promise<readonly string[]>
   const { crypto, store } = deps;
   const { ops, group } = replayed;
   const genesisKey = group.recovery.signPublicKey;
-  const { leaving, coming } = await pendingChanges(store, ops, genesisKey);
+  const changes = await pendingChanges(store, ops, genesisKey);
+  const { leaving, coming } = changes;
   // Waits for no held op. What a held header brings in has a say for this test only; the repair below
   // wraps to a late device once its add applies.
   const trust = { ...replayed.trust, trusted: [...replayed.trust.trusted, ...coming] };
@@ -100,11 +102,18 @@ export async function rekeyIfNeeded(deps: RekeyDeps): Promise<readonly string[]>
   // A wrap has no quota reserve: behind unsent ops it could hold them back in a full group, and a
   // removal behind it. So the repair waits until they have left.
   const idle = (await store.sync.outboxCount(deps.localDeviceId)) === 0;
-  const { orphaned, others } = idle ? missingWraps(deps, ops, deps.localDeviceId, leaving) : NO_WRAPS;
+  const { orphaned, others } = idle ? missingWraps(deps, ops, deps.localDeviceId, changes) : NO_WRAPS;
   if (dirty === null && orphaned.length === 0 && others.length === 0) return [];
   // Asked before an epoch key is made: skipped every cycle, they would pile up in the key file.
   if (newEpochWouldNotCount(ops, genesisKey, deps.localDeviceId, deps.clock.wallMs())) {
     deps.log({ event: "rekey-skipped", why: "clock-ahead" });
+    return [];
+  }
+  // No new epoch could be wrapped to everyone, and a throw here would fail every pull. Wraps of an
+  // orphaned epoch wait too: without the new epoch behind them they would leave it current.
+  const introduces = dirty !== null || orphaned.length > 0;
+  if (introduces && replayed.trust.trusted.length > MAX_EPOCH_DEVICES) {
+    deps.log({ event: "rekey-skipped", why: "too-many-devices" });
     return [];
   }
   const clock = await unlessBlocked(deps, () => writingClock(deps));

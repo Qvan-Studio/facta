@@ -32,13 +32,19 @@ export function recipientsByEpoch(ops: readonly Op[], trust: TrustState): Readon
 }
 
 /**
- * Epochs a stored KeyEpoch names and no accepted one does, in introduction order: a removal that
+ * Epochs a stored KeyEpoch names and none that stays does, in introduction order: a removal that
  * arrived late made the replay ignore them, after other devices may have sealed with them.
+ * `heldIgnored`: the ops the replay ignores once the held headers count too. A KeyEpoch among them
+ * will not stay: a device that restores goes by the headers and ignores it already.
  */
-export function orphanedEpochs(ops: readonly Op[], trust: TrustState): readonly string[] {
-  const accepted = recipientsByEpoch(ops, trust);
+export function orphanedEpochs(
+  ops: readonly Op[],
+  trust: TrustState,
+  heldIgnored: ReadonlySet<string> = new Set(),
+): readonly string[] {
+  const staying = recipientsByEpoch(ops.filter((op) => !heldIgnored.has(op.opId)), trust);
   const named = sortByOrderKey(ops).flatMap((op) =>
-    op.structure.type === "key-epoch/v1" && !accepted.has(op.structure.epochId) ? [op.structure.epochId] : [],
+    op.structure.type === "key-epoch/v1" && !staying.has(op.structure.epochId) ? [op.structure.epochId] : [],
   );
   return [...new Set(named)];
 }
