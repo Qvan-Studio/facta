@@ -107,7 +107,7 @@ describe("pushing trust ops", () => {
     const { a, b } = await three();
     const genesis = a.crypto.group()!.recovery.signPublicKey;
     // An unsent op of this device that another key signed, as a lost rotation leaves one.
-    const foreign = await commit(a, { type: "device-remove/v1", key: genesis });
+    const foreign = await commit(a, { type: "device-remove/v1", key: b.deviceId });
     const envelope = (await sealer(a.deps()))(foreign);
     await a.store.transact((tx) => {
       // Sealed as it would have been by that key: the memory relay checks no signature.
@@ -123,6 +123,45 @@ describe("pushing trust ops", () => {
     expect((await a.store.sync.rejected(5)).map((e) => [e.opId, e.why])).toEqual([[foreign.opId, "conflict"]]);
     await b.sync.pull();
     expect((await heads(b)).map((h) => h.text)).toEqual(["Written behind the refused op"]);
+  });
+
+  /** An unsent RecoveryRotate and, as a rotation makes it, the removal of the genesis key under the new one. */
+  async function unsentRotation(a: Replica) {
+    const session = a.crypto.recovery.open(a.crypto.recovery.generatePhrase());
+    const keys = session.publicKeys;
+    session.dispose();
+    const rotate = await commit(a, { type: "recovery-rotate/v1", ...keys });
+    const removal = await commit(a, { type: "device-remove/v1", key: a.crypto.group()!.recovery.signPublicKey });
+    const envelope = (await sealer(a.deps()))(removal);
+    await a.store.transact((tx) => {
+      tx.sync.saveEnvelope(removal.opId, { ...envelope, header: { ...envelope.header, signerKey: keys.signPublicKey } });
+      tx.sync.setPushState([removal.opId], "sealed");
+    });
+    return { rotate, removal };
+  }
+
+  it("keeps the removal of the genesis key that the current recovery key signed, whatever the relay says", async () => {
+    const { a } = await three();
+    const { rotate, removal } = await unsentRotation(a);
+    world.relay().failNext("pushHeaders", forbidden(removal.opId));
+
+    await expect(a.sync.push()).rejects.toMatchObject({ kind: "forbidden" });
+
+    const waiting = await a.store.sync.outbox(a.deviceId, 10);
+    expect(waiting.map((entry) => entry.opId)).toEqual([rotate.opId, removal.opId]);
+    expect(await a.store.sync.rejected(5)).toEqual([]);
+  });
+
+  it("drops that removal when the relay refused its rotation", async () => {
+    const { a } = await three();
+    const { rotate, removal } = await unsentRotation(a);
+    world.relay().failNext("pushHeaders", new TransportError("conflict", "made up conflict", 409, undefined, rotate.opId));
+    await a.sync.push();
+    world.relay().failNext("pushHeaders", forbidden(removal.opId));
+
+    await a.sync.push();
+
+    expect(await a.store.ops.header(removal.opId)).toBeNull();
   });
 
   it("still throws a refusal of an op this device signed", async () => {
