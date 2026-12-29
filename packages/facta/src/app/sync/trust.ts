@@ -1,6 +1,7 @@
 import { trustFieldsFor, type OpHeader } from "../../core/op/header.ts";
 import { isGroupOp, opSigner, type Op, type Structure } from "../../core/op/types.ts";
 import { reduceGroup } from "../../core/reduce/reduce-group.ts";
+import type { TrustState } from "../../core/trust.ts";
 
 /* Who may sign. Signatures prove a key, not its authority: that comes from the applied group ops. */
 
@@ -38,15 +39,16 @@ export interface HeldChanges {
   readonly leaving: ReadonlySet<string>;
   /** Devices and the recovery key with a say then: an epoch they can open needs no re-key yet. */
   readonly coming: ReadonlySet<string>;
+  /** Ops the replay ignores then, the stored ones it accepts now among them. */
+  readonly ignored: ReadonlySet<string>;
 }
 
 export function heldChanges(headers: readonly OpHeader[], ops: readonly Op[], recoveryKey: string): HeldChanges {
-  const members = (all: readonly Op[]): readonly string[] => {
-    const { trust } = reduceGroup(all, recoveryKey);
-    return [...trust.trusted, trust.recoveryKey];
-  };
-  const coming = new Set(members([...ops, ...heldOps(headers)]));
-  return { leaving: new Set(members(ops).filter((key) => !coming.has(key))), coming };
+  const members = ({ trusted, recoveryKey: recovery }: TrustState): readonly string[] => [...trusted, recovery];
+  const then = reduceGroup([...ops, ...heldOps(headers)], recoveryKey).trust;
+  const coming = new Set(members(then));
+  const leaving = members(reduceGroup(ops, recoveryKey).trust).filter((key) => !coming.has(key));
+  return { leaving: new Set(leaving), coming, ignored: new Set(then.ignored) };
 }
 
 /** The signers known after the applied group ops, growing as a run accepts more of them. */

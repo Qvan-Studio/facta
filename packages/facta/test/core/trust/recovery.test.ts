@@ -64,19 +64,23 @@ describe("epochsDropped", () => {
 });
 
 describe("orphanedEpochs", () => {
+  const E3 = "0194f7c2-0000-7000-8000-0000000000e3";
   const ops = [
     ...base,
     epochOp(3, DEVICE_A, E1, [DEVICE_A, DEVICE_B, RECOVERY]),
     epochOp(4, DEVICE_B, E2, [DEVICE_A, DEVICE_B, RECOVERY]),
+    epochOp(10, DEVICE_B, E3, [DEVICE_A, DEVICE_B, RECOVERY]),
   ];
+  /** What the replay ignores once B's removal, known from its header only, counts. */
+  const ignored = new Set(replay([...ops, removeOp(8, DEVICE_B, DEVICE_A)]).ignored);
 
-  it("names an epoch that only a device on its way out announced", () => {
+  it("names only what a held removal will take away: not what was announced before it", () => {
     expect(orphanedEpochs(ops, replay(ops))).toEqual([]);
-    expect(orphanedEpochs(ops, replay(ops), new Set([DEVICE_B]))).toEqual([E2]);
+    expect(orphanedEpochs(ops, replay(ops), ignored)).toEqual([E3]);
   });
 
-  it("leaves it once a device that stays wrapped it again", () => {
-    const wrapped = [...ops, epochOp(5, DEVICE_A, E2, [DEVICE_A, RECOVERY])];
-    expect(orphanedEpochs(wrapped, replay(wrapped), new Set([DEVICE_B]))).toEqual([]);
+  it("leaves it once another KeyEpoch that stays names it", () => {
+    const wrapped = [...ops, epochOp(11, DEVICE_A, E3, [DEVICE_A, RECOVERY])];
+    expect(orphanedEpochs(wrapped, replay(wrapped), ignored)).toEqual([]);
   });
 });

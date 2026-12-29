@@ -156,21 +156,22 @@ export interface MissingWraps {
  * One KeyEpoch per epoch this device holds that another trusted device or the current recovery key
  * has no wrap of. Only a wrap counts: a DeviceAdd does not show what its signer handed over, and an
  * epoch made while a device was joining, restoring or resetting was never wrapped to it. An orphaned
- * epoch has no accepted wrap that will last, so this device gets one of it too. None of `leaving`
- * gets one.
+ * epoch has no accepted wrap that will last, so this device gets one of it too. None of
+ * `held.leaving` gets one.
  */
 export function missingWraps(
   deps: Pick<EpochOpDeps, "crypto" | "log">,
   ops: readonly Op[],
   self: string,
-  leaving: ReadonlySet<string> = NONE,
+  held: Pick<HeldChanges, "leaving" | "ignored"> = { leaving: NONE, ignored: NONE },
 ): MissingWraps {
+  const { leaving } = held;
   const { trust, given } = replay(deps.crypto, ops);
   const devices = deviceDirectory(ops, trust).filter((d) => d.status === "trusted" && !leaving.has(d.deviceId));
   const recovery = currentRecovery(ops, trust, given);
-  const held = new Set(deps.crypto.epochIds());
+  const keys = new Set(deps.crypto.epochIds());
   const wrapsOf = (epochId: string, to: ReadonlySet<string>, targets: readonly DeviceEntry[]) => {
-    if (!held.has(epochId)) return [];
+    if (!keys.has(epochId)) return [];
     const wrappedKeys = targets
       .filter((device) => !to.has(device.deviceId))
       .flatMap((device) => wrapFor(deps, epochId, device) ?? []);
@@ -181,7 +182,7 @@ export function missingWraps(
     return wrappedKeys.length === 0 ? [] : [{ type: "key-epoch/v1" as const, epochId, wrappedKeys }];
   };
   const others = devices.filter((device) => device.deviceId !== self);
-  const orphans = new Set(orphanedEpochs(ops, trust, leaving));
+  const orphans = new Set(orphanedEpochs(ops, trust, held.ignored));
   return {
     orphaned: [...orphans].flatMap((epochId) => wrapsOf(epochId, NONE, devices)),
     // One wrap per epoch: an orphan's already goes to everyone.

@@ -1158,9 +1158,10 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
   The removed device holds it, so a new epoch follows in the same transaction. A device never
   unwraps from an ignored op: a bad key under a real epoch id would block the right one. In a full
   group the relay may refuse this pair; it then waits to be sent, ahead of later ops, until there
-  is room. An epoch is treated the same while every accepted `KeyEpoch` of it is signed by a device
-  whose removal is held as a header: the removal may never get its body, and a restore goes by the
-  headers, so it would ignore those ops and the phrase would not open what they sealed.
+  is room. An epoch is treated the same while no `KeyEpoch` of it is accepted both by the replay
+  now and by the replay that counts the held headers too: the held removal may never get its body,
+  and a restore goes by the headers, so the phrase would not open what was sealed with it. A
+  `KeyEpoch` dated before that removal stays, and needs nothing.
 - **Epochs dated ahead.** While an accepted `KeyEpoch` is dated beyond the drift cap, this device's
   clock would stamp a new epoch before it, and the old one would stay current. So it makes none:
   the re-key and the repair are skipped and logged, and `remove`, `reset` and `rotate` refuse.

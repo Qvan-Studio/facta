@@ -4,6 +4,7 @@ import { rotateRecovery } from "../../src/app/recovery-rotate.ts";
 import { createSyncService } from "../../src/app/sync/index.ts";
 import type { Transport } from "../../src/core/ports/index.ts";
 import { partsOf } from "./command-parts.ts";
+import { commitDeviceRemove } from "./lone-removal.ts";
 import { enroll, START, type Replica } from "./sync/replica.ts";
 import { useWorld } from "./sync/world.ts";
 
@@ -19,6 +20,9 @@ const epochIds = async (on: Replica): Promise<string[]> => [
     ),
   ),
 ];
+
+const keyEpochs = async (on: Replica): Promise<string[]> =>
+  (await on.store.ops.groupOps()).flatMap((op) => (op.structure.type === "key-epoch/v1" ? [op.opId] : []));
 
 /** The epochs of `after` that are wrapped to `key`, by any stored KeyEpoch of any replica. */
 async function wrappedTo(replicas: readonly Replica[], key: string, after: readonly string[]) {
@@ -79,6 +83,32 @@ describe("a change this device holds the header of, with its body withheld", () 
     expect((await b.store.sync.pending()).map((e) => e.header.trustType)).toContain("device-remove");
     expect((await epochIds(a)).length).toBe(settled);
     expect(await wrappedTo([a, b, d], c.deviceId, before)).toEqual([]);
+  });
+
+  /* The ordinary case: what a removed device announced before its removal stays good. */
+  it("makes no KeyEpoch for what the first device announced before its held removal", async () => {
+    const { a, b, c } = await group();
+    b.clock.setWallMs(START + 2_000);
+    await commitDeviceRemove(b, a);
+    await b.sync.push();
+    const before = { ops: await keyEpochs(c), keys: c.crypto.epochIds() };
+    const service = await blindTo(c, b, "device-remove/v1");
+
+    await service.syncOnce();
+    await service.syncOnce();
+
+    expect((await c.store.sync.pending()).map((e) => e.header.trustType)).toEqual(["device-remove"]);
+    expect({ ops: await keyEpochs(c), keys: c.crypto.epochIds() }).toEqual(before);
+
+    c.clock.advance(3_600_000);
+    for (let cycle = 0; cycle < 3; cycle++) for (const on of [b, c]) await on.sync.syncOnce();
+    const settled = await keyEpochs(c);
+    for (const on of [b, c]) await on.sync.syncOnce();
+
+    expect(await c.store.sync.pending()).toEqual([]);
+    expect(await keyEpochs(c)).toEqual(settled);
+    expect(c.crypto.currentEpochId()).toBe(b.crypto.currentEpochId());
+    expect(a.crypto.epochIds()).not.toContain(c.crypto.currentEpochId());
   });
 
   it("does not wrap a later epoch to the recovery key a held rotation replaces", async () => {
