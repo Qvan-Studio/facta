@@ -248,8 +248,10 @@ sync and stops syncing on its own; its memories stay on it.
   its words. Once it is in force the relay takes no new device from the old one. Whoever has the
   old one and a copy of the relay's data can still read what was written before, and with the help
   of a dishonest relay what is written later too.
-- **Writes are blocked because the clock was wrong.** `facta device reset` gives the device a new
-  id; its memories stay. `--force` does it when the clock is fine.
+- **Writes are blocked because the clock was wrong.** Set the clock right if it is wrong now. If it
+  is right, writing works again by itself after the wait the message names. If that is too long,
+  `facta device reset` gives the device a new id; its memories stay. `--force` does it when the
+  clock is fine.
 
 `restore` and `rotate` only run in a terminal: the phrase is typed or shown there and nowhere else.
 `reset`, `restore` and `rotate` stop a running daemon while they work and start it again. All four

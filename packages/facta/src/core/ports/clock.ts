@@ -1,4 +1,4 @@
-import type { Hlc } from "../hlc.ts";
+import { MAX_DRIFT_MS, type Hlc } from "../hlc.ts";
 
 export interface Clock {
   /** Next HLC for a local op. Throws ClockAheadError while hlcExceedsDriftCap(last, wallMs()). */
@@ -16,15 +16,38 @@ export interface Clock {
   randomBytes(n: number): Uint8Array;
 }
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+/** Rounded up: a wait must never read shorter than it is. */
+function span(ms: number): string {
+  const minutes = Math.ceil(ms / MINUTE_MS);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.ceil(ms / HOUR_MS);
+  if (hours < 48) return hours === 1 ? "1 hour" : `${hours} hours`;
+  return `${Math.ceil(ms / DAY_MS)} days`;
+}
+
+/** What to do about a clock that is `aheadMs` behind the newest stored time. */
+export function clockAdvice(aheadMs: number): string {
+  // Writes start again once the difference is within the cap, not once it is gone.
+  const waitMs = aheadMs - MAX_DRIFT_MS;
+  const wait = waitMs < MINUTE_MS ? "less than a minute" : `about ${span(waitMs)}`;
+  return (
+    `This computer's clock is ${span(aheadMs)} behind the newest time Facta has stored, so Facta stopped writing. ` +
+    "If the clock is wrong, set it right and try again. " +
+    `If it is right, it was ahead before: writing works again by itself in ${wait}. ` +
+    'If that is too long, run "facta device reset", which gives this device a new id.'
+  );
+}
+
 export class ClockAheadError extends Error {
   /** How far the stored HLC is ahead of the wall clock, in ms. */
   readonly aheadMs: number;
 
   constructor(aheadMs: number) {
-    super(
-      `This device's clock is ${aheadMs} ms behind its stored HLC, beyond the 5 minute cap, so it ` +
-        "stopped writing. Run `facta device reset` to retire this device id and enroll a new one.",
-    );
+    super(clockAdvice(aheadMs));
     this.name = "ClockAheadError";
     this.aheadMs = aheadMs;
   }

@@ -1,4 +1,4 @@
-import type { ClockAheadError } from "../core/ports/clock.ts";
+import { clockAdvice, type ClockAheadError } from "../core/ports/clock.ts";
 
 /*
  * What the services throw. Messages never contain memory text or secrets: adapters (#20-#22,
@@ -51,11 +51,7 @@ export class WritesBlockedError extends AppError {
   readonly aheadMs: number;
 
   constructor(cause: ClockAheadError) {
-    super(
-      `Writes are blocked: this device's clock is ${cause.aheadMs} ms behind its stored clock state. ` +
-        "Run `facta device reset` to retire this device id and enroll a new one.",
-      { cause },
-    );
+    super(`Writes are blocked. ${clockAdvice(cause.aheadMs)}`, { cause });
     this.name = "WritesBlockedError";
     this.aheadMs = cause.aheadMs;
   }
