@@ -117,6 +117,9 @@ export const SyncPreviewSchema = SyncRunSchema.extend({
 });
 export type SyncPreview = z.infer<typeof SyncPreviewSchema>;
 
+/** The longest relay create token the daemon takes. */
+export const MAX_CREATE_TOKEN_CHARS = 1024;
+
 export const METHODS = {
   "memory.remember": {
     params: z.strictObject({
@@ -211,8 +214,9 @@ export const METHODS = {
   "sync.push": { params: NoParamsSchema, result: SyncRunSchema },
   "sync.pull": { params: z.strictObject({ dryRun: z.boolean().optional() }), result: SyncPreviewSchema },
   "sync.run": { params: z.strictObject({ resync: z.boolean().optional() }), result: SyncRunSchema },
+  /** `createToken`: from `init`'s environment, for this one registration; the daemon keeps it nowhere. */
   "sync.register": {
-    params: NoParamsSchema,
+    params: z.strictObject({ createToken: z.string().min(1).max(MAX_CREATE_TOKEN_CHARS).optional() }),
     result: z.strictObject({ result: z.enum(["registered", "already-registered"]) }),
   },
   "sync.status": {

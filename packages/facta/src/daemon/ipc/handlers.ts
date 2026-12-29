@@ -131,8 +131,8 @@ function syncHandlers({ sync }: HandlerContext): SyncHandlers {
     "sync.push": () => sync.push(),
     "sync.pull": (p) => sync.pull(p.dryRun === true),
     "sync.run": (p) => sync.run(p.resync === true),
-    async "sync.register"() {
-      return { result: await sync.register() };
+    async "sync.register"(p) {
+      return { result: await sync.register(p) };
     },
     "sync.status": () => sync.status(),
     async "sync.forksSeen"(p) {

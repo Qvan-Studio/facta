@@ -174,6 +174,15 @@ describe("METHODS table", () => {
     }
   });
 
+  it("takes an optional create token of 1 to 1024 characters with sync.register", () => {
+    const { params } = METHODS["sync.register"];
+    expect(params.safeParse({ createToken: "x" }).success).toBe(true);
+    expect(params.safeParse({ createToken: "x".repeat(1024) }).success).toBe(true);
+    for (const bad of [{ createToken: "" }, { createToken: "x".repeat(1025) }, { createToken: 1 }, { token: "x" }]) {
+      expect(params.safeParse(bad).success).toBe(false);
+    }
+  });
+
   it("requires a memory id that is a UUIDv7", () => {
     expect(METHODS["memory.forget"].params.safeParse({ ctx, id: "nope" }).success).toBe(false);
   });

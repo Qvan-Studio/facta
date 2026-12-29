@@ -18,6 +18,8 @@ export interface RequestInput {
   readonly method: "GET" | "POST" | "PUT";
   readonly path: string;
   readonly body?: Uint8Array;
+  /** Sent beside the signed headers, which they cannot replace. */
+  readonly headers?: Readonly<Record<string, string>>;
   /** For a request that moves more than the usual timeout allows. */
   readonly timeoutMs?: number;
   /** A larger answer is refused without being buffered. */
@@ -61,7 +63,7 @@ function interruptionOf(error: unknown, signal: AbortSignal, answered: boolean, 
 }
 
 export async function signedRequest(options: RequestOptions, input: RequestInput): Promise<Reply> {
-  const headers = signedHeaders(options, input);
+  const headers = { ...input.headers, ...signedHeaders(options, input) };
   const signal = AbortSignal.timeout(input.timeoutMs ?? options.timeoutMs);
   let answered = false;
   try {

@@ -129,6 +129,18 @@ describe("METHODS and the services agree", () => {
     expect(await roundTrip(handlers, "daemon.shutdown", {})).toEqual({ ok: true });
   });
 
+  it("hands the create token of sync.register to sync", async () => {
+    const given: unknown[] = [];
+    const sync = {
+      register: (options: unknown) => (given.push(options), Promise.resolve("registered" as const)),
+    } as unknown as HandlerContext["sync"];
+    const handlers = buildMethodHandlers({ sync } as HandlerContext);
+    const createToken = ["test", "create-token"].join("-");
+    expect(await roundTrip(handlers, "sync.register", { createToken })).toEqual({ result: "registered" });
+    expect(await roundTrip(handlers, "sync.register", {})).toEqual({ result: "registered" });
+    expect(given).toEqual([{ createToken }, {}]);
+  });
+
   it("covers every entry of the METHODS table", () => {
     expect(Object.keys(METHODS).sort()).toEqual(
       [

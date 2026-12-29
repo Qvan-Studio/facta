@@ -29,6 +29,7 @@ export interface HttpTransportOptions {
   readonly downloadTimeoutMs?: number;
 }
 
+const CREATE_TOKEN_HEADER = "facta-create-token";
 const DEFAULT_TIMEOUT_MS = 30_000;
 /** The relay gives a whole request 60 seconds to arrive, so a longer upload cannot succeed. */
 const UPLOAD_TIMEOUT_MS = 60_000;
@@ -95,9 +96,10 @@ type Ops = Pick<Transport, "createGroup" | "pushHeaders" | "pullHeaders" | "dele
 
 function headerOps(client: Client, base: string): Ops {
   return {
-    async createGroup(request) {
+    async createGroup(request, createToken) {
+      const headers = createToken === undefined ? {} : { headers: { [CREATE_TOKEN_HEADER]: createToken } };
       try {
-        await client.json(CreateGroupResponseSchema, { method: "POST", path: "/v1/groups", body: encode(request) });
+        await client.json(CreateGroupResponseSchema, { method: "POST", path: "/v1/groups", body: encode(request), ...headers });
         return "created";
       } catch (error) {
         if (error instanceof TransportError && error.status === 409) return "exists";
