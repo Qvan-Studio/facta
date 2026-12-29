@@ -193,7 +193,7 @@ describe("facta recovery rotate", () => {
 
   const boom = async (): Promise<never> => Promise.reject(new Error("killed"));
 
-  it("leaves only an unused key when killed after step 2, the new epoch", async () => {
+  it("changes nothing when killed in step 1, at the first wrap to the new key", async () => {
     const { a, old } = await group();
     const crypto = {
       ...a.crypto,
@@ -204,6 +204,29 @@ describe("facta recovery rotate", () => {
 
     await expect(rotate(a, { crypto })).rejects.toThrow("killed");
 
+    await syncAll(a);
+    expect(await textsOn(await restore(old))).toEqual(["before the rotation"]);
+  });
+
+  it("leaves only an unused key when killed in step 2, at the new epoch", async () => {
+    const { a, old } = await group();
+    // The wraps of step 1 work. The first wrap after a new epoch exists is `keyEpochStructure`'s.
+    let inStep2 = false;
+    const crypto = {
+      ...a.crypto,
+      createEpoch: () => ((inStep2 = true), a.crypto.createEpoch()),
+      wrapKey: (...args: Parameters<typeof a.crypto.wrapKey>) => {
+        if (inStep2) throw new Error("killed");
+        return a.crypto.wrapKey(...args);
+      },
+    };
+    const before = (await a.store.ops.groupOps()).length;
+
+    await expect(rotate(a, { crypto })).rejects.toThrow("killed");
+
+    const made = (await a.store.ops.groupOps()).slice(before).map((op) => op.structure.type);
+    expect(made).toContain("key-epoch/v1"); // step 1 ran
+    expect(made).not.toContain("recovery-rotate/v1");
     await syncAll(a);
     expect(await textsOn(await restore(old))).toEqual(["before the rotation"]);
   });
@@ -286,6 +309,44 @@ describe("facta recovery rotate", () => {
     await a.restart().syncOnce();
     await syncAll(b);
     expect(await textsOn(await restore(done.phrase))).toEqual(["before the rotation"]);
+  });
+
+  /** A transport that does `answer` instead of sending the request that holds the RecoveryRotate. */
+  const answering = (on: Replica, answer: (opId: string) => Promise<never>) => (id: string): Transport => {
+    const real = partsOf(on, world.relay()).connect(id);
+    return {
+      ...real,
+      pushHeaders: async (headers) => {
+        const rotation = headers.find((header) => header.trustType === "recovery-rotate");
+        return rotation === undefined ? real.pushHeaders(headers) : answer(rotation.opId);
+      },
+    };
+  };
+
+  it("never reports a rotation the relay answered with a conflict as in force", async () => {
+    const { a, old } = await group();
+    const conflict = async (opId: string): Promise<never> =>
+      Promise.reject(new TransportError("conflict", "made up conflict", 409, undefined, opId));
+
+    const done = await rotate(a, { connect: answering(a, conflict) });
+
+    expect([done.inForce, done.notSent]).toEqual([false, "the relay refused it"]);
+    expect(await textsOn(await restore(old))).toEqual(["before the rotation"]);
+    await expect(restore(done.phrase)).rejects.toThrow(NO_GROUP);
+  });
+
+  it("never reports a rotation that left the log as in force", async () => {
+    const { a, old } = await group();
+    // No relay answer takes this device's own rotation out of the log by itself: the store is made to.
+    const leave = async (opId: string): Promise<never> => {
+      await a.store.transact((tx) => tx.ops.discardUnpushed([opId]));
+      throw offline();
+    };
+
+    const done = await rotate(a, { connect: answering(a, leave) });
+
+    expect(done.inForce).toBe(false);
+    expect(await textsOn(await restore(old))).toEqual(["before the rotation"]);
   });
 
   it("is refused on a device that is in no group on a relay, or not in it any more", async () => {

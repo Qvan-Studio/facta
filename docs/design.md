@@ -849,7 +849,11 @@ commit as pulled ones, which `app/sync` passes in: `app/snapshot` never imports 
   behind for good in two cases: another key signed it (a lost rotation, a dead reset), or it is a
   trust op that this device's own replay ignores too (made after its own removal, which it had not
   seen). The op is removed from the log, recorded as rejected, and the rest is sent. The second
-  condition means a relay cannot make an authorized removal disappear by refusing it. When a
+  condition means a relay cannot make an authorized removal disappear by refusing it. One op that
+  another key signed stays: the removal of the genesis key under the current recovery key, which a
+  restore needs to find where the log starts. Its refusal shows in `facta status`, and what is
+  behind it waits. That key is the one of this device's replay, leaving out rotations recorded as
+  refused: the removal of such a rotation is dropped. When a
   `KeyEpoch` leaves the log (here, below, or in a rotation taken back) and no other op names its
   epoch, the current epoch goes back to the newest one the log still names, and what is sealed and
   not sent is sealed again.
@@ -1219,8 +1223,13 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
      still unsent. This pull re-keys nothing. If it fails, nothing is rotated either.
   2. Commit and push a `RecoveryRotate` (signed by this device), a `DeviceRemove` of the genesis
      recovery key signed by the **new** recovery key, and a new epoch. The first two are sealed with
-     the epoch from before, so the other devices open them at once. If the group is full and the
-     relay has none of it, the three are taken back.
+     the epoch from before, so the other devices open them at once. If the relay had no room,
+     the same three headers are sent once more, since the push tries again by itself and that
+     answer can be lost. Only when this is refused for room too does the relay have none of it,
+     and the three are taken back. When the relay cannot be asked, they stay, and the command
+     says to keep every phrase until `facta sync` has worked. So it is while an older change of
+     this device is still unsent: the three are not sent ahead of it, since the relay would then
+     refuse it for good.
 
   A run that stops before step 2 says that the phrase it showed does not count, and names no older
   one as the one that does. A rotation that an earlier run left unsent goes out with the first push
@@ -1228,7 +1237,8 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
 
   The genesis key stays the root of the trust replay: its removal takes no device off the list, and
   is what lets a restore with the new phrase find where the log starts. The command says the new
-  phrase is in force only when the relay has the `RecoveryRotate`. Then the old phrase no longer
+  phrase is in force only when the relay is known to have the `RecoveryRotate`: not when the relay
+  refused it, or when it left the log. Then the old phrase no longer
   adds devices or finds the group, but see the limit under Trusted-device list. Whoever has it and
   a copy of the relay's data can still read what was written before. A rotation takes several KB
   of room (about 9 KB for one device) and a `Forget` has no reserve. So a rotation in a nearly full

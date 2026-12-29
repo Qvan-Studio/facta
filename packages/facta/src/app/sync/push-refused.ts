@@ -1,5 +1,6 @@
 import { TransportError, type OutboxEntry } from "../../core/ports/index.ts";
 import { reduceGroup } from "../../core/reduce/reduce-group.ts";
+import { currentRecovery } from "../../core/trust/recovery.ts";
 import { replayKeyEpochs } from "../key-epochs.ts";
 import { discardRefused } from "./discard.ts";
 import { isTrust } from "./push-cut.ts";
@@ -34,12 +35,30 @@ async function ignoredHere({ store, crypto }: SyncDeps, opId: string): Promise<b
 }
 
 /**
+ * The removal of the genesis key under the current recovery key, which a rotation makes: a later
+ * restore needs it to find where the log starts. A rotation the relay refused does not count here,
+ * or its removal, which the relay can never take, would hold back everything behind it.
+ */
+async function provesLogStart({ store, crypto }: SyncDeps, { op, envelope }: OutboxEntry): Promise<boolean> {
+  const group = crypto.group();
+  if (group === null || op.structure.type !== "device-remove/v1") return false;
+  if (op.structure.key !== group.recovery.signPublicKey) return false;
+  const ops = await store.ops.groupOps();
+  const refused = new Set(await store.sync.rejectedAmong(ops.map((each) => each.opId)));
+  const { trust } = reduceGroup(ops, group.recovery.signPublicKey);
+  const counted = ops.filter((each) => !refused.has(each.opId));
+  return envelope?.header.signerKey === currentRecovery(counted, trust, group.recovery).signPublicKey;
+}
+
+/**
  * A refusal that will be given again for ever: of an op another key signed (a lost rotation, a dead
  * reset), or of a trust op this device signed that its own replay ignores too. The second condition
  * keeps a relay from making a removal disappear by refusing it. The op leaves the log with it: the
- * relay will never have it, so no other device will.
+ * relay will never have it, so no other device will. Never the op of `provesLogStart`: its refusal
+ * stays, and `facta status` shows it.
  */
 async function forbiddenForGood(deps: SyncDeps, refused: OutboxEntry): Promise<boolean> {
+  if (await provesLogStart(deps, refused)) return false;
   const signer = refused.envelope?.header.signerKey;
   if (signer !== undefined && signer !== deps.localDeviceId) return true;
   return isTrust(refused) && (await ignoredHere(deps, refused.opId));

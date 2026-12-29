@@ -3,10 +3,12 @@ import type { Op, Structure } from "../core/op/types.ts";
 import { reduceGroup } from "../core/reduce/reduce-group.ts";
 import { newEpochWouldNotCount } from "../core/trust/epochs.ts";
 import { applyOpsInTx } from "./apply-ops.ts";
-import { DATED_AHEAD, DeviceCommandError, NOT_ROTATED } from "./device-errors.ts";
+import { DATED_AHEAD, DeviceCommandError, NOT_ROTATED, REFUSED } from "./device-errors.ts";
 import { applySealed, sealWith } from "./sealed-trust-op.ts";
 import { discardRefused } from "./sync/discard.ts";
 import { createSyncService, type SyncService } from "./sync/index.ts";
+import { pushTogether } from "./sync/push.ts";
+import type { SyncDeps } from "./sync/types.ts";
 import { syncDepsFor, type SyncParts } from "./sync-parts.ts";
 import { clockBeforeUnsent } from "./trust-stamp.ts";
 import { buildTrustOp, pendingChanges, keyEpochStructure, recoveryWraps, withNewEpoch, type EpochOpDeps } from "./trust-ops.ts";
@@ -22,7 +24,7 @@ import { buildTrustOp, pendingChanges, keyEpochStructure, recoveryWraps, withNew
  */
 
 export interface Rotation {
-  /** The relay has the RecoveryRotate: the new phrase is the group's and the old one is not. */
+  /** The relay is known to have the RecoveryRotate: the new phrase counts and the old one does not. */
   readonly inForce: boolean;
   /** Null when the relay has all of it. Otherwise why not, in words that may be shown. */
   readonly notSent: string | null;
@@ -59,25 +61,28 @@ async function commitWraps(deps: EpochOpDeps, genesisKey: string, session: Recov
   return wraps.map((op) => op.opId);
 }
 
+type Sender = Pick<SyncParts, "store"> & { readonly deviceId: string };
+
+/** The push state of what still waits, and which of `opIds` the relay refused: those wait no more. */
+async function unfinished({ store, deviceId }: Sender, opIds: readonly string[]) {
+  const entries = await store.sync.outbox(deviceId, Math.max(1, await store.sync.outboxCount(deviceId)));
+  const waiting = new Map(entries.map((entry) => [entry.opId, entry.state]));
+  return { waiting, refused: new Set(await store.sync.rejectedAmong(opIds)) };
+}
+
 /** Why the relay does not have every part of `opIds`, or null when it does. */
-async function shortOf(
-  deps: Pick<SyncParts, "store"> & { readonly deviceId: string },
-  sync: SyncService,
-  opIds: readonly string[],
-): Promise<string | null> {
-  const { store, deviceId } = deps;
+async function shortOf(deps: Sender, sync: SyncService, opIds: readonly string[]): Promise<string | null> {
   let reason = "the relay has not taken it yet";
   await sync.push().catch((error: unknown) => {
     if (!(error instanceof TransportError)) throw error;
     reason = error.kind === "over-quota" ? NO_ROOM : error.message;
   });
-  const waiting = await store.sync.outbox(deviceId, Math.max(1, await store.sync.outboxCount(deviceId)));
-  const refused = await store.sync.rejected(await store.sync.rejectedCount());
-  const unsent = new Set([...waiting, ...refused].map((entry) => entry.opId));
+  const { waiting, refused } = await unfinished(deps, opIds);
   for (const opId of opIds) {
+    if (refused.has(opId)) return REFUSED;
     // A re-wrap the relay had no room for has left the log (`push`).
-    if ((await store.ops.header(opId)) === null) return NO_ROOM;
-    if (unsent.has(opId)) return reason;
+    if ((await deps.store.ops.header(opId)) === null) return NO_ROOM;
+    if (waiting.has(opId)) return reason;
   }
   return null;
 }
@@ -130,11 +135,38 @@ async function withdraw(deps: EpochOpDeps, opIds: readonly string[]): Promise<ne
   throw new DeviceCommandError(`${NOT_ROTATED} The relay did not take it: ${NO_ROOM}.`);
 }
 
-/** Whether the relay has the header of `opId`, which is what makes it count there. */
-async function stored({ store, deviceId }: EpochOpDeps, opId: string): Promise<boolean> {
-  const waiting = await store.sync.outbox(deviceId, Math.max(1, await store.sync.outboxCount(deviceId)));
-  const entry = waiting.find((each) => each.opId === opId);
-  return entry === undefined || entry.state === "headers-pushed";
+/**
+ * Whether the relay is known to have the header of `opId`, which is what makes it count there. An
+ * op also leaves the outbox when the relay refuses it, or when it leaves the log.
+ */
+async function stored(deps: Sender, opId: string): Promise<boolean> {
+  const { waiting, refused } = await unfinished(deps, [opId]);
+  if (refused.has(opId) || (await deps.store.ops.header(opId)) === null) return false;
+  const state = waiting.get(opId);
+  return state === undefined || state === "headers-pushed";
+}
+
+interface Unroomed {
+  readonly deps: EpochOpDeps;
+  readonly sync: SyncService;
+  /** For one more request of its own. */
+  readonly again: SyncDeps;
+}
+
+/**
+ * The relay said it has no room. But the push that says so has tried again, and keeps a lost answer
+ * to itself. So the same headers go once more before anything is taken back: the relay answers one
+ * it has as a duplicate before it looks at the quota, so only `over-quota` shows that it has none.
+ */
+async function askAgain({ deps, sync, again }: Unroomed, opIds: readonly string[]): Promise<Rotation> {
+  try {
+    await pushTogether(again, opIds);
+  } catch (error) {
+    if (!(error instanceof TransportError)) throw error;
+    if (error.kind === "over-quota") return withdraw(deps, opIds);
+    return { inForce: false, notSent: error.message };
+  }
+  return { inForce: true, notSent: await shortOf(deps, sync, opIds) };
 }
 
 const FULL =
@@ -184,6 +216,6 @@ export async function rotateRecovery(parts: SyncParts, session: RecoverySession)
   const notSent = await shortOf(deps, sync, opIds);
   if (notSent === null) return { inForce: true, notSent };
   const inForce = await stored(deps, opIds[0] as string);
-  if (!inForce && notSent === NO_ROOM) return withdraw(deps, opIds);
+  if (!inForce && notSent === NO_ROOM) return askAgain({ deps, sync, again: syncDepsFor(parts, how) }, opIds);
   return { inForce, notSent };
 }

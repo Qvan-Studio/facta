@@ -1,6 +1,6 @@
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
-import { NOT_ROTATED } from "../../app/device-errors.ts";
+import { NOT_ROTATED, phraseUnknown, REFUSED } from "../../app/device-errors.ts";
 import type { Rotation } from "../../app/recovery-rotate.ts";
 import { loadConfig, relayOrigin } from "../../home/config.ts";
 import { factaPaths, type FactaPaths } from "../../home/paths.ts";
@@ -103,14 +103,20 @@ async function rotate(io: RecoveryIo): Promise<number> {
   return reported(io, await rotateAt(io.paths, phrase, { control: io.control, say: io.out }));
 }
 
+/** What to say of a rotation that is in force with a part still missing on the relay. */
+const partMissing = (notSent: string): string =>
+  notSent === REFUSED
+    ? `The relay does not have all of it: ${notSent}. A sync does not send it again; "facta status" lists what was refused.`
+    : `The relay does not have all of it yet: ${notSent}. Run "facta sync".`;
+
 /** Says the new phrase is in force only once the relay has said it has the rotation. */
 function reported(io: RecoveryIo, { inForce, notSent }: Rotation): number {
   if (!inForce) {
     // Only the answer may be missing: the relay can have the rotation and count the new phrase already.
-    io.err(`It is not known which recovery phrase counts now: ${notSent}. Keep this phrase and every one you had before, and run "facta sync".`);
+    io.err(phraseUnknown(notSent));
     return 1;
   }
-  if (notSent !== null) io.err(`The relay does not have all of it yet: ${notSent}. Run "facta sync".`);
+  if (notSent !== null) io.err(partMissing(notSent));
   io.out("The new recovery phrase is in force. The old one no longer adds devices.");
   io.out("Anyone who has the old phrase and a copy of the relay's data can still read what was written before now.");
   return notSent === null ? 0 : 1;

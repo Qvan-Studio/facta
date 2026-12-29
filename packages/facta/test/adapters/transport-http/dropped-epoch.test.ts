@@ -41,7 +41,7 @@ describe("memories written while a key epoch waits to be sent, over the real rel
     expect(await b.store.sync.pending()).toEqual([]);
   });
 
-  it("reach the others when a rotation is taken back", async () => {
+  it("reach the others when a rotation has to wait behind them", async () => {
     const relay = await relays();
     const { devices } = await realGroup(relay.url, tempDir, 2);
     const [a, b] = devices as [Replica, Replica];
@@ -62,11 +62,14 @@ describe("memories written while a key epoch waits to be sent, over the real rel
     const session = a.crypto.recovery.open(a.crypto.recovery.generatePhrase());
     const outcome = await rotateRecovery(partsOver(a, { url, spy }), session).catch((error: Error) => error);
     session.dispose();
-    expect((outcome as Error).message).toContain("This rotation did not happen");
+    // Not taken back, and not sent past them: it goes out after them once there is room.
+    expect(outcome).toEqual({ inForce: false, notSent: "older changes of this device are still waiting to be sent" });
 
     for (let cycle = 0; cycle < 3; cycle++) for (const on of [a, b]) await serviceOver(on, { url: relay.url }).syncOnce();
 
     expect((await b.store.memories.heads({}, { limit: 200 })).items).toHaveLength(160);
+    expect((await b.store.ops.groupOps()).map((op) => op.structure.type)).toContain("recovery-rotate/v1");
+    expect(await a.store.sync.outboxCount(a.deviceId)).toBe(0);
     expect((await b.store.sync.pending()).map((entry) => entry.reason.kind)).toEqual([]);
   });
 });

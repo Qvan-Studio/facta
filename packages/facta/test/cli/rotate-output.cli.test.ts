@@ -30,7 +30,16 @@ describe("what facta recovery rotate reports", () => {
     expect(done.exit).toBe(1);
     expect(done.out).toEqual([]);
     expect(done.err).toEqual([
-      'It is not known which recovery phrase counts now: made up outage. Keep this phrase and every one you had before, and run "facta sync".',
+      'It is not known which recovery phrase counts now: made up outage. Keep this phrase and every one you had before until "facta sync" has worked.',
+    ]);
+  });
+
+  it("does not name a sync as the way out of a refused rotation", async () => {
+    const done = await rotate({ inForce: false, notSent: "the relay refused it" });
+
+    expect(done.exit).toBe(1);
+    expect(done.err).toEqual([
+      "It is not known which recovery phrase counts now: the relay refused it. Keep this phrase and every one you had before: syncing again does not settle it.",
     ]);
   });
 
@@ -40,6 +49,16 @@ describe("what facta recovery rotate reports", () => {
     expect(done.exit).toBe(1);
     expect(done.out).toContain(IN_FORCE);
     expect(done.err).toEqual(['The relay does not have all of it yet: made up outage. Run "facta sync".']);
+  });
+
+  it("does not send the user to a sync for a part the relay refused, when in force", async () => {
+    const done = await rotate({ inForce: true, notSent: "the relay refused it" });
+
+    expect(done.exit).toBe(1);
+    expect(done.out).toContain(IN_FORCE);
+    expect(done.err).toEqual([
+      'The relay does not have all of it: the relay refused it. A sync does not send it again; "facta status" lists what was refused.',
+    ]);
   });
 
   it("exits 0 when the relay has everything", async () => {
