@@ -172,10 +172,15 @@ export function missingWraps(
   const keys = new Set(deps.crypto.epochIds());
   const wrapsOf = (epochId: string, to: ReadonlySet<string>, targets: readonly DeviceEntry[]) => {
     if (!keys.has(epochId)) return [];
-    const wrappedKeys = targets
-      .filter((device) => !to.has(device.deviceId))
-      .flatMap((device) => wrapFor(deps, epochId, device) ?? []);
-    if (!to.has(recovery.signPublicKey) && !leaving.has(recovery.signPublicKey)) {
+    const lacking = targets.filter((device) => !to.has(device.deviceId));
+    const forRecovery = !to.has(recovery.signPublicKey) && !leaving.has(recovery.signPublicKey);
+    // More than one KeyEpoch holds, the recovery key's included: a store would refuse to read the op.
+    if (lacking.length + Number(forRecovery) > MAX_EPOCH_DEVICES + 1) {
+      deps.log({ event: "rekey-skipped", why: "too-many-devices" });
+      return [];
+    }
+    const wrappedKeys = lacking.flatMap((device) => wrapFor(deps, epochId, device) ?? []);
+    if (forRecovery) {
       const wrapped = deps.crypto.wrapKey(epochId, recovery.kemPublicKey);
       wrappedKeys.push({ recipient: recovery.signPublicKey, wrapped });
     }

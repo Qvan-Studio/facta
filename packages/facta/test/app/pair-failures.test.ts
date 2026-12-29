@@ -4,6 +4,7 @@ import { pairInitiator } from "../../src/app/pair.ts";
 import type { PairSync } from "../../src/app/pairing-channel.ts";
 import { TransportError, type Crypto, type PairingMailbox, type Transport } from "../../src/core/ports/index.ts";
 import { reduceGroup } from "../../src/core/reduce/reduce-group.ts";
+import { structureSchema } from "../../src/core/op/schemas.ts";
 import type { Structure } from "../../src/core/op/types.ts";
 import { testDeviceId } from "../support/ops.ts";
 import { startGroup } from "./sync/replica.ts";
@@ -317,5 +318,18 @@ describe("a group that one key epoch cannot hold any more", () => {
     expect(await trusted(a)).toHaveLength(64);
     expect(a.replica.logs).toContainEqual({ event: "rekey-skipped", why: "too-many-devices" });
     expect(a.replica.crypto.epochIds()).toEqual(held);
+  });
+
+  it("completes a pull when an epoch lacks more wraps than one KeyEpoch holds", async () => {
+    const a = await world.host();
+    await add(a, 65); // the first epoch is wrapped to none of them
+    await a.replica.sync.syncOnce();
+
+    await a.replica.sync.syncOnce();
+    await a.replica.sync.pull();
+
+    const made = (await a.replica.store.ops.groupOps()).filter((op) => op.structure.type === "key-epoch/v1");
+    for (const { structure } of made) expect(structureSchema.safeParse(structure).success).toBe(true);
+    expect(a.replica.logs).toContainEqual({ event: "rekey-skipped", why: "too-many-devices" });
   });
 });
