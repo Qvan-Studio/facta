@@ -184,6 +184,13 @@ describe("daemonEnv", () => {
     expect(isAbsolute(paths.home)).toBe(true);
   });
 
+  // The shim has the environment of the shell that started the agent; the daemon never reads this.
+  it("does not hand the relay's create token to the daemon", () => {
+    const env = { FACTA_RELAY_CREATE_TOKEN: ["test", "create-token"].join("-"), PATH: "/bin" };
+    const paths = factaPaths(env);
+    expect(daemonEnv(paths, env)).toEqual({ PATH: "/bin", FACTA_HOME: paths.home });
+  });
+
   // The daemon must not pick another home, e.g. the one the installed copy's install.json names.
   it.each([{ PATH: "/bin" }, { FACTA_HOME: "", PATH: "/bin" }])("sets the shim's home when FACTA_HOME is unset: %o", (env) => {
     const paths = factaPaths(env);
