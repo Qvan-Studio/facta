@@ -19,3 +19,11 @@ export const DATED_AHEAD =
  */
 export const NOT_ROTATED =
   "This rotation did not happen: the phrase just shown does not count. Keep every phrase you had before.";
+
+/** Why the relay lacks an op that it turned down for good: a sync does not send it again. */
+export const REFUSED = "the relay refused it";
+
+/* The relay may have the rotation or not, so neither phrase may be thrown away. */
+export const phraseUnknown = (reason: string | null): string =>
+  `It is not known which recovery phrase counts now: ${reason}. Keep this phrase and every one you had before` +
+  (reason === REFUSED ? ": syncing again does not settle it." : ' until "facta sync" has worked.');

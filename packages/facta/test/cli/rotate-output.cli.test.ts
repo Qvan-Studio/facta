@@ -30,7 +30,16 @@ describe("what facta recovery rotate reports", () => {
     expect(done.exit).toBe(1);
     expect(done.out).toEqual([]);
     expect(done.err).toEqual([
-      'It is not known which recovery phrase counts now: made up outage. Keep this phrase and every one you had before, and run "facta sync".',
+      'It is not known which recovery phrase counts now: made up outage. Keep this phrase and every one you had before until "facta sync" has worked.',
+    ]);
+  });
+
+  it("does not name a sync as the way out of a refused rotation", async () => {
+    const done = await rotate({ inForce: false, notSent: "the relay refused it" });
+
+    expect(done.exit).toBe(1);
+    expect(done.err).toEqual([
+      "It is not known which recovery phrase counts now: the relay refused it. Keep this phrase and every one you had before: syncing again does not settle it.",
     ]);
   });
 

@@ -254,6 +254,20 @@ export async function pushOnly(deps: SyncDeps, opId: string): Promise<void> {
   if ((await upload(deps, sealed)).lost) throw new TransportError("not-found", "the relay no longer has the header");
 }
 
+/**
+ * The headers of `opIds`, all waiting in the outbox of `deps.localDeviceId`, in one request, and
+ * marked once the relay has them. Every refusal is thrown and nothing is recorded.
+ */
+export async function pushTogether(deps: SyncDeps, opIds: readonly string[]): Promise<void> {
+  const { store, localDeviceId } = deps;
+  const all = await store.sync.outbox(localDeviceId, Math.max(1, await store.sync.outboxCount(localDeviceId)));
+  const entries = all.filter((entry) => opIds.includes(entry.opId));
+  if (entries.length !== opIds.length) throw new TransportError("not-found", "not all of it is waiting to be sent");
+  const sealed = await sealAll(deps, entries);
+  await deps.transport.pushHeaders(sealed.map((entry) => entry.envelope.header));
+  await deps.store.transact((tx) => tx.sync.setPushState(opIds, "headers-pushed"));
+}
+
 export async function push(deps: SyncDeps): Promise<PushSummary> {
   // The relay knows nothing of a group until registerGroup has finished.
   if (deps.crypto.group() === null || deps.crypto.pendingBootstrap() !== null) {

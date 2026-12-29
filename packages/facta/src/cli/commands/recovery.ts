@@ -1,6 +1,6 @@
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
-import { NOT_ROTATED } from "../../app/device-errors.ts";
+import { NOT_ROTATED, phraseUnknown } from "../../app/device-errors.ts";
 import type { Rotation } from "../../app/recovery-rotate.ts";
 import { loadConfig, relayOrigin } from "../../home/config.ts";
 import { factaPaths, type FactaPaths } from "../../home/paths.ts";
@@ -107,7 +107,7 @@ async function rotate(io: RecoveryIo): Promise<number> {
 function reported(io: RecoveryIo, { inForce, notSent }: Rotation): number {
   if (!inForce) {
     // Only the answer may be missing: the relay can have the rotation and count the new phrase already.
-    io.err(`It is not known which recovery phrase counts now: ${notSent}. Keep this phrase and every one you had before, and run "facta sync".`);
+    io.err(phraseUnknown(notSent));
     return 1;
   }
   if (notSent !== null) io.err(`The relay does not have all of it yet: ${notSent}. Run "facta sync".`);
