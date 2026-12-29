@@ -36,6 +36,21 @@ Without `FACTA_RELAY_CREATE_TOKEN`, anyone who can reach the relay can create a 
 `--max-groups`. With it, `POST /v1/groups` needs the header `facta-create-token`. It is read from
 the environment only, so it does not land in shell history or `ps`.
 
+To register a sync group on such a relay, set the same variable for the first device's
+`facta init --relay`:
+
+```
+read -rs FACTA_RELAY_CREATE_TOKEN && export FACTA_RELAY_CREATE_TOKEN
+facta init --relay https://relay.example.com
+unset FACTA_RELAY_CREATE_TOKEN
+```
+
+`read -rs` keeps the value out of shell history. `init` sends it only with the request that creates
+the group, and stores it nowhere. A device that joins or restores a group creates none, so it does
+not need the token. It may be up to 1024 printable ASCII characters, with no space at either end.
+If the relay refuses, `init` says that it may need a create token, or that it has no room for
+another group (`--max-groups`).
+
 ## Docker
 
 Build from the repository root and run:
