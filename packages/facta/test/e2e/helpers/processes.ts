@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 
@@ -112,6 +112,18 @@ export function exitOf({ child }: Started, what: string, timeoutMs: number): Pro
     child.once("error", (error) => done(() => reject(error)));
     child.once("close", (code) => done(() => resolve(code)));
   });
+}
+
+/**
+ * Shows that a bare name does run a decoy and that the decoy leaves its line: without that, a missing `decoys.log` proves
+ * nothing. Never by its full path or with another PATH, which would test something else.
+ */
+export async function checkDecoys({ root, decoyLog }: World): Promise<void> {
+  const env = isolatedEnv(root, "decoy-check");
+  await exitOf(start("loginctl", ["decoy-check"], { env }), "the decoy", EXIT_WITHIN_MS);
+  const logged = await readFile(decoyLog, "utf8").catch(() => "");
+  if (logged !== "loginctl decoy-check\n") throw new Error("a decoy started by its bare name left no line in decoys.log");
+  await rm(decoyLog);
 }
 
 /** SIGTERM, and exit code 0: both the daemon and the relay stop cleanly. */

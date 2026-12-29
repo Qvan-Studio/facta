@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { assertBuilt } from "./build-freshness.ts";
 
 /*
  * The workspace build as an installed package. `facta init` refuses to run from a source checkout, so the three packages are
@@ -30,11 +31,9 @@ async function pack(name: keyof typeof PACKAGES, destination: string): Promise<s
   return join(destination, made[0] as string);
 }
 
-/** Packs and installs the built packages; returns the entry script. Needs `bun run build` first. */
+/** Packs and installs the built packages; returns the entry script. Needs a `bun run build` of the current sources. */
 export async function installPackage(root: string): Promise<string> {
-  await stat(join(REPO, "packages/facta/dist/hook-bundle.js")).catch(() => {
-    throw new Error("packages/facta is not built: run bun run build first");
-  });
+  await assertBuilt(REPO, Boolean(process.env.CI));
   const stage = join(root, "stage");
   await mkdir(stage);
   const facta = await pack("facta", stage);
@@ -42,23 +41,4 @@ export async function installPackage(root: string): Promise<string> {
   await writeFile(join(stage, "package.json"), JSON.stringify({ private: true, dependencies: { [PACKAGES.facta]: facta }, overrides }));
   await run(bunPath(), ["install", "--linker", "hoisted", "--production"], { cwd: stage, timeout: TIMEOUT_MS });
   return join(stage, "node_modules", PACKAGES.facta, "bin/facta.js");
-}
-
-const hasModel = (dir: string): Promise<boolean> => readdir(dir).then((names) => names.length > 0, () => false);
-
-/** Where the model is kept between runs. */
-const modelCache = (): string => process.env.FACTA_E2E_MODELS ?? join(REPO, "node_modules/.cache/facta-e2e/models");
-
-/** Before `init`, which then finds the model in the home; without a cached one it downloads it. */
-export async function seedModel(modelsDir: string): Promise<void> {
-  if (await hasModel(modelCache())) await cp(modelCache(), modelsDir, { recursive: true });
-}
-
-/** After `init`: what it downloaded, for the next home and the next run. */
-export async function cacheModel(modelsDir: string): Promise<void> {
-  if (await hasModel(modelCache())) return;
-  const partial = `${modelCache()}.${process.pid}`;
-  await cp(modelsDir, partial, { recursive: true });
-  await rm(modelCache(), { recursive: true, force: true });
-  await rename(partial, modelCache()); // whole or not at all
 }

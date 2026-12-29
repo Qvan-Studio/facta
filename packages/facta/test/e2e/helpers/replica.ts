@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { StatusReportJson, type StatusReport } from "../../../src/cli/status-schema.ts";
 import { initFirstDevice, initOtherDevice } from "./init.ts";
 import { connectMcp, type McpClient } from "./mcp-client.ts";
-import { cacheModel, seedModel } from "./package.ts";
+import { cacheModel, seedModel } from "./model-cache.ts";
 import { exitOf, hasExited, isolatedEnv, start, stop, waitFor, type Started } from "./processes.ts";
 
 /* One device: its own Facta home, keys, database and daemon process. */
