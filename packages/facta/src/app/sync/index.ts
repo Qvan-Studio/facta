@@ -111,7 +111,7 @@ export function createSyncService(deps: SyncDeps): SyncService {
     return next;
   };
   return {
-    registerGroup: () => serial(() => registerGroup(deps)),
+    registerGroup: (options) => serial(() => registerGroup(deps, options)),
     push: () =>
       serial(async () => {
         await snapshots.beforePush();

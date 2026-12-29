@@ -38,7 +38,8 @@ export interface Transport {
   as(signer: RequestSigner): Transport;
   /** The groups whose current recovery key is `signer`; [] when the relay knows none. */
   lookupGroups(signer: RequestSigner): Promise<readonly string[]>;
-  createGroup(request: CreateGroupRequest): Promise<"created" | "exists">;
+  /** `createToken` is for a relay that asks for one before it creates a group; no other call has it. */
+  createGroup(request: CreateGroupRequest, createToken?: string): Promise<"created" | "exists">;
   pushHeaders(headers: readonly OpHeader[]): Promise<PushResult>;
   pullHeaders(since: Frontier, limit: number): Promise<PullPage>;
   putBody(opId: string, part: BodyPart, bytes: Uint8Array): Promise<void>;

@@ -76,8 +76,13 @@ export interface PushSummary {
 
 export interface SyncSummary extends PushSummary, Omit<PullSummary, "preview"> {}
 
+export interface RegisterOptions {
+  /** For a relay that asks for one before it creates the group. Used for this call and not kept. */
+  readonly createToken?: string | undefined;
+}
+
 export interface SyncService {
-  registerGroup(): Promise<"registered" | "already-registered">;
+  registerGroup(options?: RegisterOptions): Promise<"registered" | "already-registered">;
   push(): Promise<PushSummary>;
   pull(opts?: { readonly dryRun?: boolean }): Promise<PullSummary>;
   /** `resync`: take the best snapshot first, whatever this replica holds. */

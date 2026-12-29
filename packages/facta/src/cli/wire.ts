@@ -24,6 +24,7 @@ import { checkingJoin, refuseCutShortJoin } from "../daemon/sync-join.ts";
 import { refuseUnfinishedReset } from "../daemon/sync-reset.ts";
 import { DaemonConnectionError, DaemonHandshakeTimeoutError, type DaemonClient } from "../ipc/client.ts";
 import { FACTA_VERSION } from "../ipc/version.ts";
+import { checkCreateToken, takeCreateToken } from "./create-token.ts";
 import { openDaemon, within } from "./daemon-probe.ts";
 import { exec } from "./exec.ts";
 import { DaemonRefusedError, type InitContext, type RelaySetup, type SyncSetup } from "./init-steps/contract.ts";
@@ -174,13 +175,14 @@ export function syncServiceFor(paths: FactaPaths, url: string, deps: SyncIdentit
   });
 }
 
-async function registerHere(paths: FactaPaths, url: string): Promise<void> {
+async function registerHere(paths: FactaPaths, url: string, createToken?: string): Promise<void> {
   await withSyncDeps(paths, async (deps) => {
-    await syncServiceFor(paths, url, deps).registerGroup();
+    await syncServiceFor(paths, url, deps).registerGroup({ createToken });
   });
 }
 
-export function createRelaySetup(paths: FactaPaths, url: string): RelaySetup {
+export function createRelaySetup(paths: FactaPaths, url: string, createToken?: string): RelaySetup {
+  if (createToken !== undefined) checkCreateToken(createToken);
   return {
     url,
     state: () => relayState(paths, url),
@@ -188,9 +190,10 @@ export function createRelaySetup(paths: FactaPaths, url: string): RelaySetup {
     verify: () => registerHere(paths, url),
     async register() {
       const client = await openDaemon(paths);
-      if (client === null) return registerHere(paths, url);
+      if (client === null) return registerHere(paths, url, createToken);
       try {
-        await client.call("sync.register", {});
+        // Only when there is one: an older daemon refuses a parameter it does not know.
+        await client.call("sync.register", createToken === undefined ? {} : { createToken });
       } finally {
         client.close();
       }
@@ -246,6 +249,8 @@ export async function createInitContext(
     relayUrl = null,
   }: { readonly systemNode?: boolean; readonly noService?: boolean; readonly relayUrl?: string | null } = {},
 ): Promise<InitContext> {
+  // Before anything can start a program.
+  const createToken = takeCreateToken(process.env);
   const paths = factaPaths();
   const layout = installLayout(paths.home);
   const node = await chooseNode({
@@ -282,7 +287,7 @@ export async function createInitContext(
     startTimeoutMs: START_WAIT_MS,
     prompt: terminalPrompt(process.stdin, process.stdout),
     sync: createSyncSetup(paths),
-    ...(relayUrl === null ? {} : { relay: createRelaySetup(paths, relayUrl) }),
+    ...(relayUrl === null ? {} : { relay: createRelaySetup(paths, relayUrl, createToken) }),
     ...output,
   };
 }

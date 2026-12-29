@@ -925,6 +925,13 @@ settings. A key file that could not be read when the daemon started is tried aga
 - **Comparing replicas:** `status --json` gives the frontier and `heads`, the count and SHA-256 of
   the live heads and their pins.
 - **`init --relay`** takes `https:`, or `http:` for this machine.
+- **Create token.** A relay with `FACTA_RELAY_CREATE_TOKEN` set creates a group only for a request
+  that carries it. `init --relay` reads the same variable from its environment, sends it in the
+  `facta-create-token` header of `POST /v1/groups` and on no other request, and hands it to a
+  running daemon with that one `sync.register` call. It is never stored, logged, printed or taken as
+  a flag; `init` removes it from its environment before it starts any program, and the MCP shim
+  does not pass it to a daemon it starts. A later automatic try to register goes without it and
+  fails with a message that names the variable.
 - **One relay per group.** The origin is stored when the registration succeeds, and changing relays
   is not supported: the sync client sends nothing to another origin, whatever `config.json` says,
   and `init --relay` refuses it. Until a group is registered a mistyped URL can be corrected. A

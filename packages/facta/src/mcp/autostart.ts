@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
+import { withoutCreateToken } from "../home/create-token.ts";
 import { SPAWN_LOCK_FILE } from "../home/data-files.ts";
 import { installedEntry, installedNode } from "../home/install-paths.ts";
 import { npxCommand } from "../home/npx-command.ts";
@@ -244,10 +245,11 @@ export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<DaemonCli
 /**
  * The daemon's environment, which always names the shim's home. It runs with that home as working
  * directory, so a relative FACTA_HOME must be resolved (`.facta` would become `.facta/.facta`), and
- * an unset one would let the installed copy take another home from its install.json.
+ * an unset one would let the installed copy take another home from its install.json. The shim has
+ * the environment of the agent that started it, so the relay's create token is left out.
  */
 export function daemonEnv(paths: FactaPaths, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...env, FACTA_HOME: paths.home };
+  return { ...withoutCreateToken(env), FACTA_HOME: paths.home };
 }
 
 /**

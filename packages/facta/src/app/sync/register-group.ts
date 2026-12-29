@@ -1,11 +1,27 @@
-import type { SealedOp } from "../../core/ports/index.ts";
+import { TransportError, type SealedOp, type Transport } from "../../core/ports/index.ts";
 import { registeredOrigin, saveRegisteredOrigin } from "./relay-origin.ts";
-import type { SyncDeps } from "./types.ts";
+import type { RegisterOptions, SyncDeps } from "./types.ts";
 
 /*
  * Registers the group from the bootstrap the key file holds. That stays until the last step, so a
  * crash anywhere just runs again. The recovery phrase is never asked for or read.
  */
+
+/** The relay answers 403 for a create token it refuses, and also when it is full. */
+const NOT_CREATED =
+  "The relay did not let this device create a sync group. It may need a create token (set FACTA_RELAY_CREATE_TOKEN " +
+  "and run facta init --relay again), or it has no room for another group.";
+
+type Request = Parameters<Transport["createGroup"]>[0];
+
+async function createGroup(deps: SyncDeps, request: Request, { createToken }: RegisterOptions): Promise<void> {
+  try {
+    await deps.transport.createGroup(request, createToken);
+  } catch (error) {
+    if (!(error instanceof TransportError) || error.kind !== "forbidden") throw error;
+    throw new TransportError("forbidden", NOT_CREATED, error.status);
+  }
+}
 
 /** A group registered before its relay was stored: this one is stored only once it has answered. */
 async function confirmOrigin(deps: SyncDeps): Promise<void> {
@@ -19,7 +35,7 @@ function envelopeOf({ header, structure, content }: SealedOp) {
   return { header, structureCiphertext: structure, contentCiphertext: content };
 }
 
-export async function registerGroup(deps: SyncDeps): Promise<"registered" | "already-registered"> {
+export async function registerGroup(deps: SyncDeps, options: RegisterOptions = {}): Promise<"registered" | "already-registered"> {
   const bootstrap = deps.crypto.pendingBootstrap();
   if (bootstrap === null) {
     await confirmOrigin(deps);
@@ -27,7 +43,7 @@ export async function registerGroup(deps: SyncDeps): Promise<"registered" | "alr
   }
   const { genesis, ops } = bootstrap;
   // `exists` is a registration that crashed after this call: carry on.
-  await deps.transport.createGroup({ genesis, headers: ops.map((op) => op.header) });
+  await createGroup(deps, { genesis, headers: ops.map((op) => op.header) }, options);
   const ids = ops.map((op) => op.header.opId);
   await deps.store.transact((tx) => {
     for (const op of ops) tx.sync.saveEnvelope(op.header.opId, envelopeOf(op));

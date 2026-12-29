@@ -10,9 +10,14 @@ export interface RelayOptions {
   readonly requestsPerMinute?: number;
   /** An earlier relay's, to start again over what it stored. */
   readonly dataDir?: string;
+  /** When set, the relay creates a group only for a request that carries it. */
+  readonly createToken?: string;
 }
 
 type StartRelay = (now?: () => number, options?: RelayOptions) => Promise<RunningRelay & { dataDir: string }>;
+
+const relayEnv = ({ createToken }: RelayOptions): Record<string, string> =>
+  createToken === undefined ? {} : { FACTA_RELAY_CREATE_TOKEN: createToken };
 
 /** Real relays on port 0, each in its own temporary directory. Call inside `describe`. */
 export function useRelays(extraArgs: readonly string[] = []): StartRelay {
@@ -24,7 +29,7 @@ export function useRelays(extraArgs: readonly string[] = []): StartRelay {
   return async (now, options = {}) => {
     const dataDir = options.dataDir ?? (await tempDir());
     const limit = String(options.requestsPerMinute ?? 100_000);
-    const config = parseRelayConfig(["--port", "0", "--data-dir", dataDir, "--requests-per-minute", limit, ...extraArgs], {});
+    const config = parseRelayConfig(["--port", "0", "--data-dir", dataDir, "--requests-per-minute", limit, ...extraArgs], relayEnv(options));
     const relay = await startRelay(config, { log: () => undefined, ...(now === undefined ? {} : { now }) });
     running.push(relay);
     return { ...relay, dataDir };

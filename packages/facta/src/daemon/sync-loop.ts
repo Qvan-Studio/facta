@@ -2,6 +2,7 @@ import type { PullSummary, SyncService } from "../app/sync/index.ts";
 import { DeviceRefusedError } from "../app/sync/refused.ts";
 import { RelayChangeError } from "../app/sync/relay-origin.ts";
 import type { LoopSnapshot } from "../app/sync/status.ts";
+import type { RegisterOptions } from "../app/sync/types.ts";
 import { TransportError } from "../core/ports/index.ts";
 import { nextDelayMs } from "../core/sync/backoff.ts";
 import { SyncUnavailableError } from "./sync-errors.ts";
@@ -41,7 +42,7 @@ export interface SyncLoop {
   /** Resolves once the running cycle has ended; no cycle starts after. */
   stop(): Promise<void>;
   runNow(kind: RunKind): Promise<CycleResult>;
-  register(): Promise<"registered" | "already-registered">;
+  register(options?: RegisterOptions): Promise<"registered" | "already-registered">;
   /** Other work that must not overlap a cycle. Its outcome says nothing about the loop. */
   exclusive<T>(run: () => Promise<T>): Promise<T>;
   /** A dry-run pull: writes nothing and leaves the loop's state alone, a Retry-After apart. */
@@ -231,10 +232,10 @@ export function createSyncLoop(deps: SyncLoopDeps): SyncLoop {
     },
     runNow: (kind) => locked(() => cycle(kind)),
     exclusive: locked,
-    register: () =>
+    register: (options) =>
       locked(() =>
         tracked(
-          () => deps.service().registerGroup(),
+          () => deps.service().registerGroup(options),
           () => {
             failures = 0;
             parked = false;

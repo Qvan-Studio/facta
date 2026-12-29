@@ -4,6 +4,7 @@ import { markIgnoredSeen } from "../app/snapshot/status.ts";
 import type { LogGate } from "../app/deps.ts";
 import { CAUGHT_UP_AT, CAUGHT_UP_GROUP, isCaughtUp } from "../app/retention.ts";
 import { createSyncService, type SyncLogEvent, type SyncService } from "../app/sync/index.ts";
+import type { RegisterOptions } from "../app/sync/types.ts";
 import { refusedByLog } from "../app/sync/refused.ts";
 import { relayChange } from "../app/sync/relay-origin.ts";
 import { readHeads, readSyncStatus, type LoopSnapshot, type StatusJson } from "../app/sync/status.ts";
@@ -45,7 +46,7 @@ export interface DaemonSync {
   pull(dryRun: boolean): Promise<SyncPreview>;
   /** `resync`: take the best snapshot first. */
   run(resync?: boolean): Promise<SyncRun>;
-  register(): Promise<"registered" | "already-registered">;
+  register(options?: RegisterOptions): Promise<"registered" | "already-registered">;
   status(): Promise<StatusJson>;
   /** The forks of a status answer that has reached its reader. */
   forksSeen(demotedIds: readonly string[]): Promise<void>;
@@ -292,9 +293,9 @@ export function createDaemonSync(deps: DaemonSyncDeps): DaemonSync {
     push: () => runNow("push"),
     run: (resync) => runNow(resync === true ? "resync" : "sync"),
     pull: async (dryRun) => (dryRun ? preview() : runNow("pull")),
-    async register() {
+    async register(options) {
       await ready();
-      return loop.register();
+      return loop.register(options);
     },
     async status() {
       await refresh();

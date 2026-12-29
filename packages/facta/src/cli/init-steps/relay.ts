@@ -41,7 +41,7 @@ async function check(relay: RelaySetup): Promise<void> {
 }
 
 async function register(relay: RelaySetup): Promise<void> {
-  const manual = `The relay is saved. Run facta sync, or facta init --relay <url> again (a mistyped URL can still be corrected), when it is reachable.`;
+  const manual = `The relay is saved. Run facta sync, or facta init --relay <url> again (a mistyped URL can still be corrected), when it is reachable. A create token for the relay is taken only from facta init --relay, with FACTA_RELAY_CREATE_TOKEN set.`;
   try {
     await relay.register();
   } catch (error) {
