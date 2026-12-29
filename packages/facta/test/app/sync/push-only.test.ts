@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildOp } from "../../../src/app/build-op.ts";
 import { commitOps } from "../../../src/app/commit.ts";
 import { applySealed, sealWith } from "../../../src/app/sealed-trust-op.ts";
-import { pushOnly } from "../../../src/app/sync/push.ts";
+import { pushOnly, pushTogether } from "../../../src/app/sync/push.ts";
 import { TransportError } from "../../../src/core/ports/index.ts";
 import { TEST_PHRASE } from "../../adapters/crypto-noble/support.ts";
 import { useWorld, write } from "./world.ts";
@@ -68,5 +68,45 @@ describe("pushOnly", () => {
     expect(envelope.header.signerKey).toBe(session.publicKeys.signPublicKey);
     expect(await a.store.sync.rejected(5)).toEqual([]);
     expect((await a.store.sync.envelope(op.opId))?.header).toEqual(envelope.header);
+  });
+});
+
+describe("pushTogether", () => {
+  const world = useWorld();
+
+  it("sends nothing, and changes nothing, when an older op of the device is still unsent", async () => {
+    const { a } = await world.pair();
+    const older = await write(a, "Written before");
+    const named = [await write(a, "Named, first"), await write(a, "Named, second")];
+    const pushed: unknown[] = [];
+    const transport = {
+      ...a.transport,
+      pushHeaders: (headers: Parameters<typeof a.transport.pushHeaders>[0]) => {
+        pushed.push(headers);
+        return a.transport.pushHeaders(headers);
+      },
+    };
+    const before = await a.store.sync.outbox(a.deviceId, 10);
+
+    await expect(pushTogether(a.deps(transport), named)).rejects.toMatchObject({
+      kind: "out-of-order",
+      message: "older changes of this device are still waiting to be sent",
+    });
+
+    expect(before.map((entry) => entry.opId)).toEqual([older, ...named]);
+    expect(await a.store.sync.outbox(a.deviceId, 10)).toEqual(before);
+    expect(pushed).toEqual([]);
+  });
+
+  it("sends the named ops when what is older has its header on the relay", async () => {
+    const { a } = await world.pair();
+    const older = await write(a, "Written before");
+    const named = await write(a, "Named");
+    await pushTogether(a.deps(), [older]);
+
+    await pushTogether(a.deps(), [named]);
+
+    const waiting = await a.store.sync.outbox(a.deviceId, 10);
+    expect(waiting.map((entry) => entry.state)).toEqual(["headers-pushed", "headers-pushed"]);
   });
 });

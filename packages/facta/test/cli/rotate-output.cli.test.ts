@@ -51,6 +51,16 @@ describe("what facta recovery rotate reports", () => {
     expect(done.err).toEqual(['The relay does not have all of it yet: made up outage. Run "facta sync".']);
   });
 
+  it("does not send the user to a sync for a part the relay refused, when in force", async () => {
+    const done = await rotate({ inForce: true, notSent: "the relay refused it" });
+
+    expect(done.exit).toBe(1);
+    expect(done.out).toContain(IN_FORCE);
+    expect(done.err).toEqual([
+      'The relay does not have all of it: the relay refused it. A sync does not send it again; "facta status" lists what was refused.',
+    ]);
+  });
+
   it("exits 0 when the relay has everything", async () => {
     const done = await rotate({ inForce: true, notSent: null });
 

@@ -1219,7 +1219,9 @@ The relay applies these itself; `packages/relay/README.md` lists the endpoints a
      the same three headers are sent once more, since the push tries again by itself and that
      answer can be lost. Only when this is refused for room too does the relay have none of it,
      and the three are taken back. When the relay cannot be asked, they stay, and the command
-     says to keep every phrase until `facta sync` has worked.
+     says to keep every phrase until `facta sync` has worked. So it is while an older change of
+     this device is still unsent: the three are not sent ahead of it, since the relay would then
+     refuse it for good.
 
   A run that stops before step 2 says that the phrase it showed does not count, and names no older
   one as the one that does. A rotation that an earlier run left unsent goes out with the first push

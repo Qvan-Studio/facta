@@ -254,15 +254,29 @@ export async function pushOnly(deps: SyncDeps, opId: string): Promise<void> {
   if ((await upload(deps, sealed)).lost) throw new TransportError("not-found", "the relay no longer has the header");
 }
 
+/** An op in `entries` that the relay lacks comes before the last of `opIds` and is not one of them. */
+function passesOver(entries: readonly OutboxEntry[], opIds: ReadonlySet<string>): boolean {
+  const before = entries.slice(0, entries.findLastIndex((entry) => opIds.has(entry.opId)));
+  return before.some((entry) => !opIds.has(entry.opId) && (entry.state === "unsealed" || entry.state === "sealed"));
+}
+
 /**
  * The headers of `opIds`, all waiting in the outbox of `deps.localDeviceId`, in one request, and
  * marked once the relay has them. Every refusal is thrown and nothing is recorded.
+ *
+ * No waiting op is ever passed over: while an older one is unsent, this throws before anything is
+ * sealed or sent. The relay takes a device's headers in rising `hlc` order only, so it would refuse
+ * the older one for good, and everything behind it would be stuck.
  */
 export async function pushTogether(deps: SyncDeps, opIds: readonly string[]): Promise<void> {
   const { store, localDeviceId } = deps;
   const all = await store.sync.outbox(localDeviceId, Math.max(1, await store.sync.outboxCount(localDeviceId)));
-  const entries = all.filter((entry) => opIds.includes(entry.opId));
+  const wanted = new Set(opIds);
+  const entries = all.filter((entry) => wanted.has(entry.opId));
   if (entries.length !== opIds.length) throw new TransportError("not-found", "not all of it is waiting to be sent");
+  if (passesOver(all, wanted)) {
+    throw new TransportError("out-of-order", "older changes of this device are still waiting to be sent");
+  }
   const sealed = await sealAll(deps, entries);
   await deps.transport.pushHeaders(sealed.map((entry) => entry.envelope.header));
   await deps.store.transact((tx) => tx.sync.setPushState(opIds, "headers-pushed"));

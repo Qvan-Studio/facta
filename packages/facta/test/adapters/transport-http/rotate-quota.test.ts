@@ -160,6 +160,54 @@ describe("recovery rotate that the relay cuts off, over the real relay", { timeo
     expect(await restores(old, replica, relay.url)).toBeNull();
   });
 
+  /**
+   * The first push is offline, so a backlog still waits when the wraps are made. Once the rotation
+   * exists, a header sent alone is lost too: that ends the removals before they reach the rotation.
+   * `passed` gets the older ops that a request with the RecoveryRotate went ahead of.
+   */
+  const pastBacklog = (a: Replica, passed: string[]) => {
+    let first = true;
+    return (real: Transport): Transport => ({
+      ...real,
+      pushHeaders: async (headers) => {
+        const made = (await a.store.ops.groupOps()).some((op) => op.structure.type === "recovery-rotate/v1");
+        if (first || (made && headers.length === 1)) {
+          first = false;
+          throw new TransportError("offline", "made up outage");
+        }
+        const rotation = headers.find((header) => header.trustType === "recovery-rotate");
+        if (rotation !== undefined) {
+          const sent = new Set(headers.map((header) => header.opId));
+          const waiting = await a.store.sync.outbox(a.deviceId, 500);
+          const older = waiting.filter((e) => e.state !== "headers-pushed" && !sent.has(e.opId) && e.op.hlc < rotation.hlc);
+          passed.push(...older.map((entry) => entry.opId));
+        }
+        return real.pushHeaders(headers);
+      },
+    });
+  };
+
+  it("never sends the rotation past older ops that are still unsent", async () => {
+    const { a, relay, old, replica } = await alone();
+    const backlog = Array.from({ length: 40 }, (_, i) => `Made-up backlog note ${i}`);
+    for (const text of backlog) await remember(a, text);
+    const url = await nearlyFull(relay.dataDir, 10_000);
+    const passed: string[] = [];
+
+    const { phrase, outcome } = await rotate(a, { url, spy: pastBacklog(a, passed) });
+
+    expect.soft(passed).toEqual([]);
+    expect.soft(outcome).toEqual({ inForce: false, notSent: "older changes of this device are still waiting to be sent" });
+    // The relay has room again.
+    const synced = await serviceOver(a, { url: relay.url })
+      .syncOnce()
+      .then(() => "synced", (error: Error) => error.message);
+    expect.soft(synced).toBe("synced");
+    expect.soft(await a.store.sync.outboxCount(a.deviceId)).toBe(0);
+    expect(await restores(phrase, replica, relay.url)).toEqual([LONG, ...backlog].sort());
+    expect(await restores(old, replica, relay.url)).toBeNull();
+  });
+
   it("keeps the old phrase in force when no body arrives", async () => {
     const { a, relay, old, replica } = await alone();
     const spy = (real: Transport): Transport => ({
