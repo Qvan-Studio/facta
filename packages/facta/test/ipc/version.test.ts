@@ -20,6 +20,6 @@ describe("ipc version", () => {
 
   it("exports the protocol and package versions", () => {
     expect(IPC_PROTOCOL_VERSION).toBe("1.0");
-    expect(FACTA_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(FACTA_VERSION).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/);
   });
 });

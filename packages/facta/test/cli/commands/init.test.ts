@@ -678,7 +678,7 @@ describe("facta init and the service", () => {
     const run = await init({ ...next, ctx: { ...next.ctx, nodePath } });
     expect(run.code).toBe(1);
     expect(run.out).toContain(world.ctx.paths.daemonLog);
-    expect(run.out).toContain("Switched current back to 0.1.0");
+    expect(run.out).toContain(`Switched current back to ${FACTA_VERSION}`);
     expect(await readlink(installLayout(world.ctx.paths.home).current)).toContain(FACTA_VERSION);
     expect(world.fake.daemonVersion).toBe(FACTA_VERSION);
     const inFile = (path: string): string => JSON.stringify(path).slice(1, -1); // Windows paths are escaped

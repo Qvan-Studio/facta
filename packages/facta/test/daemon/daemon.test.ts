@@ -10,6 +10,7 @@ import { acquireDaemonLock } from "../../src/daemon/wire.ts";
 import { factaPaths, type FactaPaths } from "../../src/home/paths.ts";
 import { readToken } from "../../src/home/token.ts";
 import { connectDaemon, type DaemonClient } from "../../src/ipc/client.ts";
+import { FACTA_VERSION } from "../../src/ipc/version.ts";
 import { removeSpawnedHome } from "../helpers/process.ts";
 import { startTestDaemon, type StartTestDaemonOptions, type TestDaemon } from "../helpers/test-daemon.ts";
 
@@ -47,7 +48,7 @@ describe("startDaemon", () => {
       pid: process.pid,
       httpPort: daemon.httpPort,
       protocolVersion: "1.0",
-      daemonVersion: "0.1.0",
+      daemonVersion: FACTA_VERSION,
       socketPath: daemon.socketPath,
     });
     expect(Number.isNaN(Date.parse(String(info.startedAt)))).toBe(false);

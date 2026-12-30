@@ -1,12 +1,20 @@
 {
   "name": "@qvan-studio/facta-relay",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "type": "module",
+  "description": "The Facta relay: it stores and forwards signed, end-to-end encrypted ops, and holds no keys.",
   "license": "AGPL-3.0-only",
+  "homepage": "https://github.com/Qvan-Studio/facta",
+  "bugs": "https://github.com/Qvan-Studio/facta/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Qvan-Studio/facta.git",
+    "directory": "packages/relay"
+  },
+  "publishConfig": { "access": "public" },
   "engines": { "node": ">=24.12.0" },
   "bin": { "facta-relay": "./dist/bin.js" },
-  "files": ["dist", "README.md"],
+  "files": ["dist", "README.md", "LICENSE"],
   "exports": {
     ".": {
       "facta-source": "./src/index.ts",

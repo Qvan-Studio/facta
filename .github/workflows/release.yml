@@ -1,0 +1,304 @@
+name: release
+
+# A vX.Y.Z tag publishes the three npm packages and the relay image. The one-time setup that only a
+# maintainer can do is in docs/releasing.md. npm's trusted publishers are bound to this file's name
+# and to the `release` environment: renaming either stops publishing until npmjs.com is updated.
+on:
+  push:
+    tags: ["v*"]
+
+# Nothing by default; each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+# GitHub-hosted runners only: this repository is public. No caches in any job: a poisoned cache must
+# not reach a release.
+jobs:
+  # Everything that can stop a release happens here, before anything is published. The tarballs
+  # it checks and uploads are the ones published.
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      npm-tag: ${{ steps.info.outputs.npm-tag }}
+      prerelease: ${{ steps.info.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # for the check that the tagged commit is on main
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Check the tag, the manifests and the changelog
+        id: info
+        run: bun run release:verify "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Check that the tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "The tagged commit $GITHUB_SHA is not on main. Tag a merged commit."
+            exit 1
+          fi
+
+      # A full build, not only a typecheck: the packages ship the viewer assets and the hook bundle.
+      - name: Build
+        run: bun run build
+
+      - name: Test
+        run: bun run test
+
+      - name: Dependency boundaries
+        run: bun run depcruise
+
+      - name: Pack and check the tarballs
+        env:
+          VERSION: ${{ steps.info.outputs.version }}
+        run: |
+          bun run release:pack "$RUNNER_TEMP/release"
+          bun run release:check-pack "$RUNNER_TEMP/release" "$VERSION"
+          bun run release:notes "$VERSION" > "$RUNNER_TEMP/release/notes.md"
+
+      # All three at once, so their dependencies on each other resolve to these files.
+      - name: Smoke-install the tarballs
+        env:
+          VERSION: ${{ steps.info.outputs.version }}
+        run: |
+          mkdir "$RUNNER_TEMP/smoke"
+          cd "$RUNNER_TEMP/smoke"
+          printf '{"private":true}\n' > package.json
+          npm install --ignore-scripts "$RUNNER_TEMP"/release/*.tgz
+          actual="$(./node_modules/.bin/facta --version)"
+          if [ "$actual" != "$VERSION" ]; then
+            echo "facta --version printed '$actual', not '$VERSION'."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 7
+
+  # Publishes what `verify` packed, with npm trusted publishing (OIDC): there is no npm token. No
+  # checkout, so no code from the repository runs with this job's permissions.
+  publish-npm:
+    name: publish-npm
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Check that npm can use trusted publishing
+        run: |
+          required=11.5.1
+          if ! printf '%s\n%s\n' "$required" "$(npm --version)" | sort -V -C; then
+            echo "npm $(npm --version) is older than $required."
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: tarballs
+
+      # A version that npm already has is skipped, so a run that failed halfway can be re-run. The
+      # "./" matters: without it npm reads the path as a GitHub repository.
+      - name: Publish in order
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          NPM_TAG: ${{ needs.verify.outputs.npm-tag }}
+        run: |
+          for pkg in facta-protocol facta-relay facta; do
+            if [ "$(npm view "@qvan-studio/$pkg@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+              echo "@qvan-studio/$pkg@$VERSION is already published."
+            else
+              npm publish "./tarballs/qvan-studio-$pkg-$VERSION.tgz" --ignore-scripts --access public --tag "$NPM_TAG"
+            fi
+          done
+
+  # The only job that pushes the image. It builds the same Dockerfile as the `relay-image` job in
+  # ci.yml, from source, so it needs a checkout.
+  publish-image:
+    name: publish-image
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # linux/arm64 is emulated
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          cache-image: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # A prerelease gets its full version only: neither `latest` nor <major>.<minor> moves.
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/qvan-studio/facta-relay
+          flavor: latest=auto
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: org.opencontainers.image.licenses=AGPL-3.0-only
+
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: packages/relay/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/qvan-studio/facta-relay # without a tag
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  github-release:
+    name: github-release
+    needs: [verify, publish-npm, publish-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: tarballs
+
+      # An existing release is left alone, so re-running the whole workflow does not fail here.
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "The release $GITHUB_REF_NAME already exists."
+            exit 0
+          fi
+          flags=()
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file tarballs/notes.md "${flags[@]}" tarballs/*.tgz
+
+  # Checks what users will get: from the registries, not from this run's files.
+  verify-published:
+    name: verify-published
+    needs: [verify, publish-npm, publish-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      # The registry can serve a new version minutes after the publish.
+      - name: Wait for npm to serve the version
+        run: |
+          deadline=$((SECONDS + 300))
+          for pkg in facta-protocol facta-relay facta; do
+            until [ "$(npm view "@qvan-studio/$pkg@$VERSION" version --prefer-online 2>/dev/null)" = "$VERSION" ]; do
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "npm does not serve @qvan-studio/$pkg@$VERSION after 5 minutes."
+                exit 1
+              fi
+              sleep 10
+            done
+          done
+
+      # `npm audit signatures` rejects a bad signature or attestation but accepts a package with
+      # none, so the provenance of each one is asked for by name.
+      - name: Check signatures and provenance
+        run: |
+          for pkg in facta-protocol facta-relay facta; do
+            predicate="$(npm view "@qvan-studio/$pkg@$VERSION" dist.attestations.provenance.predicateType --prefer-online)"
+            if [ -z "$predicate" ]; then
+              echo "@qvan-studio/$pkg@$VERSION has no provenance."
+              exit 1
+            fi
+          done
+          mkdir "$RUNNER_TEMP/install"
+          cd "$RUNNER_TEMP/install"
+          printf '{"private":true}\n' > package.json
+          npm install --ignore-scripts "@qvan-studio/facta@$VERSION"
+          npm audit signatures
+
+      - name: Run the published package with npx
+        run: |
+          mkdir "$RUNNER_TEMP/npx"
+          cd "$RUNNER_TEMP/npx"
+          actual="$(npx --yes --ignore-scripts "@qvan-studio/facta@$VERSION" --version)"
+          if [ "$actual" != "$VERSION" ]; then
+            echo "facta --version printed '$actual', not '$VERSION'."
+            exit 1
+          fi
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check the image attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh attestation verify "oci://ghcr.io/qvan-studio/facta-relay:$VERSION" --repo "$GITHUB_REPOSITORY"

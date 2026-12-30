@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { connectDaemon } from "../../../src/ipc/client.ts";
+import { FACTA_VERSION } from "../../../src/ipc/version.ts";
 import { bearer, httpCall } from "../../helpers/http-client.ts";
 import { startTestDaemon, type TestDaemon } from "../../helpers/test-daemon.ts";
 
@@ -92,7 +93,7 @@ describe("the HTTP listener", () => {
     const res = await httpCall({ port: daemon.port, headers: bearer(daemon.token) });
     expect(res).toMatchObject({
       status: 200,
-      json: { ok: true, protocolVersion: "1.0", daemonVersion: "0.1.0", embedBacklog: expect.any(Number) as number },
+      json: { ok: true, protocolVersion: "1.0", daemonVersion: FACTA_VERSION, embedBacklog: expect.any(Number) as number },
     });
   });
 

@@ -2,9 +2,10 @@
  * The `facta` command dispatcher. Each command loads with a dynamic import(), so `facta hook` and
  * `facta mcp` never load SQLite or ONNX (dependency-cruiser enforces it). The installed `bin/facta.js`
  * runs `hook` from its bundle (`cli/hook-entry.ts`) and never loads this file for it. Exit codes: 0 clean,
- * 1 fatal, 2 usage, 75 daemon already running. `hook` always exits 0.
+ * 1 fatal, 2 usage, 75 daemon already running. `hook` always exits 0. `--version` reads no home.
  */
 
+import { FACTA_VERSION } from "../ipc/version.ts";
 import { adoptInstalledHome } from "./adopt-home.ts";
 
 type CommandModule = { run(args: readonly string[]): Promise<number> };
@@ -28,9 +29,13 @@ const COMMANDS: Readonly<Record<string, () => Promise<CommandModule>>> = {
   viewer: () => import("./commands/viewer.ts"),
 };
 
-const USAGE = `Usage: facta <command> [options]\n\nCommands: ${Object.keys(COMMANDS).join(", ")}\n`;
+const USAGE = `Usage: facta <command> [options]\n       facta --version\n\nCommands: ${Object.keys(COMMANDS).join(", ")}\n`;
 
 export async function main(argv: readonly string[]): Promise<number> {
+  if (argv[0] === "--version") {
+    process.stdout.write(`${FACTA_VERSION}\n`);
+    return 0;
+  }
   await adoptInstalledHome();
   const [command, ...rest] = argv;
   const load = command !== undefined && Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : undefined;

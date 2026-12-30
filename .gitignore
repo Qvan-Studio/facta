@@ -13,3 +13,5 @@ coverage/
 *.tsbuildinfo
 packages/eval/**/.cache/
 packages/eval/**/out/
+# Copied from the root by scripts/release/pack.ts, so the packages cannot drift from it.
+packages/*/LICENSE

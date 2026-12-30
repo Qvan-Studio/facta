@@ -1,12 +1,20 @@
 {
   "name": "@qvan-studio/facta",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
+  "description": "Local-first memory for coding agents, synced through a signed, end-to-end encrypted op log.",
   "license": "AGPL-3.0-only",
+  "homepage": "https://github.com/Qvan-Studio/facta",
+  "bugs": "https://github.com/Qvan-Studio/facta/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Qvan-Studio/facta.git",
+    "directory": "packages/facta"
+  },
+  "publishConfig": { "access": "public" },
   "engines": { "node": ">=24.12.0" },
   "bin": { "facta": "./bin/facta.js" },
-  "files": ["bin", "dist", "README.md"],
+  "files": ["bin", "dist", "README.md", "LICENSE"],
   "scripts": {
     "build:viewer": "tsc -b tsconfig.viewer.json && node scripts/copy-viewer-static.mjs",
     "bundle:hook": "bun build src/cli/hook-entry.ts --target=node --format=esm --minify --outfile=dist/hook-bundle.js && cp node_modules/zod/LICENSE dist/hook-bundle.LICENSE",

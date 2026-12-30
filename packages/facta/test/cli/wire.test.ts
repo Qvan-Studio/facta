@@ -16,6 +16,7 @@ import { factaPaths } from "../../src/home/paths.ts";
 import { ensureToken } from "../../src/home/token.ts";
 import { encodeFrame } from "../../src/ipc/framing.ts";
 import { resultResponse } from "../../src/ipc/jsonrpc.ts";
+import { FACTA_VERSION } from "../../src/ipc/version.ts";
 import { FakeDaemon, type FakeOptions } from "../helpers/fake-daemon.ts";
 import { removeSpawnedHome } from "../helpers/process.ts";
 import { startTestDaemon, type TestDaemon } from "../helpers/test-daemon.ts";
@@ -93,7 +94,7 @@ describe("createInitContext", () => {
   it("describes this process and the home, with no model and no daemon yet", async () => {
     const home = await emptyHome();
     const ctx = await context(home);
-    expect(ctx).toMatchObject({ platform: process.platform, arch: process.arch, version: "0.1.0" });
+    expect(ctx).toMatchObject({ platform: process.platform, arch: process.arch, version: FACTA_VERSION });
     expect(ctx.factaEntry).toBe(installLayout(ctx.paths.home).entry);
     expect(await ctx.model.check()).toBe("missing");
     expect(await ctx.daemon.version()).toBeNull();
@@ -120,7 +121,7 @@ describe("createInitContext", () => {
   it("reads a running daemon's version and shuts it down", async () => {
     const daemon = await running();
     const ctx = await context(daemon.home);
-    expect(await ctx.daemon.version()).toBe("0.1.0");
+    expect(await ctx.daemon.version()).toBe(FACTA_VERSION);
     await ctx.daemon.shutdown();
     await daemon.daemon.closed;
     expect(await ctx.daemon.version()).toBeNull();

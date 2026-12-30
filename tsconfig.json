@@ -5,6 +5,7 @@
     { "path": "packages/facta" },    { "path": "packages/facta/tsconfig.viewer.json" },
     { "path": "packages/facta/test" }, { "path": "packages/facta/scripts" },
     { "path": "packages/relay" },    { "path": "packages/relay/test" },
-    { "path": "packages/eval" },     { "path": "packages/eval/test" }
+    { "path": "packages/eval" },     { "path": "packages/eval/test" },
+    { "path": "scripts" }
   ]
 }
