@@ -20,6 +20,19 @@ const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies"
 const UNREWRITTEN = /^(workspace|catalog):/;
 /** `@qvan-studio/facta-protocol/testing` reads these at run time. */
 const GOLDEN = { package: "@qvan-studio/facta-protocol", prefix: "test/golden/" };
+/** What `@qvan-studio/facta` loads by path at run time: neither `bin` nor `exports` names these. */
+const RUNTIME = {
+  package: "@qvan-studio/facta",
+  files: [
+    "dist/cli/main.js",
+    "dist/hook-bundle.js",
+    "dist/hook-bundle.LICENSE",
+    "dist/viewer/index.html",
+    "dist/viewer/app.css",
+    "dist/viewer/main.js",
+  ],
+};
+const INTERNAL = /^@qvan-studio\/facta(-|$)/;
 const FORBIDDEN = [/^(src|test)\//, /(^|\/)\.tsbuild\//, /\.db(-wal|-shm)?$/, /(^|\/)\.env[^/]*$/, /\.tsbuildinfo$/];
 
 const values = (value: unknown): unknown[] =>
@@ -39,11 +52,19 @@ function targets({ bin, exports }: Manifest): string[] {
     .map((target) => target.replace(/^\.\//, ""));
 }
 
+/** Why a dependency cannot be published like this, or null. The packages are released in lockstep. */
+function rangeError(name: string, range: string, version: string): string | null {
+  if (UNREWRITTEN.test(range)) return `is still "${range}"; pack with bun pm pack.`;
+  if (INTERNAL.test(name) && range !== version) return `is "${range}", not this release's ${version}.`;
+  return null;
+}
+
 function manifestErrors(manifest: Manifest, version: string): string[] {
   const ranges = DEPENDENCY_FIELDS.flatMap((key) =>
-    Object.entries((manifest[key] ?? {}) as Record<string, string>)
-      .filter(([, range]) => UNREWRITTEN.test(range))
-      .map(([name, range]) => `${key}.${name} is still "${range}"; pack with bun pm pack.`),
+    Object.entries((manifest[key] ?? {}) as Record<string, string>).flatMap(([name, range]) => {
+      const error = rangeError(name, range, version);
+      return error === null ? [] : [`${key}.${name} ${error}`];
+    }),
   );
   const wrong = manifest.version === version ? [] : [`version is ${String(manifest.version)}, not ${version}.`];
   return [...wrong, ...ranges];
@@ -52,7 +73,8 @@ function manifestErrors(manifest: Manifest, version: string): string[] {
 function entryErrors({ manifest, entries }: TarballFacts): string[] {
   const present = new Set(entries);
   const shipsGolden = manifest.name === GOLDEN.package;
-  const missing = [...targets(manifest), "LICENSE", "README.md"]
+  const runtime = manifest.name === RUNTIME.package ? RUNTIME.files : [];
+  const missing = [...targets(manifest), ...runtime, "LICENSE", "README.md"]
     .filter((target) => !present.has(target))
     .map((target) => `${target} is missing. Was the workspace built (bun run build)?`);
   const forbidden = entries

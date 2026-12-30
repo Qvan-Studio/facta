@@ -183,7 +183,7 @@ becomes the release notes.
 
 | Job | What it does |
 |---|---|
-| `verify` | Checks that the tag is `v<version>`, that every package has that version, that the commit is on `main` and that the changelog has a section for it. Runs the type check, tests and dependency check. Packs the three packages, checks the tarballs, installs them in an empty directory, runs `facta --version` and uploads them. |
+| `verify` | Checks that the tag is `v<version>`, that every package has that version, that the commit is on `main` and that the changelog has a section for it. Runs the full build (with the type check), the tests and the dependency check. Packs the three packages, checks the tarballs, installs them in an empty directory, runs `facta --version` and uploads them. |
 | `publish-npm` | Publishes the tarballs that `verify` uploaded, in order, with trusted publishing. npm adds provenance. A version that is already on npm is skipped. |
 | `publish-image` | Builds the relay image for `linux/amd64` and `linux/arm64`, pushes it with provenance and SBOM attestations, and adds a GitHub attestation. |
 | `github-release` | Creates the GitHub Release with the changelog section and the tarballs. |

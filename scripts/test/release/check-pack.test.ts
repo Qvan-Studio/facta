@@ -21,6 +21,12 @@ const GOOD: TarballFacts = {
     "dist/index.d.ts",
     "dist/eval/wire.js",
     "dist/eval/wire.d.ts",
+    "dist/cli/main.js",
+    "dist/hook-bundle.js",
+    "dist/hook-bundle.LICENSE",
+    "dist/viewer/index.html",
+    "dist/viewer/app.css",
+    "dist/viewer/main.js",
   ],
   bytes: 1000,
 };
@@ -62,6 +68,25 @@ describe("checkTarball", () => {
       expect(without(entry)).toEqual(only(new RegExp(entry)));
     },
   );
+
+  it.each(["dependencies", "peerDependencies", "optionalDependencies"])(
+    "reports a Facta package at another version in %s",
+    (field) => {
+      expect(withManifest({ [field]: { "@qvan-studio/facta-relay": "0.1.0" } })).toEqual(only(/facta-relay.*0\.1\.0.*0\.2\.0/));
+    },
+  );
+
+  // Loaded by path at run time, so neither `bin` nor `exports` names them.
+  it.each([
+    "dist/cli/main.js",
+    "dist/hook-bundle.js",
+    "dist/hook-bundle.LICENSE",
+    "dist/viewer/index.html",
+    "dist/viewer/app.css",
+    "dist/viewer/main.js",
+  ])("reports the missing run-time file %s", (entry) => {
+    expect(without(entry)).toEqual(only(new RegExp(entry)));
+  });
 
   it("reads a bin and an export given as plain strings", () => {
     expect(withManifest({ bin: "./bin/other.js" })).toEqual(only(/bin\/other\.js/));

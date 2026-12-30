@@ -3,6 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { compareVersions } from "../../src/cli/install/compare-versions.ts";
 import { FACTA_VERSION } from "../../src/ipc/version.ts";
 
 /* What the service and upgrade parts of the install E2E rely on. None of it touches a service. */
@@ -33,11 +34,11 @@ const put = async (path: string, content: string): Promise<void> => {
 const read = (path: string): Promise<string> => readFile(join(scratch, path), "utf8");
 
 describe("the newer package the upgrade E2E installs", () => {
-  async function built(versionModule: string): Promise<void> {
+  async function built(versionModule: string, version = "0.1.0"): Promise<void> {
     await put("protocol/package.json", '{"name":"@qvan-studio/facta-protocol","version":"0.0.7"}');
     await put("relay/package.json", '{"name":"@qvan-studio/facta-relay","version":"0.0.8"}');
     const dependencies = { "@qvan-studio/facta-protocol": "workspace:*", "@qvan-studio/facta-relay": "workspace:*", zod: "4.0.0" };
-    await put("facta/package.json", JSON.stringify({ name: "@qvan-studio/facta", version: "0.1.0", dependencies, devDependencies: { x: "1" } }));
+    await put("facta/package.json", JSON.stringify({ name: "@qvan-studio/facta", version, dependencies, devDependencies: { x: "1" } }));
     await put("facta/bin/facta.js", "// entry");
     await put("facta/README.md", "made up");
     await put("facta/dist/ipc/version.js", versionModule);
@@ -55,6 +56,16 @@ describe("the newer package the upgrade E2E installs", () => {
     expect(manifest).not.toHaveProperty("devDependencies");
     expect(await read("newer/dist/ipc/version.js")).toBe('export const FACTA_VERSION = "0.1.1";\n');
     expect(await read("newer/bin/facta.js")).toBe("// entry");
+  });
+
+  // The upgrade E2E also runs on the pull request of a release candidate.
+  it("is newer than a prerelease too", async () => {
+    const { makeNewer } = await load<Bump>("bump-version.mjs");
+    await built('export const FACTA_VERSION = "0.1.0-rc.1";\n', "0.1.0-rc.1");
+    const version = makeNewer(join(scratch, "facta"), join(scratch, "newer"));
+    expect(version).toBe("0.1.1");
+    expect(compareVersions(version, "0.1.0-rc.1")).toBe(1);
+    expect(await read("newer/dist/ipc/version.js")).toBe('export const FACTA_VERSION = "0.1.1";\n');
   });
 
   it("is refused when the built version is not where it is looked for", async () => {
