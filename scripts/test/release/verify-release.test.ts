@@ -60,9 +60,17 @@ describe("verifyManifests", () => {
 describe("releaseErrors", () => {
   it("reports a changelog without a section for the version", async () => {
     const root = await workspace();
-    const errors = await releaseErrors(root, INFO, "# Changelog\n\n## [Unreleased]\n\n- x\n");
+    const errors = await releaseErrors(root, INFO, "# Changelog\n\n## [Unreleased]\n\n- x\n", []);
     expect(errors).toEqual([expect.stringMatching(/CHANGELOG\.md.*0\.2\.0/)]);
-    expect(await releaseErrors(root, INFO, "## [0.2.0] - 2026-01-01\n\n- x\n")).toEqual([]);
+    expect(await releaseErrors(root, INFO, "## [0.2.0] - 2026-01-01\n\n- x\n", [])).toEqual([]);
+  });
+
+  it("reports a newer release tag", async () => {
+    const root = await workspace();
+    const errors = await releaseErrors(root, INFO, "## [0.2.0] - 2026-01-01\n\n- x\n", ["v0.2.0", "v0.3.0"]);
+    expect(errors).toEqual([
+      'v0.3.0 is already released and is newer than 0.2.0. Tag a higher version: an older one would move "latest" backwards.',
+    ]);
   });
 });
 
