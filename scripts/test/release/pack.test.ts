@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import { checkPackDir } from "../../release/check-pack.ts";
+import { checkPackDir, RUNTIME } from "../../release/check-pack.ts";
 import { packPackages, tarballName } from "../../release/pack.ts";
 import { workspace } from "./workspace.ts";
 
@@ -14,6 +14,11 @@ async function packed(): Promise<{ root: string; out: string; paths: string[] }>
   const root = await workspace({ manifests: { protocol: files, relay: files, facta: files } });
   await writeFile(join(root, "LICENSE"), "Made-up licence.\n");
   for (const dir of ["protocol", "relay", "facta"]) await writeFile(join(root, "packages", dir, "README.md"), "x\n");
+  for (const file of RUNTIME.files) {
+    const path = join(root, "packages/facta", file);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, "x\n");
+  }
   const out = await mkdtemp(join(tmpdir(), "facta-tarballs-"));
   return { root, out, paths: await packPackages(root, out) };
 }

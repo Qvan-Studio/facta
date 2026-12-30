@@ -21,7 +21,7 @@ const UNREWRITTEN = /^(workspace|catalog):/;
 /** `@qvan-studio/facta-protocol/testing` reads these at run time. */
 const GOLDEN = { package: "@qvan-studio/facta-protocol", prefix: "test/golden/" };
 /** What `@qvan-studio/facta` loads by path at run time: neither `bin` nor `exports` names these. */
-const RUNTIME = {
+export const RUNTIME = {
   package: "@qvan-studio/facta",
   files: [
     "dist/cli/main.js",
