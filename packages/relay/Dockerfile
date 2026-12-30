@@ -20,7 +20,7 @@ RUN bun build packages/relay/src/bin.ts packages/relay/src/healthcheck.ts \
  && printf '{"type":"module"}\n' > /out/package.json
 
 # Node 24.24.0; the repository needs 24.12.0 or newer (package.json "engines").
-FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 ENV FACTA_RELAY_HOST=0.0.0.0 \
     FACTA_RELAY_PORT=8710 \
     FACTA_RELAY_DATA_DIR=/data \
