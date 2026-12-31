@@ -1,43 +1,20 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PUBLISHED_PACKAGES } from "../../release/packages.ts";
+import { PINNED_ACTION, readWorkflow, RELAY_IMAGE_CALL, runBodies } from "./workflow-text.ts";
 
-// Text checks of release.yml: no YAML parser is a dependency. They rely on the file's layout
-// (two-space indents, jobs under `jobs:`), and cannot see what GitHub does at run time.
-const text = readFileSync(resolve(import.meta.dirname, "../../../.github/workflows/release.yml"), "utf8");
-const code = text.split("\n").filter((line) => !/^\s*#/.test(line)).join("\n");
-const [header = "", body = ""] = code.split(/^jobs:\n/m);
-
-const jobs = new Map(
-  body.split(/^(?= {2}[\w-]+:$)/m).filter((block) => block.trim() !== "").map((block) => {
-    const name = /^ {2}([\w-]+):/.exec(block)?.[1] ?? "";
-    return [name, block] as const;
-  }),
-);
-const job = (name: string): string => jobs.get(name) ?? "";
+// Text checks of release.yml (see workflow-text.ts). The image check it calls is in relay-image.test.ts.
+const { code, header, jobs, job, uses } = readWorkflow("release.yml");
 const jobsMatching = (pattern: RegExp): string[] => [...jobs].filter(([, b]) => pattern.test(b)).map(([n]) => n);
-
-/** The text of every `run:` value, inline or block. */
-function runBodies(source: string): string[] {
-  const lines = source.split("\n");
-  return lines.flatMap((line, index) => {
-    const match = /^( *)(?:- )?run: *(.*)$/.exec(line);
-    if (match === null) return [];
-    const indent = line.indexOf("run:");
-    const rest = lines.slice(index + 1);
-    const end = rest.findIndex((next) => next.trim() !== "" && next.search(/\S/) <= indent);
-    return [[match[2] ?? "", ...rest.slice(0, end === -1 ? rest.length : end)].join("\n")];
-  });
-}
 
 describe("release.yml", () => {
   it("runs on pushed v* tags only", () => {
     expect(header).toContain('\non:\n  push:\n    tags: ["v*"]\n\n');
   });
 
-  it("has the five jobs", () => {
-    expect([...jobs.keys()]).toEqual(["verify", "publish-npm", "publish-image", "github-release", "verify-published"]);
+  it("has the six jobs", () => {
+    expect([...jobs.keys()]).toEqual(
+      ["verify", "relay-image", "publish-npm", "publish-image", "github-release", "verify-published"],
+    );
   });
 
   it("grants nothing at the top and only what each job needs", () => {
@@ -52,8 +29,14 @@ describe("release.yml", () => {
     expect(jobsMatching(/^ {4}environment: release$/m)).toEqual(["publish-npm", "publish-image"]);
   });
 
-  it("publishes nothing unless verify passed", () => {
-    for (const name of ["publish-npm", "publish-image"]) expect(job(name)).toMatch(/^ {4}needs: verify$/m);
+  it("publishes nothing unless verify and the image check passed", () => {
+    for (const name of ["publish-npm", "publish-image"]) {
+      expect(job(name)).toMatch(/^ {4}needs: \[verify, relay-image\]$/m);
+    }
+  });
+
+  it("checks the image on every release, beside verify", () => {
+    expect(job("relay-image").trimEnd()).toBe(RELAY_IMAGE_CALL);
   });
 
   // Without the whole history there are no other tags to compare with, and the older-tag check passes.
@@ -64,16 +47,21 @@ describe("release.yml", () => {
   });
 
   it("runs every job on a GitHub-hosted runner with a timeout", () => {
-    for (const block of jobs.values()) {
+    // A job that calls a workflow cannot set either; relay-image.test.ts checks the called jobs.
+    for (const [name, block] of jobs) {
+      if (name === "relay-image") continue;
       expect(block).toMatch(/^ {4}runs-on: ubuntu-latest$/m);
       expect(block).toMatch(/^ {4}timeout-minutes: \d+( #.*)?$/m);
     }
   });
 
   it("pins every action by commit, with its version in a comment", () => {
-    const uses = text.split("\n").filter((line) => /^\s*(- )?uses:/.test(line));
-    expect(uses.length).toBeGreaterThan(10);
-    for (const line of uses) expect(line).toMatch(/uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
+    // A workflow in this repository comes from the tagged commit, so it has no commit to pin.
+    const local = "    uses: ./.github/workflows/relay-image.yml";
+    expect(uses.filter((line) => line === local)).toHaveLength(1);
+    const actions = uses.filter((line) => line !== local);
+    expect(actions.length).toBeGreaterThan(10);
+    for (const line of actions) expect(line).toMatch(PINNED_ACTION);
   });
 
   it("keeps expressions out of scripts", () => {

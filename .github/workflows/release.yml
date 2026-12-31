@@ -17,8 +17,8 @@ concurrency:
 # GitHub-hosted runners only: this repository is public. No caches in any job: a poisoned cache must
 # not reach a release.
 jobs:
-  # Everything that can stop a release happens here, before anything is published. The tarballs
-  # it checks and uploads are the ones published.
+  # This job and `relay-image` run before anything is published, and either one stops the release.
+  # The tarballs this one checks and uploads are the ones published.
   verify:
     name: verify
     runs-on: ubuntu-latest
@@ -98,11 +98,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The image must build and start on both platforms. Runs beside `verify`: it publishes nothing.
+  relay-image:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/relay-image.yml
+
   # Publishes what `verify` packed, with npm trusted publishing (OIDC): there is no npm token. No
   # checkout, so no code from the repository runs with this job's permissions.
   publish-npm:
     name: publish-npm
-    needs: verify
+    needs: [verify, relay-image]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
@@ -144,13 +150,13 @@ jobs:
             fi
           done
 
-  # The only job that pushes the image. It builds the same Dockerfile as the `relay-image` job in
-  # ci.yml, from source, so it needs a checkout.
+  # The only job that pushes the image. It builds the same Dockerfile as relay-image.yml again, from
+  # source, so it needs a checkout.
   publish-image:
     name: publish-image
-    needs: verify
+    needs: [verify, relay-image]
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # linux/arm64 is emulated
+    timeout-minutes: 30
     environment: release
     permissions:
       contents: read
