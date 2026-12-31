@@ -1,8 +1,9 @@
 # The facta relay image. Build from the repository root:
 #   docker build -f packages/relay/Dockerfile -t facta-relay .
 
-# Bun 1.4.5, the version in package.json "packageManager".
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS build
+# Bun 1.4.5, the version in package.json "packageManager". This stage only makes a JavaScript bundle,
+# the same for every platform, so it runs on the build machine's own: Bun is never emulated.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS build
 WORKDIR /src
 # Every workspace manifest: without them the lockfile would not match.
 COPY package.json bun.lock ./

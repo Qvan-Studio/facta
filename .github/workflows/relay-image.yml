@@ -1,0 +1,59 @@
+name: relay-image
+
+# Builds the relay image and checks that it starts, reports healthy, does not run as root and is made
+# for the runner's platform. Each platform is built natively. Nothing is pushed. ci.yml calls this for
+# every change and release.yml before it publishes: a `./` call takes this file from the caller's commit.
+# GitHub-hosted runners only: this repository is public, so pull requests from forks must never run on
+# a self-hosted machine.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, arch: x64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build relay image
+        run: docker build -f packages/relay/Dockerfile -t facta-relay:ci .
+
+      - name: Smoke test
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          docker run -d --name facta-relay-ci -p 127.0.0.1:8710:8710 facta-relay:ci
+          status=starting
+          for _ in $(seq 1 30); do
+            status=$(docker inspect facta-relay-ci | jq -r '.[0].State.Health.Status')
+            [ "$status" = healthy ] && break
+            sleep 2
+          done
+          if [ "$status" != healthy ]; then
+            docker logs facta-relay-ci
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:8710/healthz
+          uid=$(docker run --rm --entrypoint id facta-relay:ci -u)
+          test "$uid" != "0"
+          arch=$(docker run --rm --entrypoint node facta-relay:ci -p process.arch)
+          if [ "$arch" != "$ARCH" ]; then
+            echo "The image runs on '$arch', not '$ARCH'."
+            exit 1
+          fi
+
+      - name: Remove container
+        if: always()
+        run: docker rm -f -v facta-relay-ci

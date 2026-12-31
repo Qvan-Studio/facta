@@ -190,12 +190,13 @@ becomes the release notes.
 | Job | What it does |
 |---|---|
 | `verify` | Checks that the tag is `v<version>`, that every package has that version, that no newer tag blocks it (see [Versions](#versions)), that the commit is on `main` and that the changelog has a section for it. Runs the full build (with the type check), the tests and the dependency check. Packs the three packages, checks the tarballs, installs them in an empty directory, runs `facta --version` and uploads them. |
+| `relay-image` | Builds the relay image on an amd64 and on an arm64 runner, starts it and checks that it is healthy, answers `/healthz`, does not run as root and is made for that platform ([relay-image.yml](../.github/workflows/relay-image.yml), which CI runs too). Pushes nothing. |
 | `publish-npm` | Publishes the tarballs that `verify` uploaded, in order, with trusted publishing. npm adds provenance. A version that is already on npm is skipped. |
 | `publish-image` | Builds the relay image for `linux/amd64` and `linux/arm64`, pushes it with provenance and SBOM attestations, and adds a GitHub attestation. |
 | `github-release` | Creates the GitHub Release with the changelog section and the tarballs. |
 | `verify-published` | Installs the published version in an empty directory, checks npm signatures and attestations, runs it through `npx`, and checks the image attestation. |
 
-If `verify` fails, nothing is published.
+If `verify` or `relay-image` fails, nothing is published.
 
 A normal release tags the image `X.Y.Z`, `X.Y` and `latest`. A prerelease tags it with its full
 version only.
