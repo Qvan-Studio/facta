@@ -69,7 +69,7 @@ describe("releaseErrors", () => {
     const root = await workspace();
     const errors = await releaseErrors(root, INFO, "## [0.2.0] - 2026-01-01\n\n- x\n", ["v0.2.0", "v0.3.0"]);
     expect(errors).toEqual([
-      'v0.3.0 is already released and is newer than 0.2.0. Tag a higher version: an older one would move "latest" backwards.',
+      'The tag v0.3.0 is newer than 0.2.0, and an older release would move "latest" backwards. Tag a higher version, or delete v0.3.0 if nothing was released from it.',
     ]);
   });
 });

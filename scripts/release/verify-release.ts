@@ -81,7 +81,8 @@ function olderVersionErrors(version: string, tags: readonly string[]): string[] 
   const newer = blockingTag(version, tags);
   if (newer === null) return [];
   return [
-    `${newer} is already released and is newer than ${version}. Tag a higher version: an older one would move "latest" backwards.`,
+    `The tag ${newer} is newer than ${version}, and an older release would move "latest" backwards. ` +
+      `Tag a higher version, or delete ${newer} if nothing was released from it.`,
   ];
 }
 
