@@ -30,7 +30,11 @@ We do not use changesets:
 We will look again if the packages ever need separate versions.
 
 A new tag must be newer than every earlier release. An older one would move npm's `latest` and the
-image's `latest` backwards.
+image's `latest` backwards. The `verify` job refuses an older tag: a final version is compared with
+the final tags, and a prerelease with every release tag.
+
+The job cannot tell whether a tag was ever released. A mistaken tag that is too high, such as
+`v9.0.0`, blocks later releases. If nothing was published from it, a maintainer deletes the tag.
 
 A version with a suffix, such as `1.2.0-rc.1`, is a prerelease. It goes to the npm dist-tag
 `next`, does not move the image's `latest`, and its GitHub Release is marked as a prerelease.
@@ -166,8 +170,10 @@ Package settings. Set the visibility to Public and check that it is connected to
 ### Check before you tag
 
 These commands run some of the checks of the `verify` job on your machine. They publish nothing.
+`release:verify` compares against your local tags, so fetch them first.
 
 ```bash
+git fetch --tags
 bun run build
 out=$(mktemp -d)
 bun run release:verify vX.Y.Z
@@ -183,7 +189,7 @@ becomes the release notes.
 
 | Job | What it does |
 |---|---|
-| `verify` | Checks that the tag is `v<version>`, that every package has that version, that the commit is on `main` and that the changelog has a section for it. Runs the full build (with the type check), the tests and the dependency check. Packs the three packages, checks the tarballs, installs them in an empty directory, runs `facta --version` and uploads them. |
+| `verify` | Checks that the tag is `v<version>`, that every package has that version, that no newer tag blocks it (see [Versions](#versions)), that the commit is on `main` and that the changelog has a section for it. Runs the full build (with the type check), the tests and the dependency check. Packs the three packages, checks the tarballs, installs them in an empty directory, runs `facta --version` and uploads them. |
 | `publish-npm` | Publishes the tarballs that `verify` uploaded, in order, with trusted publishing. npm adds provenance. A version that is already on npm is skipped. |
 | `publish-image` | Builds the relay image for `linux/amd64` and `linux/arm64`, pushes it with provenance and SBOM attestations, and adds a GitHub attestation. |
 | `github-release` | Creates the GitHub Release with the changelog section and the tarballs. |
@@ -198,6 +204,9 @@ version only.
 
 Open the run and choose "Re-run failed jobs". `publish-npm` skips the versions that are already on
 npm and publishes the rest. The tarballs are kept for 7 days, so re-run within that time.
+
+Do not re-run a failed job of an old release after a newer one is out. "Re-run failed jobs" does not
+run `verify` again, so the check for a newer tag does not see it.
 
 A re-run uses the same commit and the same workflow file. If the fix needs a change to either, make
 it in a pull request and release a higher version. A published npm version can never be replaced,

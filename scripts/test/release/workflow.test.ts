@@ -56,6 +56,13 @@ describe("release.yml", () => {
     for (const name of ["publish-npm", "publish-image"]) expect(job(name)).toMatch(/^ {4}needs: verify$/m);
   });
 
+  // Without the whole history there are no other tags to compare with, and the older-tag check passes.
+  it("verifies the tag against all tags and against main", () => {
+    expect(job("verify")).toMatch(/^ {10}fetch-depth: 0( #.*)?$/m);
+    expect(job("verify")).toContain('bun run release:verify "$GITHUB_REF_NAME"');
+    expect(job("verify")).toContain('if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then');
+  });
+
   it("runs every job on a GitHub-hosted runner with a timeout", () => {
     for (const block of jobs.values()) {
       expect(block).toMatch(/^ {4}runs-on: ubuntu-latest$/m);

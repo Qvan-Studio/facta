@@ -12,6 +12,7 @@ import {
   VERSION_FILE,
   workspaceDirs,
 } from "./packages.ts";
+import { blockingTag, readReleaseTags } from "./release-tags.ts";
 import { isReleaseVersion } from "./set-version.ts";
 
 export interface ReleaseInfo {
@@ -75,17 +76,32 @@ export async function verifyManifests(rootDir: string, info: ReleaseInfo): Promi
   return [...errors.flat(), ...unlisted, ...codeErrors];
 }
 
+/** An older release would move npm's and the image's "latest" back. */
+function olderVersionErrors(version: string, tags: readonly string[]): string[] {
+  const newer = blockingTag(version, tags);
+  if (newer === null) return [];
+  return [
+    `The tag ${newer} is newer than ${version}, and an older release would move "latest" backwards. ` +
+      `Tag a higher version, or delete ${newer} if nothing was released from it.`,
+  ];
+}
+
 /** Everything the repository itself can get wrong for this release. */
-export async function releaseErrors(rootDir: string, info: ReleaseInfo, changelog: string): Promise<string[]> {
+export async function releaseErrors(
+  rootDir: string,
+  info: ReleaseInfo,
+  changelog: string,
+  tags: readonly string[],
+): Promise<string[]> {
   const missing = changelogSection(changelog, info.version) === null ? [missingSection(info.version)] : [];
-  return [...(await verifyManifests(rootDir, info)), ...missing];
+  return [...(await verifyManifests(rootDir, info)), ...missing, ...olderVersionErrors(info.version, tags)];
 }
 
 async function main(args: readonly string[]): Promise<void> {
   const [tag, ...rest] = args;
   if (tag === undefined || rest.length > 0) throw new Error("Usage: bun run release:verify <tag>");
   const info = parseTag(tag);
-  const errors = await releaseErrors(ROOT_DIR, info, await readChangelog(ROOT_DIR));
+  const errors = await releaseErrors(ROOT_DIR, info, await readChangelog(ROOT_DIR), readReleaseTags(ROOT_DIR));
   if (errors.length > 0) throw new Error(errors.join("\n"));
   console.log(`version=${info.version}\nnpm-tag=${info.npmTag}\nprerelease=${String(info.prerelease)}`);
 }
