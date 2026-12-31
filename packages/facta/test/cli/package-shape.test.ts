@@ -14,10 +14,10 @@ describe("the published package", () => {
     expect((await manifest()).version).toBe(FACTA_VERSION);
   });
 
-  it("ships the bin, the build output and the README only", async () => {
+  it("ships the bin, the build output, the README and the license only", async () => {
     const pkg = await manifest();
     expect(pkg.bin).toEqual({ facta: "./bin/facta.js" });
-    expect(pkg.files).toEqual(["bin", "dist", "README.md"]);
+    expect(pkg.files).toEqual(["bin", "dist", "README.md", "LICENSE"]);
   });
 
   // The bin imports dist/, which tests do not build, so this checks its text; running it is a manual and E2E check.

@@ -1492,6 +1492,9 @@ None at the moment.
   is the upgrade if groups grow large.
 - **Sync library.** Design ideas only, no dependency (see
   [Approaches considered](#sync-libraries)).
+- **Versioning.** All published packages share one version and release together from a `vX.Y.Z`
+  tag; versions are bumped by hand in a release PR. Changesets is not used (see
+  [releasing](releasing.md)).
 
 ## Success criteria
 
@@ -1549,8 +1552,10 @@ None at the moment.
 
 - **npm.** `@qvan-studio/facta`. CLI commands: `init`, `daemon`, `mcp`, `status`, `push`, `pull`,
   `sync`, `relay`, `export`, plus `pair`, `join`, `device`, `recovery`, `viewer` and `upgrade`.
-- **Relay.** The `facta relay` command and a Docker image on GHCR. The serverless deploy template
-  follows in a later release.
+  Two more packages are published with it: `@qvan-studio/facta-protocol` (the shared codecs) and
+  `@qvan-studio/facta-relay`. All three share one version ([releasing](releasing.md)).
+- **Relay.** The `facta relay` command and a Docker image on GHCR,
+  `ghcr.io/qvan-studio/facta-relay`. The serverless deploy template follows in a later release.
 - **CI/CD.** GitHub Actions on GitHub-hosted runners only. The repository is public, and fork pull
   requests must never reach self-hosted runners. Releases on tag: npm publish through npm trusted
   publishing (OIDC, with provenance, so no one-time password is needed) and the relay image to

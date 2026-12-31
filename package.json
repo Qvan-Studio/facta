@@ -14,7 +14,12 @@
     "eval": "bun run --cwd packages/eval eval",
     "eval:fetch": "bun run --cwd packages/eval eval:fetch",
     "bench": "bun run --cwd packages/eval bench",
-    "test:e2e:sync": "vitest run --config vitest.e2e.config.ts"
+    "test:e2e:sync": "vitest run --config vitest.e2e.config.ts",
+    "release:version": "node scripts/release/set-version.ts",
+    "release:verify": "node scripts/release/verify-release.ts",
+    "release:pack": "node scripts/release/pack.ts",
+    "release:check-pack": "node scripts/release/check-pack.ts",
+    "release:notes": "node scripts/release/changelog.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

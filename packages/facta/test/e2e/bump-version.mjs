@@ -18,8 +18,9 @@ const WORKSPACE_PREFIX = "@qvan-studio/facta-";
 
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 
+/** The next patch version, without a prerelease suffix: newer than `0.1.0-rc.1` and `0.1.0` alike. */
 function bumpPatch(version) {
-  const found = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  const found = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/.exec(version);
   if (found === null) throw new Error(`Cannot bump the version "${version}"`);
   return `${found[1]}.${found[2]}.${Number(found[3]) + 1}`;
 }

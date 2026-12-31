@@ -61,6 +61,8 @@ The check with two real machines is in [docs/runbook.md](docs/runbook.md).
 
 Relative imports use the `.ts` extension (`import { x } from "./hlc.ts"`).
 
+Maintainers: [docs/releasing.md](docs/releasing.md) says how to cut a release.
+
 ## License
 
 By contributing, you agree that your contribution is licensed under the
